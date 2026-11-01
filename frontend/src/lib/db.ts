@@ -25,6 +25,34 @@ const inMemoryIndexerState: Record<string, any> = {};
 const inMemorySeals: Record<string, DbSealRecord> = {};
 const inMemorySales: Record<string, DbSaleRecord> = {};
 
+// Pre-seed demo unit seals from static fixture for zero-fail serverless operation
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const sepoliaUnits = require("@/fixtures/sepolia-units.json");
+  if (Array.isArray(sepoliaUnits)) {
+    const contract = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc").toLowerCase();
+    const chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+    for (const u of sepoliaUnits) {
+      if (u && u.unitId && u.verifier) {
+        const idStr = String(u.unitId);
+        const record: DbSealRecord = {
+          unitId: idStr,
+          verifier: u.verifier,
+          scheme: 1,
+          state: "SEALED",
+          failedAttempts: 0,
+          contractAddress: contract,
+          chainId,
+        };
+        inMemorySeals[idStr] = record;
+        inMemorySeals[`${chainId}:${contract}:${idStr}`] = record;
+      }
+    }
+  }
+} catch {
+  // Static fixture load fallback non-blocking
+}
+
 export interface DbSaleRecord {
   idempotencyKey: string;
   unitId: number;

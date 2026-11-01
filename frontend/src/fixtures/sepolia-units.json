@@ -1,0 +1,92 @@
+[
+  {
+    "unitId": 1,
+    "level": 4,
+    "metadata": "Paracetamol 500mg, 50 tablets",
+    "quantity": 50,
+    "serial": "CD360DWJZHAXPCNRDVF7",
+    "sealSecret": "P5NS8WJK6RAK",
+    "verifier": "v2:d29f2178f7f1bef9612439701688c0accde44c8eb144372dbffc9e04bf606e6f"
+  },
+  {
+    "unitId": 2,
+    "level": 4,
+    "metadata": "Amoxicillin 250mg, 10 capsules",
+    "quantity": 10,
+    "serial": "SGGJ9W55VG8HTN8N0NMM",
+    "sealSecret": "NBHVG59Y348R",
+    "verifier": "v2:0e9555f1541cdfc06790cefff4650b174c5c63cdf47bd7717941e28711344291"
+  },
+  {
+    "unitId": 3,
+    "level": 0,
+    "metadata": "Demo Pallet Alpha",
+    "quantity": 1,
+    "serial": "X9Y4ZDHJHV2ZD567PF1A",
+    "sealSecret": "63QRMM2XM7EB",
+    "verifier": "v2:23ae988cecfcc8513e26688e1b00bfcd8d0d041a31d86339a7bd6914f278bf69"
+  },
+  {
+    "unitId": 4,
+    "level": 1,
+    "metadata": "Demo Case 01",
+    "quantity": 1,
+    "serial": "0XMRF9BQW7B9VVYKXY8F",
+    "sealSecret": "HNVWG278MFMQ",
+    "verifier": "v2:131c27d26fa149759fee07eac1e36b4b6e95e24936313e21619bee3bfcaf946f"
+  },
+  {
+    "unitId": 5,
+    "level": 2,
+    "metadata": "Demo Box 01",
+    "quantity": 1,
+    "serial": "S7NY46QGMKAFTSCK1K0N",
+    "sealSecret": "JRWNQJ99JMME",
+    "verifier": "v2:238d7fab6f2b674d084b862edac13c3db14d2fd3d4d3d1cc7756f8c2e11b718f"
+  },
+  {
+    "unitId": 6,
+    "level": 3,
+    "metadata": "Demo Blister Pack 01",
+    "quantity": 1,
+    "serial": "5X2169CMC620WYKJC7ZN",
+    "sealSecret": "3YCNHXTV4950",
+    "verifier": "v2:6e9eb1899e56ce164f975ab5b78fec0c78c3917ebc9c79f49fdaadcc06620135"
+  },
+  {
+    "unitId": 7,
+    "level": 4,
+    "metadata": "Azithromycin 500mg, 100 units",
+    "quantity": 100,
+    "serial": "Y3S8B9648EN1GYA8NPNB",
+    "sealSecret": "D5CB3SQGTCM7",
+    "verifier": "v2:219581af174c97aa8462e9cc768d60eff19c106a4cb73410491aa86c060a9133"
+  },
+  {
+    "unitId": 8,
+    "level": 4,
+    "metadata": "Ibuprofen 400mg, 20 packs",
+    "quantity": 20,
+    "serial": "B8N2XJDCMN47KM60M55A",
+    "sealSecret": "D3TCM0DS4KG7",
+    "verifier": "v2:2fc9571c62631b48fa39576e1efe5f75b38d64fce60accc1a2925997cc0afaf8"
+  },
+  {
+    "unitId": 9,
+    "level": 4,
+    "metadata": "Cold-Chain Insulin Glargine, 10 vials",
+    "quantity": 10,
+    "serial": "Y3HJ0SH82SMS3JNW2KXG",
+    "sealSecret": "XBF837P8DF5V",
+    "verifier": "v2:b10be8a8a6412320f9961595c2591a55cf19930433e4d651f566109aa86c2928"
+  },
+  {
+    "unitId": 10,
+    "level": 4,
+    "metadata": "Doxycycline 100mg, 30 capsules",
+    "quantity": 30,
+    "serial": "3VWXZ4BDNP3VKYDMZV6P",
+    "sealSecret": "M71ZJVF2Y8VB",
+    "verifier": "v2:2c22ef2198beb443c5b617cc9553be579caccf267ce1f8ebdb053f352cb04ad4"
+  }
+]
