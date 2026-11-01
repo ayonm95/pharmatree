@@ -200,7 +200,7 @@ export function useWalletActions({
         setLoading(false);
       }
     },
-    [account, contract, notify, refreshData]
+    [account, contract, notify, readonlyContract, refreshData]
   );
 
   const acceptTransfer = useCallback(

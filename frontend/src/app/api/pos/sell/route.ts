@@ -3,7 +3,6 @@ import { ethers } from "ethers";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
-  PHARMA_TREE_CHAIN_ID,
   PHARMA_TREE_FORWARDER_ABI,
   PHARMA_TREE_FORWARDER_CONTRACT,
 } from "@/lib/pharmaTree";
