@@ -102,6 +102,16 @@ flowchart TD
 | **Primary Handler & Dispenser** | `0x1589df48e9F04926E260Bf813c42dFb4a71893A3` | Authorized distributor / hospital dispensary (`HANDLER_ROLE` + `DISPENSER_ROLE`) |
 | **Secondary Handler & QA** | `0xe88a5608B536BCc9d557823234BacA9a00F2540B` | Secondary pharmacy / retail endpoint / QA auditor (`HANDLER_ROLE` + `QA_ROLE`) |
 
+### 🔗 Live 1-Click Verification Links
+
+| Scenario | Unit & Drug | Live Direct Test URL | Expected 5-Tier Evaluation Verdict |
+| :--- | :--- | :--- | :--- |
+| **Active Authentic Unit** | Unit #1 (Paracetamol 500mg) | [Verify Unit #1](https://pharmatree.vercel.app/verify?id=1&serial=CD360DWJZHAXPCNRDVF7&secret=P5NS8WJK6RAK) | **100% Verified** (Authentic, in-stock, active custody) |
+| **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM&secret=NBHVG59Y348R) | **Tier 2 Replay Detected** (Already dispensed to patient) |
+| **Supply Chain Diversion** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A&secret=D3TCM0DS4KG7) | **Tier 3 Diversion Flagged** (Custody audit mismatch) |
+| **High-Volume Active Unit** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P&secret=M71ZJVF2Y8VB) | **100% Verified** (Authentic, in-stock, active custody) |
+| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (1-click test pills enabled) |
+
 ---
 
 ## 🛡️ 5-Tier Anti-Counterfeiting Engine
@@ -164,9 +174,9 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (140+ Automated Tests)
+## 🧪 Testing & Validation (144 Automated Tests Passing)
 
-The monorepo maintains **140+ automated tests passing** (82 Hardhat contract & invariant tests + 62 Vitest frontend API security & evaluator tests):
+The monorepo maintains **144 automated tests passing** (82 Hardhat contract & invariant tests + 62 Vitest frontend API security & evaluator tests):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (82 tests)
@@ -185,12 +195,19 @@ npm run lint
 npm run build
 ```
 
-### Live Sepolia Smoke Verification
-To validate against the live deployed Sepolia testnet fixture (#1-#10):
+### Live Sepolia Verification Suites
 
-```bash
-cd backend && npx hardhat run scripts/e2e-sepolia-validation.ts --network sepolia
-```
+1. **Exhaustive 10-Unit On-Chain & 5-Tier Verification Suite**:
+   Validates on-chain ID, serial hash, packaging level, owner, status, quantity, and Tier 5 HMAC seal for units #1–#10:
+   ```bash
+   cd backend && npx hardhat run scripts/validate-all-units.ts --network sepolia
+   ```
+
+2. **E2E Sepolia Invariant Smoke Suite**:
+   Validates 10 core system invariants (relayer isolation, EIP-712 forwarder signatures, anti-replay, and $\Sigma Q$ conservation):
+   ```bash
+   cd backend && npx hardhat run scripts/e2e-sepolia-validation.ts --network sepolia
+   ```
 
 ---
 

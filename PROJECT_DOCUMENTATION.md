@@ -58,10 +58,11 @@ The repository is organized as a clean enterprise monorepo:
 | `backend/contracts/PharmaTree.sol` | Core smart contract: RBAC, hierarchy, ownership, two-party transfers, fractional sales, and ERC-2771 context |
 | `backend/contracts/PharmaTreeForwarder.sol` | OpenZeppelin ERC2771Forwarder enabling gasless EIP-712 meta-transactions |
 | `backend/scripts/` | Sepolia and local Hardhat deployment, role granting, canonical deployment manifests (`deployments/sepolia.json`), and verification workflows |
+| `backend/scripts/validate-all-units.ts` | Exhaustive on-chain and 5-tier verification suite validating units #1–#10 on Ethereum Sepolia |
 | `backend/scripts/e2e-sepolia-validation.ts` | Live Sepolia smoke test validating 10 core invariants (including Scheme 1 HMAC seals and Dispenser/QA role segregation) against pre-seeded testnet fixtures #1-#10 |
-| `backend/test/PharmaTree.test.ts` | Chai/Mocha smart contract unit test suite: RBAC role segregation (`DISPENSER_ROLE`, `QA_ROLE`), administrative role revocation, unguessable serialHash enforcement, expiration checks, and batch recall freeze (30 tests) |
+| `backend/test/PharmaTree.test.ts` | Chai/Mocha smart contract unit test suite: RBAC role segregation (`DISPENSER_ROLE`, `QA_ROLE`), administrative role revocation, unguessable serialHash enforcement, expiration checks, and batch recall freeze (41 tests) |
 | `backend/test/PosInvariants.test.ts` | Operational supply chain invariants, randomized property tests for $\Sigma Q$ conservation, and 5-tier evaluator (15 tests) |
-| `backend/test/Gs1AndSeals.test.ts` | GS1 Digital Link standard, GTIN-14 Luhn Mod 10, DataMatrix, and dual-scheme cryptographic seal tests (16 tests) |
+| `backend/test/Gs1AndSeals.test.ts` | GS1 Digital Link standard, GTIN-14 Luhn Mod 10, DataMatrix, and dual-scheme cryptographic seal tests (17 tests) |
 | `backend/test/Eip712Forwarder.test.ts` | EIP-712 typed meta-transactions, ERC-2771 forwarder verification, and relayer role decoupling (7 tests) |
 | `backend/test/AtomicSellRace.test.ts` | Concurrent checkout race conditions and atomic state reversion (2 tests) |
 | `frontend/src/app/` | Next.js 16 App Router pages (`/`, `/create`, `/admin`, `/transfers`, `/inventory`, `/verify`, `/pos`) |
@@ -336,8 +337,8 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `removeHandler(address _handler)` | `external` | `onlyAdmin` | Revokes `HANDLER_ROLE` immediately |
 | `removeDispenser(address _dispenser)` | `external` | `onlyAdmin` | Revokes `DISPENSER_ROLE` immediately |
 | `removeQA(address _qa)` | `external` | `onlyAdmin` | Revokes `QA_ROLE` immediately |
-| `createRootUnit(uint8 _level, uint256 _quantity, bytes32 _serialHash, uint256 _expiry)` | `external` | `onlyManufacturer` | Mints new root unit with off-chain Keccak-256 serial hash and strictly future expiry |
-| `createChildUnitsBatch(uint256 _parentId, uint8 _childLevel, uint256 _count, uint256 _qtyPerChild, bytes32[] calldata _serialHashes)` | `external` | `onlyCurrentOwner` | Mints packed child units (cap $\le 100$) under active parent with unique serial hashes |
+| `createRootUnit(UnitLevel _level, string calldata _metadata, uint256 _quantity, bytes32 _serialHash, uint256 _expiry)` | `external` | `onlyManufacturer` | Mints new root unit with off-chain Keccak-256 serial hash and strictly future expiry |
+| `createChildUnitsBatch(uint256 _parentId, UnitLevel _childLevel, string calldata _metadata, bytes32[] calldata _serialHashes)` | `external` | `onlyCurrentOwner` | Mints packed child units (cap $\le 100$) under active parent with unique serial hashes |
 | `initiateTransfer(uint256 _id, address _receiver)` | `external` | `onlyCurrentOwner` | Transfers unit to authorized handler |
 | `initiatePartialTransfer(uint256 _id, address _receiver, uint256 _quantity)` | `external` | `onlyCurrentOwner` | Splits quantity into a new child unit and initiates transfer |
 | `acceptTransfer(uint256 _id)` | `external` | `pendingReceiver` | Accepts incoming transfer into active custody |
@@ -460,7 +461,7 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **140+ passing automated tests** (82 Hardhat contract & invariant tests + 62 Vitest frontend API security & evaluator tests):
+The monorepo features **144 passing automated tests** (82 Hardhat contract & invariant tests + 62 Vitest frontend API security & evaluator tests):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (82 tests)
@@ -477,6 +478,21 @@ npm run lint
 
 # Run production Next.js Turbopack build
 npm run build
+```
+
+### Live Sepolia Verification Suites
+
+1. **Exhaustive 10-Unit On-Chain & 5-Tier Verification Suite**:
+   Validates on-chain ID, serial hash, packaging level, owner, status, quantity, and Tier 5 HMAC seal for units #1–#10:
+   ```bash
+   cd backend && npx hardhat run scripts/validate-all-units.ts --network sepolia
+   ```
+
+2. **E2E Sepolia Invariant Smoke Suite**:
+   Validates 10 core system invariants (relayer isolation, EIP-712 forwarder signatures, anti-replay, and $\Sigma Q$ conservation):
+   ```bash
+   cd backend && npx hardhat run scripts/e2e-sepolia-validation.ts --network sepolia
+   ```
 ```
 
 ### Statement Coverage:
