@@ -54,27 +54,27 @@ describe("PharmaTree POS & Supply Chain Invariants", function () {
 
       await pharmaTree
         .connect(manufacturer)
-        .createRootUnit(UnitLevel.Container, "Container Root", 1, nextSerialHash(), defaultExpiry);
+        .createRootUnit(UnitLevel.Container, "Container Root", 10, nextSerialHash(), defaultExpiry);
 
       // Level 0 (Container) -> Level 3 (Box) valid
       await expect(
         pharmaTree
           .connect(manufacturer)
-          .createChildUnitsBatch(1, UnitLevel.Box, "Box 1", getSerialHashes(2, "BOX"))
+          .createChildUnitsBatch(1, UnitLevel.Box, "Box 1", getSerialHashes(2, "BOX"), [2, 2])
       ).to.not.be.reverted;
 
       // Cannot pack Level 0 (Container) under Level 3 (Box)
       await expect(
         pharmaTree
           .connect(manufacturer)
-          .createChildUnitsBatch(2, UnitLevel.Container, "Invalid Container", getSerialHashes(1))
+          .createChildUnitsBatch(2, UnitLevel.Container, "Invalid Container", getSerialHashes(1), [1])
       ).to.be.revertedWith("Child level must be strictly lower in hierarchy");
 
       // Non-owner cannot pack children
       await expect(
         pharmaTree
           .connect(unauthorized)
-          .createChildUnitsBatch(1, UnitLevel.IndividualItem, "Pills", getSerialHashes(5))
+          .createChildUnitsBatch(1, UnitLevel.IndividualItem, "Pills", getSerialHashes(2), [1, 1])
       ).to.be.revertedWith("Must own the parent to pack children");
     });
   });
