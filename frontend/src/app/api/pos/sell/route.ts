@@ -8,6 +8,7 @@ import {
   PHARMA_TREE_FORWARDER_CONTRACT,
 } from "@/lib/pharmaTree";
 import { normalizeSerial, generateSecureSerial } from "@/lib/sealVerifier";
+import { computeSerialHash } from "@/lib/serial";
 import { getReadonlyProvider } from "@/lib/rpc";
 import {
   checkRateLimit,
@@ -483,7 +484,9 @@ export async function POST(req: NextRequest) {
           const childSerial = body.childSerial
             ? normalizeSerial(body.childSerial)
             : generateSecureSerial(20);
-          const childSerialHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(childSerial)));
+          const childSerialHash = body.gtin && body.lot
+            ? computeSerialHash(body.gtin, body.lot, childSerial)
+            : ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(childSerial)));
 
           const iface = new ethers.Interface(PHARMA_TREE_ABI);
           const calldata =
@@ -542,20 +545,6 @@ export async function POST(req: NextRequest) {
         { status: 400, headers: rateHeaders }
       );
     }
-          requiresClientSigning: true,
-          currentOwner,
-          relayerAddress: relayerWallet.address,
-          trustedForwarder: PHARMA_TREE_FORWARDER_CONTRACT || undefined,
-          challenge: {
-            unitId,
-            quantity: dispenseQty,
-            nonce: Date.now(),
-          },
-          message: `Unit #${unitId} is owned by ${currentOwner}. Since the relayer holds zero contract roles, state-changing sales require a signed EIP-712 forward request through ${PHARMA_TREE_FORWARDER_CONTRACT || "forwarder"} or direct wallet transaction.`,
-        },
-        { headers: rateHeaders }
-      );
-    }
 
     // 7. Execute on-chain dispense via relayer wallet (only for self-owned units)
     const writeContract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, relayerWallet);
@@ -563,7 +552,9 @@ export async function POST(req: NextRequest) {
     const childSerial = body.childSerial
       ? normalizeSerial(body.childSerial)
       : generateSecureSerial(20);
-    const childSerialHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(childSerial)));
+    const childSerialHash = body.gtin && body.lot
+      ? computeSerialHash(body.gtin, body.lot, childSerial)
+      : ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(childSerial)));
 
     // staticCall simulation pre-check
     try {

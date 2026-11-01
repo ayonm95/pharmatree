@@ -30,20 +30,37 @@ describe("Seal Verifier & Anti-DoS Logic", () => {
       expect(normalizeCrockfordBase32(secret)).toBe(secret);
     });
 
-    it("should generate versioned HMAC verifiers with v1: prefix", () => {
+    it("should generate versioned HMAC verifiers with v2: prefix (and support legacy v1:)", () => {
       const secret = "J8K9MNP23456";
-      const verifier = computeCrockfordVerifier(secret, "101");
-      expect(verifier.startsWith("v1:")).toBe(true);
-      expect(verifier.length).toBe(67); // 'v1:' (3 chars) + 64-char SHA256 hex digest
+      const verifierV2 = computeCrockfordVerifier(secret, "101", "v2", {
+        chainId: 11155111,
+        contractAddress: "0x1234567890123456789012345678901234567890",
+        serialHash: "0xabcdef1234567890",
+      });
+      expect(verifierV2.startsWith("v2:")).toBe(true);
+      expect(verifierV2.length).toBe(67); // 'v2:' (3 chars) + 64-char SHA256 hex digest
+
+      const verifierV1 = computeCrockfordVerifier(secret, "101", "v1");
+      expect(verifierV1.startsWith("v1:")).toBe(true);
+      expect(verifierV1.length).toBe(67);
     });
 
-    it("should verify correct codes using constant-time timingSafeEqual", () => {
+    it("should verify correct codes using constant-time timingSafeEqual across v1 and v2", () => {
       const secret = "J8K9MNP23456";
-      const verifier = computeCrockfordVerifier(secret, "101");
-      expect(verifyCrockfordCode("J8K9MNP23456", verifier, "101")).toBe(true);
-      expect(verifyCrockfordCode("j8k9mnp23456", verifier, "101")).toBe(true); // Case-insensitive
-      expect(verifyCrockfordCode("WRONGCODE123", verifier, "101")).toBe(false);
-      expect(verifyCrockfordCode("J8K9MNP23456", verifier, "999")).toBe(false); // Unit ID bound
+      const opts = {
+        chainId: 11155111,
+        contractAddress: "0x1234567890123456789012345678901234567890",
+        serialHash: "0xabcdef1234567890",
+      };
+      const verifierV2 = computeCrockfordVerifier(secret, "101", "v2", opts);
+      expect(verifyCrockfordCode("J8K9MNP23456", verifierV2, "101", opts)).toBe(true);
+      expect(verifyCrockfordCode("j8k9mnp23456", verifierV2, "101", opts)).toBe(true); // Case-insensitive
+      expect(verifyCrockfordCode("WRONGCODE123", verifierV2, "101", opts)).toBe(false);
+      expect(verifyCrockfordCode("J8K9MNP23456", verifierV2, "999", opts)).toBe(false); // Unit ID bound
+
+      // Legacy v1 verifier verification
+      const verifierV1 = computeCrockfordVerifier(secret, "101", "v1");
+      expect(verifyCrockfordCode("J8K9MNP23456", verifierV1, "101")).toBe(true);
     });
   });
 

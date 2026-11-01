@@ -1,9 +1,12 @@
 import { ethers } from "ethers";
+import { computeSerialHash } from "./serial";
 
 export interface EvaluateTiersInput {
   unitId: number;
   totalUnitsOnChain: bigint;
   serial?: string;
+  gtin?: string;
+  lot?: string;
   allowLegacySeals?: boolean;
   unit?: {
     parentId: string;
@@ -127,10 +130,12 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   ) {
     const raw = typeof serial === "string" ? serial.trim() : "";
     const normalized = raw.toUpperCase().replace(/[\s-]+/g, "");
+    const domainHash = input.gtin && input.lot ? computeSerialHash(input.gtin, input.lot, raw) : null;
     const isSerialValid =
       raw.length > 0 &&
       (ethers.keccak256(ethers.toUtf8Bytes(normalized)) === unit.serialHash ||
-       ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash);
+       ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash ||
+       (domainHash !== null && domainHash === unit.serialHash));
 
     if (!isSerialValid) {
       return {

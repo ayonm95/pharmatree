@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { ethers } from "ethers";
+import { generateClientSerial } from "@/lib/serial";
 
 interface UseWalletActionsProps {
   contract: ethers.Contract | null;
@@ -42,9 +43,8 @@ export function useWalletActions({
 
       try {
         setLoading(true);
-        const metadata = `${name.trim()}, ${qtyNum} tablets`;
-        const randomEntropy = Math.random().toString(36).substring(2, 10).toUpperCase();
-        const autoSerial = `SN-${Date.now().toString(36).toUpperCase()}-${randomEntropy}`;
+        const metadata = name.trim().slice(0, 128);
+        const autoSerial = generateClientSerial(20);
         const autoExpiry = Math.floor(Date.now() / 1000) + 730 * 86400; // 2 years default shelf life
 
         // Calculate serialHash off-chain so plaintext serial is NEVER passed in calldata

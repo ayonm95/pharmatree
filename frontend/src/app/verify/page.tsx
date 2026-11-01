@@ -9,7 +9,7 @@ import {
   PHARMA_TREE_CONTRACT,
   unitLevelToName,
 } from "../../lib/pharmaTree";
-import { normalizeSerial } from "../../lib/serial";
+import { normalizeSerial, computeSerialHash } from "../../lib/serial";
 import { readonlyProvider } from "../../lib/rpc";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -195,10 +195,34 @@ function VerifyContent() {
   }
 
   useEffect(() => {
-    const id = searchParams.get("unitId");
+    const id = searchParams.get("unitId") || searchParams.get("id");
+    const serial = searchParams.get("serial");
+    const gtin = searchParams.get("gtin");
+    const lot = searchParams.get("lot");
+
     if (id) {
       setInputUnitId(id);
       setActiveUnitId(id);
+    } else if (serial) {
+      const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
+      let sHash: string;
+      if (gtin && lot) {
+        sHash = computeSerialHash(gtin, lot, serial);
+      } else {
+        sHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(serial)));
+      }
+      contract.unitBySerialHash(sHash)
+        .then((uId: bigint) => {
+          if (uId > BigInt(0)) {
+            setInputUnitId(uId.toString());
+            setActiveUnitId(uId.toString());
+          } else {
+            setError(`No registered medication unit matched serial "${serial}".`);
+          }
+        })
+        .catch(() => {
+          setError(`Failed to resolve unit for serial "${serial}".`);
+        });
     }
   }, [searchParams]);
 
@@ -263,9 +287,14 @@ function VerifyContent() {
         ) {
           const rawSerial = typeof effectiveSerial === "string" ? effectiveSerial : "";
           const normalized = normalizeSerial(rawSerial);
+          const gtinParam = searchParams.get("gtin") || "";
+          const lotParam = searchParams.get("lot") || "";
+          const domainHash = gtinParam && lotParam ? computeSerialHash(gtinParam, lotParam, rawSerial) : null;
+          const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
+
           const isSerialValid =
             normalized.length > 0 &&
-            ethers.keccak256(ethers.toUtf8Bytes(normalized)) === onChainSerialHash;
+            (domainHash === onChainSerialHash || bareHash === onChainSerialHash);
 
           if (!isSerialValid) {
             setError(`Unit #${activeUnitId} was not found on the blockchain.`);
@@ -1234,25 +1263,29 @@ function VerifyContent() {
                       >
                         Verify Seal Code
                       </Button>
-                      {knownDemo?.sealCode && !scratchInput && (
-                        <button
-                          type="button"
-                          onClick={() => setScratchInput(knownDemo.sealCode)}
-                          style={{
-                            background: "transparent",
-                            border: "1px dashed var(--color-brand-primary)",
-                            color: "var(--color-brand-primary)",
-                            borderRadius: "var(--radius-control)",
-                            padding: "0 var(--space-3)",
-                            fontSize: "var(--text-xs)",
-                            cursor: "pointer",
-                            fontWeight: 600,
-                            height: "40px",
-                          }}
-                        >
-                          Use Demo Seal Code
-                        </button>
-                      )}
+                      {(() => {
+                        const demo = KNOWN_DEMO_DATA[Number(activeUnitId)];
+                        if (!demo?.sealCode || scratchInput) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setScratchInput(demo.sealCode)}
+                            style={{
+                              background: "transparent",
+                              border: "1px dashed var(--color-brand-primary)",
+                              color: "var(--color-brand-primary)",
+                              borderRadius: "var(--radius-control)",
+                              padding: "0 var(--space-3)",
+                              fontSize: "11px",
+                              cursor: "pointer",
+                              height: "32px",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            Use Demo Seal Code
+                          </button>
+                        );
+                      })()}
                     </form>
                   )}
                 </div>

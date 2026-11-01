@@ -171,7 +171,9 @@ export async function initDbSchema(): Promise<void> {
 
       CREATE TABLE IF NOT EXISTS seal_secrets (
         unit_id VARCHAR(64) PRIMARY KEY,
-        contract_address VARCHAR(42) DEFAULT '0xa51fe74519ffdd2f167e74780be7aad155eef345',
+        contract_address VARCHAR(42) DEFAULT '',
+        chain_id INTEGER DEFAULT 11155111,
+        serial_hash VARCHAR(66) DEFAULT '',
         verifier VARCHAR(128) NOT NULL,
         scheme INTEGER NOT NULL DEFAULT 1,
         state VARCHAR(32) DEFAULT 'SEALED',
@@ -179,6 +181,12 @@ export async function initDbSchema(): Promise<void> {
         locked_until TIMESTAMP WITH TIME ZONE,
         consumed_at TIMESTAMP WITH TIME ZONE
       );
+
+      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS chain_id INTEGER DEFAULT 11155111;
+      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '';
+      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS serial_hash VARCHAR(66) DEFAULT '';
+      CREATE INDEX IF NOT EXISTS idx_seals_chain_contract_unit ON seal_secrets (chain_id, contract_address, unit_id);
+      CREATE INDEX IF NOT EXISTS idx_seals_chain_contract_serial ON seal_secrets (chain_id, contract_address, serial_hash);
 
       CREATE TABLE IF NOT EXISTS units (
         unit_id VARCHAR(64) PRIMARY KEY,
@@ -1148,20 +1156,35 @@ export interface DbSealRecord {
   failedAttempts: number;
   lockedUntil?: string | null;
   consumedAt?: string | null;
+  chainId?: number;
+  contractAddress?: string;
+  serialHash?: string;
 }
 
 /**
- * Get scratch seal record
+ * Get scratch seal record scoped by chain and contract
  */
-export async function getSealRecord(unitId: string): Promise<DbSealRecord | null> {
+export async function getSealRecord(
+  unitId: string,
+  contractAddress?: string,
+  chainId?: number
+): Promise<DbSealRecord | null> {
+  const normContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
+  const effectiveChainId = chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+
   if (neonPool) {
     await initDbSchema();
     try {
       const res = await neonPool.query(
         `SELECT unit_id, verifier, scheme, state, failed_attempts,
-                locked_until::TEXT, consumed_at::TEXT
-         FROM seal_secrets WHERE unit_id = $1;`,
-        [unitId]
+                locked_until::TEXT, consumed_at::TEXT, chain_id, contract_address, serial_hash
+         FROM seal_secrets
+         WHERE unit_id = $1
+           AND (contract_address = $2 OR contract_address = '' OR contract_address IS NULL)
+           AND (chain_id = $3 OR chain_id IS NULL)
+         ORDER BY (contract_address = $2) DESC
+         LIMIT 1;`,
+        [unitId, normContract, effectiveChainId]
       );
       if (res.rows.length > 0) {
         const r = res.rows[0];
@@ -1173,6 +1196,9 @@ export async function getSealRecord(unitId: string): Promise<DbSealRecord | null
           failedAttempts: Number(r.failed_attempts),
           lockedUntil: r.locked_until,
           consumedAt: r.consumed_at,
+          chainId: r.chain_id ? Number(r.chain_id) : effectiveChainId,
+          contractAddress: r.contract_address || normContract,
+          serialHash: r.serial_hash || undefined,
         };
       }
       return null;
@@ -1182,8 +1208,14 @@ export async function getSealRecord(unitId: string): Promise<DbSealRecord | null
   }
 
   // Fallback
+  const scopedKey = `${effectiveChainId}:${normContract}:${unitId}`;
+  if (inMemorySeals[scopedKey]) return inMemorySeals[scopedKey];
   if (inMemorySeals[unitId]) return inMemorySeals[unitId];
   const diskSeals = safeReadJson<Record<string, DbSealRecord>>("seals.json", {});
+  if (diskSeals[scopedKey]) {
+    inMemorySeals[scopedKey] = diskSeals[scopedKey];
+    return diskSeals[scopedKey];
+  }
   if (diskSeals[unitId]) {
     inMemorySeals[unitId] = diskSeals[unitId];
     return diskSeals[unitId];
@@ -1192,24 +1224,34 @@ export async function getSealRecord(unitId: string): Promise<DbSealRecord | null
 }
 
 /**
- * Upsert or register a scratch seal record
+ * Upsert or register a scratch seal record scoped by chain and contract
  */
 export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
+  const normContract = (record.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
+  const effectiveChainId = record.chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+  const serialHash = record.serialHash || "";
+
   if (neonPool) {
     await initDbSchema();
     try {
       await neonPool.query(
-        `INSERT INTO seal_secrets (unit_id, verifier, scheme, state, failed_attempts, locked_until, consumed_at)
-         VALUES ($1, $2, $3, $4, $5, $6::TIMESTAMP WITH TIME ZONE, $7::TIMESTAMP WITH TIME ZONE)
+        `INSERT INTO seal_secrets (unit_id, chain_id, contract_address, serial_hash, verifier, scheme, state, failed_attempts, locked_until, consumed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TIMESTAMP WITH TIME ZONE, $10::TIMESTAMP WITH TIME ZONE)
          ON CONFLICT (unit_id) DO UPDATE SET
-           verifier = $2,
-           scheme = $3,
-           state = $4,
-           failed_attempts = $5,
-           locked_until = $6::TIMESTAMP WITH TIME ZONE,
-           consumed_at = $7::TIMESTAMP WITH TIME ZONE;`,
+           chain_id = $2,
+           contract_address = $3,
+           serial_hash = $4,
+           verifier = $5,
+           scheme = $6,
+           state = $7,
+           failed_attempts = $8,
+           locked_until = $9::TIMESTAMP WITH TIME ZONE,
+           consumed_at = $10::TIMESTAMP WITH TIME ZONE;`,
         [
           record.unitId,
+          effectiveChainId,
+          normContract,
+          serialHash,
           record.verifier,
           record.scheme,
           record.state,
@@ -1225,8 +1267,11 @@ export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
   }
 
   // Fallback
+  const scopedKey = `${effectiveChainId}:${normContract}:${record.unitId}`;
+  inMemorySeals[scopedKey] = record;
   inMemorySeals[record.unitId] = record;
   const diskSeals = safeReadJson<Record<string, DbSealRecord>>("seals.json", {});
+  diskSeals[scopedKey] = record;
   diskSeals[record.unitId] = record;
   safeWriteJson("seals.json", diskSeals);
 }

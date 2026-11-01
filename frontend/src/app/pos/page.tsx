@@ -8,6 +8,7 @@ import {
   PHARMA_TREE_CONTRACT,
 } from "@/lib/pharmaTree";
 import { parseGs1DigitalLink, parseGs1ElementString } from "@/lib/gs1";
+import { generateClientSerial } from "@/lib/serial";
 import {
   playBeepSuccess,
   playSirenAlarm,
@@ -395,7 +396,15 @@ export default function VendorPosPage() {
 
     try {
       const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
-      const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      const clientChildSerial = generateClientSerial(20);
+      const idempotencyKey = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `pos-${unitId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      const reqHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      };
       if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
 
       const res = await fetch("/api/pos/sell", {
@@ -406,6 +415,7 @@ export default function VendorPosPage() {
           quantity: dispenseQty,
           vendorAddress: activeVendorAddress,
           scratchSecret,
+          childSerial: clientChildSerial,
         }),
       });
 
