@@ -10,8 +10,12 @@ const PUBLIC_SEPOLIA_RPCS = [
 ];
 
 function getRpcEndpoints(): string[] {
+  const serverRpc = typeof window === "undefined"
+    ? (process.env.SEPOLIA_RPC_URL?.trim() || process.env.RPC_URL?.trim())
+    : undefined;
   const envUrl = process.env.NEXT_PUBLIC_RPC_URL?.trim();
   const rawList = [
+    serverRpc,
     envUrl,
     ...PUBLIC_SEPOLIA_RPCS,
   ].filter((url): url is string => Boolean(url && url.startsWith("http")));

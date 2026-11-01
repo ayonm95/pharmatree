@@ -90,19 +90,21 @@ flowchart TD
 | :--- | :--- |
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
+| **PharmaTree Contract (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) |
 | **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **ERC-2771 Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
 | **Hot Relayer (0 Roles)** | [`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`](https://sepolia.etherscan.io/address/0x335684Cfb813f673fed3f2bb87BF2778D4E96A72) |
-| **Deployment Block** | `12033849` |
+| **Deployment Block** | `12042702` |
 | **Solidity Compiler** | Pragma `^0.8.24` (Cancun EVM, `viaIR: true`) |
 
 ### Pre-Configured Test Wallets
 
 | Role | Address | Description |
 | :--- | :--- | :--- |
-| **Admin & Manufacturer** | `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537` | Deploys contracts, creates batches, administers roles |
-| **Primary Handler & Dispenser** | `0x1589df48e9F04926E260Bf813c42dFb4a71893A3` | Authorized distributor / hospital dispensary (`HANDLER_ROLE` + `DISPENSER_ROLE`) |
-| **Secondary Handler & QA** | `0xe88a5608B536BCc9d557823234BacA9a00F2540B` | Secondary pharmacy / retail endpoint / QA auditor (`HANDLER_ROLE` + `QA_ROLE`) |
+| **Admin & Manufacturer** | `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537` | Deploys contracts, creates batches, administers roles (`DEFAULT_ADMIN_ROLE` + `MANUFACTURER_ROLE`) |
+| **Pharmacy / Dispenser** | `0xe88a5608B536BCc9d557823234BacA9a00F2540B` | Authorized dispensary endpoint (`HANDLER_ROLE` + `DISPENSER_ROLE`, zero Admin/QA) |
+| **Dedicated QA Auditor** | `0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70` | Independent quality auditor (`QA_ROLE`, zero Handler/Dispenser/Admin) |
+| **Hot Relayer (Gasless)** | `0x335684Cfb813f673fed3f2bb87BF2778D4E96A72` | ERC-2771 meta-transaction relayer (holds zero protocol roles) |
 
 ### 🔗 Live 1-Click Verification Links
 
@@ -110,8 +112,8 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Active Authentic Unit** | Unit #1 (Paracetamol 500mg) | [Verify Unit #1](https://pharmatree.vercel.app/verify?id=1&serial=CD360DWJZHAXPCNRDVF7) | **100% Verified** (Authentic, in-stock, active custody) |
 | **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM) | **Tier 2 Replay Detected** (Already dispensed to patient) |
-| **Supply Chain Diversion** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **Tier 3 Diversion Flagged** (Custody audit mismatch) |
-| **High-Volume Active Unit** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **100% Verified** (Authentic, in-stock, active custody) |
+| **Pharmacy In-Stock Inventory** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **100% Genuine** (In authorized pharmacy dispensary custody; triggers Tier 3 Diversion when scanned at competitor POS) |
+| **Quarantined Shipment** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **Tier 4 Quarantine / Rejected** (Temperature excursion; rejected in transit) |
 | **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Sandbox simulation enabled) |
 
 ---

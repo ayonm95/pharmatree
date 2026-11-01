@@ -268,5 +268,27 @@ describe("Tenant Authentication & Authorization System (TDD)", () => {
       expect(replay.success).toBe(false);
       expect(replay.error).toBe("NONCE_ALREADY_USED");
     });
+
+    it("should scope nonces by chainId and contract address", async () => {
+      const { consumeResetNonce, resetResetNoncesMemory } = await import("../src/lib/tenantAuth");
+      resetResetNoncesMemory();
+
+      const unitId = 42;
+      const nonce = "multi-contract-nonce-123";
+      const contractA = "0x1111111111111111111111111111111111111111";
+      const contractB = "0x2222222222222222222222222222222222222222";
+
+      // Consuming for contractA on Sepolia succeeds
+      const resA = await consumeResetNonce(nonce, unitId, 11155111, contractA);
+      expect(resA.success).toBe(true);
+
+      // Replay on contractA fails
+      const replayA = await consumeResetNonce(nonce, unitId, 11155111, contractA);
+      expect(replayA.success).toBe(false);
+
+      // Consuming same nonce for contractB succeeds (isolated scope)
+      const resB = await consumeResetNonce(nonce, unitId, 11155111, contractB);
+      expect(resB.success).toBe(true);
+    });
   });
 });

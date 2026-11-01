@@ -305,13 +305,16 @@ export async function checkTenantDailyQuota(
 }
 
 /**
- * Atomically consumes a single-use administrative reset nonce to prevent signature replay attacks
+ * Atomically consumes a single-use administrative reset nonce to prevent signature replay attacks.
+ * Scoped by (chainId, contractAddress, nonce).
  */
 export async function consumeResetNonce(
   nonce: string,
-  unitId: number
+  unitId: number,
+  chainId: number = 11155111,
+  contractAddress?: string
 ): Promise<{ success: boolean; error?: string }> {
-  return consumeResetNonceDb(nonce, unitId);
+  return consumeResetNonceDb(nonce, unitId, chainId, contractAddress);
 }
 
 /**

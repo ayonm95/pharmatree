@@ -314,4 +314,61 @@ describe("5-Tier Anti-Counterfeiting Engine (tierEvaluator)", () => {
     expect(resClean.authentic).toBe(true);
     expect(resClean.tierFailed).toBeNull();
   });
+
+  it("should return uniform UNIT_NOT_FOUND error when serial is correct but lot is wrong (Domain Separation)", async () => {
+    const { computeSerialHash } = await import("../src/lib/serial");
+    const gtin = "00300012345678";
+    const correctLot = "LOT-2026-A";
+    const wrongLot = "LOT-2026-TAMPERED";
+    const serial = "SN-GENUINE-7788";
+
+    const domainSerialHash = computeSerialHash(gtin, correctLot, serial);
+    const domainUnit: EvaluateTiersInput["unit"] = {
+      ...baseUnit,
+      serialHash: domainSerialHash,
+    };
+
+    // 1. Correct serial + wrong lot -> Must fail with uniform UNIT_NOT_FOUND
+    const wrongLotResult = evaluateTiers({
+      unitId: 1,
+      totalUnitsOnChain: BigInt(10),
+      unit: domainUnit,
+      gtin,
+      lot: wrongLot,
+      serial,
+    });
+
+    expect(wrongLotResult.authentic).toBe(false);
+    expect(wrongLotResult.tierFailed).toBe(1);
+    expect(wrongLotResult.reason).toBe("UNIT_NOT_FOUND");
+    expect(wrongLotResult.message).toBe("Unit details could not be retrieved for the specified identifier or serial.");
+
+    // 2. Correct serial + wrong GTIN -> Must fail with uniform UNIT_NOT_FOUND
+    const wrongGtinResult = evaluateTiers({
+      unitId: 1,
+      totalUnitsOnChain: BigInt(10),
+      unit: domainUnit,
+      gtin: "99999999999999",
+      lot: correctLot,
+      serial,
+    });
+
+    expect(wrongGtinResult.authentic).toBe(false);
+    expect(wrongGtinResult.tierFailed).toBe(1);
+    expect(wrongGtinResult.reason).toBe("UNIT_NOT_FOUND");
+    expect(wrongGtinResult.message).toBe("Unit details could not be retrieved for the specified identifier or serial.");
+
+    // 3. Correct serial + correct GTIN + correct Lot -> Must succeed
+    const validResult = evaluateTiers({
+      unitId: 1,
+      totalUnitsOnChain: BigInt(10),
+      unit: domainUnit,
+      gtin,
+      lot: correctLot,
+      serial,
+    });
+
+    expect(validResult.authentic).toBe(true);
+    expect(validResult.tierFailed).toBeNull();
+  });
 });
