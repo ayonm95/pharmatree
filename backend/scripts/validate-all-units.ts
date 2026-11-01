@@ -56,7 +56,7 @@ async function main() {
     [
       "function unitCounter() view returns (uint256)",
       "function getUnitDetails(uint256) view returns (tuple(uint256 parentId, uint256 rootId, uint8 level, address manufacturer, address currentOwner, address pendingReceiver, uint8 status, uint256 quantity, string metadata, bytes32 serialHash, uint256 expiry))",
-      "function verifySerial(uint256 unitId, string serial) view returns (bool)",
+      "function unitBySerialHash(bytes32 serialHash) view returns (uint256)",
       "function recalledRoots(uint256) view returns (bool)"
     ],
     contractAddress,
@@ -123,15 +123,15 @@ async function main() {
       allPassed = false;
     }
 
-    // On-Chain verifySerial test
-    const onChainVerifyValid = await contract.verifySerial(id, fixture.serial);
-    const onChainVerifyForged = await contract.verifySerial(id, "FORGED_CLONE_ATTEMPT_999");
+    // On-Chain unitBySerialHash test (replaces verifySerial to eliminate RPC leak)
+    const onChainUnitIdValid = await contract.unitBySerialHash(localHash);
+    const onChainUnitIdForged = await contract.unitBySerialHash(ethers.keccak256(ethers.toUtf8Bytes("FORGED_CLONE_ATTEMPT_999")));
 
-    console.log(`  • onChain.verifySerial(valid):  ${onChainVerifyValid ? "✅ true" : "❌ false"}`);
-    console.log(`  • onChain.verifySerial(forged): ${!onChainVerifyForged ? "✅ false (blocked)" : "❌ true (vulnerable!)"}`);
+    console.log(`  • onChain.unitBySerialHash(valid):  ${Number(onChainUnitIdValid) === id ? "✅ Match (Unit #" + id + ")" : "❌ Mismatch (" + onChainUnitIdValid + ")"}`);
+    console.log(`  • onChain.unitBySerialHash(forged): ${Number(onChainUnitIdForged) === 0 ? "✅ 0 (blocked)" : "❌ Non-zero (" + onChainUnitIdForged + ")"}`);
 
-    if (!onChainVerifyValid || onChainVerifyForged) {
-      console.error(`  ❌ Smart contract verifySerial test failed!`);
+    if (Number(onChainUnitIdValid) !== id || Number(onChainUnitIdForged) !== 0) {
+      console.error(`  ❌ Smart contract unitBySerialHash test failed!`);
       allPassed = false;
     }
 

@@ -40,7 +40,7 @@ async function main() {
       "function getUnitDetails(uint256) view returns (tuple(uint256 parentId, uint256 rootId, uint8 level, address manufacturer, address currentOwner, address pendingReceiver, uint8 status, uint256 quantity, string metadata, bytes32 serialHash, uint256 expiry))",
       "function sellQuantityWithSerialHash(uint256 unitId, uint256 quantity, bytes32 childSerialHash) external returns (uint256)",
       "function markAsSold(uint256 unitId) external",
-      "function verifySerial(uint256 unitId, string serial) view returns (bool)"
+      "function unitBySerialHash(bytes32 serialHash) view returns (uint256)"
     ],
     contractAddress,
     signer
