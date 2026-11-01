@@ -19,7 +19,7 @@
 
 ## 🌟 Key Capabilities
 
-- **Role-Based Access Control (RBAC)**: On-chain authorization for **Admin**, **Manufacturer**, **Handler** (Distributor, Wholesaler), **Dispenser** (Hospital, Pharmacy), and **QA Auditor** roles. Compromised entities can be revoked immediately, freezing their on-chain custody and dispensing privileges until orphaned stock is reassigned via governance.
+- **Role-Based Access Control (RBAC)**: On-chain authorization for **Admin**, **Manufacturer**, **Handler** (Distributor, Wholesaler), **Dispenser** (Hospital, Pharmacy), and **QA Auditor** roles. Compromised entities can be revoked immediately, freezing their on-chain custody and dispensing privileges. To prevent administrative seizure, orphaned stock can only be reassigned through a strict multi-party workflow: an independent **QA Auditor** proposes (`proposeReassignment`), the **Admin** executes (`executeReassignment`) after a 1-hour timelock, and the target **Handler** must explicitly accept (`acceptTransfer`). Neither Admin nor QA can assign stock to themselves.
 - **Hierarchical Lineage Tracking**: Models pharmaceutical packaging hierarchy:
   $$\text{Container} \longrightarrow \text{Shipment} \longrightarrow \text{Batch} \longrightarrow \text{Box} \longrightarrow \text{Individual Item}$$
 - **Two-Party Custody Handshake & Audit Trail**: Inbound shipments require mutual acceptance by the authorized recipient. Receivers can reject damaged or compromised shipments, recording an immutable audit trail (`TransferRejected`). Quarantined stock can only be cleared back to active status through verifiable QA audit clearance (`clearRejected(unitId, evidenceHash)`).
@@ -90,7 +90,7 @@ flowchart TD
 | :--- | :--- |
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
-| **PharmaTree Contract (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) |
+| **PharmaTree Contract (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
 | **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **ERC-2771 Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
 | **Hot Relayer (0 Roles)** | [`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`](https://sepolia.etherscan.io/address/0x335684Cfb813f673fed3f2bb87BF2778D4E96A72) |
@@ -112,7 +112,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Active Authentic Unit** | Unit #1 (Paracetamol 500mg) | [Verify Unit #1](https://pharmatree.vercel.app/verify?id=1&serial=CD360DWJZHAXPCNRDVF7) | **100% Verified** (Authentic, in-stock, active custody) |
 | **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM) | **Tier 2 Replay Detected** (Already dispensed to patient) |
-| **Pharmacy In-Stock Inventory** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **100% Genuine** (In authorized pharmacy dispensary custody; triggers Tier 3 Diversion when scanned at competitor POS) |
+| **Pharmacy In-Stock Inventory** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **100% Verified** (Authentic, active dispensary custody; triggers Tier 3 Diversion if scanned at unauthorized vendor POS) |
 | **Quarantined Shipment** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **Tier 4 Quarantine / Rejected** (Temperature excursion; rejected in transit) |
 | **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Sandbox simulation enabled) |
 
