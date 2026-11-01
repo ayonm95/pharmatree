@@ -180,18 +180,18 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (144 Automated Tests Passing)
+## 🧪 Testing & Validation (150 Automated Tests Passing)
 
-The monorepo maintains **144 automated tests passing** (82 Hardhat contract & invariant tests + 62 Vitest frontend API security & evaluator tests):
+The monorepo maintains **150 automated tests passing** (85 Hardhat contract & invariant tests + 65 Vitest frontend API security & evaluator tests):
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (82 tests)
+# Run all smart contract, invariant, and GS1 tests (85 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (62 tests)
+# Run frontend API security, tenant auth, and evaluator tests (65 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (144 tests)
+# Run full test suite across both packages (150 tests)
 npm run test:all
 
 # Run linter and type-checking
