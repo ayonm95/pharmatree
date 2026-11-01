@@ -4,7 +4,6 @@ pragma solidity ^0.8.24;
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {Context} from "@openzeppelin/contracts/utils/Context.sol";
 import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
-import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
 contract PharmaTree is AccessControl, ERC2771Context {
     bytes32 public constant MANUFACTURER_ROLE = keccak256("MANUFACTURER_ROLE");
@@ -13,6 +12,9 @@ contract PharmaTree is AccessControl, ERC2771Context {
     bytes32 public constant QA_ROLE = keccak256("QA_ROLE");
 
     address public admin;
+    address public pendingAdmin;
+
+    uint256 public constant REASSIGNMENT_TIMELOCK = 1 hours;
 
     enum UnitLevel { Container, Shipment, Batch, Box, IndividualItem }
     enum Status { Active, PendingTransfer, Sold, Rejected }
@@ -31,12 +33,20 @@ contract PharmaTree is AccessControl, ERC2771Context {
         uint256 expiry;
     }
 
+    struct ReassignmentProposal {
+        address newCustodian;
+        bytes32 reasonHash;
+        uint256 proposedAt;
+        address proposedBy;
+    }
+
     mapping(uint256 => Unit) public units;
     mapping(uint256 => uint256[]) public children;
     uint256 public unitCounter;
 
     mapping(uint256 => bool) public recalledRoots;
-    mapping(bytes32 => bool) public usedSerialHash;
+    mapping(bytes32 => uint256) public unitBySerialHash;
+    mapping(uint256 => ReassignmentProposal) public reassignmentProposals;
 
     mapping(address => bool) public isManufacturer;
     mapping(address => bool) public isHandler;
@@ -50,9 +60,12 @@ contract PharmaTree is AccessControl, ERC2771Context {
     event TransferCancelled(uint256 indexed id, address indexed cancelledBy);
     event RejectedCleared(uint256 indexed id, address indexed clearedBy, bytes32 evidenceHash);
     event UnitSold(uint256 indexed id, address indexed soldBy);
-    event RootRecalled(uint256 indexed rootId, address indexed recalledBy);
-    event RootUnrecalled(uint256 indexed rootId, address indexed unrecalledBy);
+    event RootRecalled(uint256 indexed rootId, address indexed recalledBy, bytes32 reasonHash);
+    event RootUnrecalled(uint256 indexed rootId, address indexed unrecalledBy, bytes32 reasonHash);
+    event ReassignmentProposed(uint256 indexed unitId, address indexed proposedBy, address indexed newCustodian, bytes32 reasonHash);
     event CustodyReassignmentInitiated(uint256 indexed unitId, address indexed previousOwner, address indexed newCustodian, bytes32 reasonHash);
+    event AdminTransferProposed(address indexed currentAdmin, address indexed proposedAdmin);
+    event AdminTransferCompleted(address indexed previousAdmin, address indexed newAdmin);
 
     modifier onlyAdmin() {
         require(hasRole(DEFAULT_ADMIN_ROLE, _msgSender()), "Not admin");
@@ -84,7 +97,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(units[_id].status == Status.Active, "Unit is not active");
         uint256 rId = units[_id].rootId == 0 ? _id : units[_id].rootId;
         require(!recalledRoots[rId], "Batch is recalled");
-        require(units[_id].expiry > 0 && block.timestamp <= units[_id].expiry, "Unit is expired");
+        require(units[_id].expiry > block.timestamp, "Unit is expired");
         _;
     }
 
@@ -101,6 +114,29 @@ contract PharmaTree is AccessControl, ERC2771Context {
         isDispenser[deployer] = true;
         isQA[deployer] = true;
     }
+
+    // --- Two-Step Admin Management ---
+
+    function proposeNewAdmin(address _newAdmin) external onlyAdmin {
+        require(_newAdmin != address(0), "Zero address invalid");
+        require(_newAdmin != admin, "Already admin");
+        pendingAdmin = _newAdmin;
+        emit AdminTransferProposed(admin, _newAdmin);
+    }
+
+    function acceptAdmin() external {
+        require(_msgSender() == pendingAdmin, "Not pending admin");
+        address prevAdmin = admin;
+        admin = _msgSender();
+        pendingAdmin = address(0);
+
+        _grantRole(DEFAULT_ADMIN_ROLE, admin);
+        _revokeRole(DEFAULT_ADMIN_ROLE, prevAdmin);
+
+        emit AdminTransferCompleted(prevAdmin, admin);
+    }
+
+    // --- Role Management ---
 
     function addManufacturer(address _mfr) external onlyAdmin {
         require(_mfr != address(0), "Zero address invalid");
@@ -146,8 +182,11 @@ contract PharmaTree is AccessControl, ERC2771Context {
         isQA[_qa] = false;
     }
 
-    function recallRoot(uint256 _rootId) external {
+    // --- Batch Recall Management ---
+
+    function recallRoot(uint256 _rootId, bytes32 _reasonHash) external {
         require(_rootId > 0 && _rootId <= unitCounter, "Invalid root ID");
+        require(_reasonHash != bytes32(0), "Reason hash required");
         uint256 rId = units[_rootId].rootId == 0 ? _rootId : units[_rootId].rootId;
         address rootMfr = units[rId].manufacturer;
         require(
@@ -157,22 +196,23 @@ contract PharmaTree is AccessControl, ERC2771Context {
             "Not authorized to recall this batch"
         );
         recalledRoots[rId] = true;
-        emit RootRecalled(rId, _msgSender());
+        emit RootRecalled(rId, _msgSender(), _reasonHash);
     }
 
-    function unrecallRoot(uint256 _rootId) external {
+    function unrecallRoot(uint256 _rootId, bytes32 _reasonHash) external {
         require(_rootId > 0 && _rootId <= unitCounter, "Invalid root ID");
-        uint256 rId = units[_rootId].rootId == 0 ? _rootId : units[_rootId].rootId;
-        address rootMfr = units[rId].manufacturer;
+        require(_reasonHash != bytes32(0), "Reason hash required");
+        // Strictly restricted to QA_ROLE or DEFAULT_ADMIN_ROLE (Manufacturer cannot override QA recall)
         require(
-            _msgSender() == rootMfr ||
-            hasRole(QA_ROLE, _msgSender()) ||
-            hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
-            "Not authorized to unrecall this batch"
+            hasRole(QA_ROLE, _msgSender()) || hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
+            "Only QA or Admin can unrecall this batch"
         );
+        uint256 rId = units[_rootId].rootId == 0 ? _rootId : units[_rootId].rootId;
         recalledRoots[rId] = false;
-        emit RootUnrecalled(rId, _msgSender());
+        emit RootUnrecalled(rId, _msgSender(), _reasonHash);
     }
+
+    // --- Unit Creation & Lineage ---
 
     struct CreateUnitParams {
         uint256 parentId;
@@ -196,12 +236,11 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(hasRole(MANUFACTURER_ROLE, _msgSender()), "Only manufacturers can create root units");
         require(_quantity > 0, "Quantity must be greater than zero");
         require(_serialHash != bytes32(0), "Serial hash required");
-        require(!usedSerialHash[_serialHash], "Serial hash already used");
+        require(unitBySerialHash[_serialHash] == 0, "Serial hash already used");
         require(_expiry > block.timestamp, "Expiry must be in the future");
+        require(bytes(_metadata).length <= 128, "Metadata exceeds max length");
 
-        usedSerialHash[_serialHash] = true;
-
-        return _createUnit(CreateUnitParams({
+        uint256 unitId = _createUnit(CreateUnitParams({
             parentId: 0,
             rootId: 0,
             level: _level,
@@ -212,20 +251,34 @@ contract PharmaTree is AccessControl, ERC2771Context {
             serialHash: _serialHash,
             expiry: _expiry
         }));
+
+        unitBySerialHash[_serialHash] = unitId;
+        return unitId;
     }
 
     function createChildUnitsBatch(
         uint256 _parentId,
         UnitLevel _childLevel,
         string calldata _metadata,
-        bytes32[] calldata _serialHashes
+        bytes32[] calldata _serialHashes,
+        uint256[] calldata _quantities
     ) external {
         uint256 count = _serialHashes.length;
+        require(count > 0 && count <= 100, "Batch count must be between 1 and 100");
+        require(_quantities.length == count, "Quantities length mismatch");
         require(_parentId > 0 && _parentId <= unitCounter, "Parent unit does not exist");
         require(units[_parentId].currentOwner == _msgSender(), "Must own the parent to pack children");
         require(units[_parentId].status == Status.Active, "Parent unit cannot be in transit or sold");
-        require(count > 0 && count <= 100, "Batch count must be between 1 and 100");
         require(uint8(_childLevel) > uint8(units[_parentId].level), "Child level must be strictly lower in hierarchy");
+        require(bytes(_metadata).length <= 128, "Metadata exceeds max length");
+
+        uint256 totalChildQty = 0;
+        for (uint256 i = 0; i < count; i++) {
+            require(_quantities[i] > 0, "Child quantity must be positive");
+            totalChildQty += _quantities[i];
+        }
+        require(totalChildQty <= units[_parentId].quantity, "Total child quantity exceeds parent quantity");
+        units[_parentId].quantity -= totalChildQty;
 
         address originalMfr = units[_parentId].manufacturer;
         uint256 rootId = units[_parentId].rootId == 0 ? _parentId : units[_parentId].rootId;
@@ -234,8 +287,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
         for (uint256 i = 0; i < count; i++) {
             bytes32 sHash = _serialHashes[i];
             require(sHash != bytes32(0), "Serial hash required");
-            require(!usedSerialHash[sHash], "Serial hash already used");
-            usedSerialHash[sHash] = true;
+            require(unitBySerialHash[sHash] == 0, "Serial hash already used");
 
             uint256 childId = _createUnit(CreateUnitParams({
                 parentId: _parentId,
@@ -244,10 +296,12 @@ contract PharmaTree is AccessControl, ERC2771Context {
                 manufacturer: originalMfr,
                 owner: _msgSender(),
                 metadata: _metadata,
-                quantity: 1,
+                quantity: _quantities[i],
                 serialHash: sHash,
                 expiry: expiry
             }));
+
+            unitBySerialHash[sHash] = childId;
             children[_parentId].push(childId);
         }
     }
@@ -274,34 +328,40 @@ contract PharmaTree is AccessControl, ERC2771Context {
         return unitId;
     }
 
+    // --- Transfer & Custody Handshake ---
+
     function initiateTransfer(uint256 _id, address _receiver) external returns (uint256) {
-        return _initiateTransfer(_id, _receiver, units[_id].quantity);
+        return _initiateTransfer(_id, _receiver, units[_id].quantity, bytes32(0));
     }
 
-    function initiatePartialTransfer(uint256 _id, address _receiver, uint256 _quantity) external returns (uint256) {
-        return _initiateTransfer(_id, _receiver, _quantity);
+    function initiatePartialTransfer(
+        uint256 _id,
+        address _receiver,
+        uint256 _quantity
+    ) external returns (uint256) {
+        bytes32 derivedHash = keccak256(abi.encodePacked(units[_id].serialHash, children[_id].length + 1, block.timestamp));
+        return _initiateTransfer(_id, _receiver, _quantity, derivedHash);
     }
 
-    function _formatMetadata(string memory _originalMetadata, uint256 _newQuantity) internal pure returns (string memory) {
-        bytes memory strBytes = bytes(_originalMetadata);
-        uint256 commaIndex = strBytes.length;
-        for (uint256 i = 0; i < strBytes.length; i++) {
-            if (strBytes[i] == ",") {
-                commaIndex = i;
-                break;
-            }
-        }
-        bytes memory baseNameBytes = new bytes(commaIndex);
-        for (uint256 j = 0; j < commaIndex; j++) {
-            baseNameBytes[j] = strBytes[j];
-        }
-        return string.concat(string(baseNameBytes), ", ", Strings.toString(_newQuantity), " tablets");
+    function initiatePartialTransferWithSerialHash(
+        uint256 _id,
+        address _receiver,
+        uint256 _quantity,
+        bytes32 _childSerialHash
+    ) external returns (uint256) {
+        return _initiateTransfer(_id, _receiver, _quantity, _childSerialHash);
     }
 
-    function _initiateTransfer(uint256 _id, address _receiver, uint256 _quantity) internal onlyCurrentOwner(_id) returns (uint256) {
+    function _initiateTransfer(
+        uint256 _id,
+        address _receiver,
+        uint256 _quantity,
+        bytes32 _childSerialHash
+    ) internal onlyCurrentOwner(_id) returns (uint256) {
         require(units[_id].status == Status.Active, "Unit not active");
         require(hasRole(MANUFACTURER_ROLE, _receiver) || hasRole(HANDLER_ROLE, _receiver), "Receiver is not authorized");
         require(hasRole(MANUFACTURER_ROLE, _msgSender()) || hasRole(HANDLER_ROLE, _msgSender()), "Sender role has been revoked");
+
         uint256 rId = units[_id].rootId == 0 ? _id : units[_id].rootId;
         if (recalledRoots[rId]) {
             require(
@@ -313,23 +373,25 @@ contract PharmaTree is AccessControl, ERC2771Context {
 
         uint256 transferId = _id;
         if (_quantity < units[_id].quantity) {
-            uint256 remainingQuantity = units[_id].quantity - _quantity;
-            string memory baseMeta = units[_id].metadata;
-            units[_id].quantity = remainingQuantity;
-            units[_id].metadata = _formatMetadata(baseMeta, remainingQuantity);
+            require(_childSerialHash != bytes32(0), "Child serial hash required for partial transfer");
+            require(unitBySerialHash[_childSerialHash] == 0, "Child serial hash already used");
 
-            string memory childMetadata = _formatMetadata(baseMeta, _quantity);
+            uint256 remainingQuantity = units[_id].quantity - _quantity;
+            units[_id].quantity = remainingQuantity;
+
             transferId = _createUnit(CreateUnitParams({
                 parentId: _id,
                 rootId: units[_id].rootId == 0 ? _id : units[_id].rootId,
                 level: units[_id].level,
                 manufacturer: units[_id].manufacturer,
                 owner: _msgSender(),
-                metadata: childMetadata,
+                metadata: units[_id].metadata,
                 quantity: _quantity,
-                serialHash: units[_id].serialHash,
+                serialHash: _childSerialHash,
                 expiry: units[_id].expiry
             }));
+
+            unitBySerialHash[_childSerialHash] = transferId;
             children[_id].push(transferId);
         }
 
@@ -375,17 +437,18 @@ contract PharmaTree is AccessControl, ERC2771Context {
     function clearRejected(uint256 _id, bytes32 _evidenceHash) external onlyQA {
         require(units[_id].status == Status.Rejected, "Unit is not rejected");
         require(_evidenceHash != bytes32(0), "Evidence hash required");
+        require(units[_id].currentOwner != _msgSender(), "Auditor cannot clear self-owned inventory");
 
         units[_id].status = Status.Active;
 
         emit RejectedCleared(_id, _msgSender(), _evidenceHash);
     }
 
-    function reassignCustody(uint256 _unitId, address _newCustodian, bytes32 _reasonHash) external {
-        require(hasRole(DEFAULT_ADMIN_ROLE, _msgSender()) || hasRole(QA_ROLE, _msgSender()), "Only Admin or QA can reassign");
+    // --- Two-Step Custody Reassignment ---
+
+    function proposeReassignment(uint256 _unitId, address _newCustodian, bytes32 _reasonHash) external onlyQA {
         require(_unitId > 0 && _unitId <= unitCounter, "Unit does not exist");
         require(_newCustodian != address(0), "Invalid custodian");
-        require(hasRole(MANUFACTURER_ROLE, _newCustodian) || hasRole(HANDLER_ROLE, _newCustodian), "Custodian not authorized");
         require(units[_unitId].status != Status.Sold, "Cannot reassign sold unit");
         require(_reasonHash != bytes32(0), "Reason hash required");
 
@@ -394,12 +457,46 @@ contract PharmaTree is AccessControl, ERC2771Context {
             !hasRole(MANUFACTURER_ROLE, prevOwner) && !hasRole(HANDLER_ROLE, prevOwner),
             "Current owner has not been revoked"
         );
+        require(
+            hasRole(MANUFACTURER_ROLE, _newCustodian) || hasRole(HANDLER_ROLE, _newCustodian),
+            "New custodian must be an authorized handler"
+        );
+        require(
+            _newCustodian != _msgSender() && _newCustodian != admin,
+            "Custodian cannot be Admin or proposing QA"
+        );
 
-        units[_unitId].pendingReceiver = _newCustodian;
+        reassignmentProposals[_unitId] = ReassignmentProposal({
+            newCustodian: _newCustodian,
+            reasonHash: _reasonHash,
+            proposedAt: block.timestamp,
+            proposedBy: _msgSender()
+        });
+
+        emit ReassignmentProposed(_unitId, _msgSender(), _newCustodian, _reasonHash);
+    }
+
+    function executeReassignment(uint256 _unitId) external onlyAdmin {
+        ReassignmentProposal memory proposal = reassignmentProposals[_unitId];
+        require(proposal.proposedAt > 0, "No active reassignment proposal");
+        require(block.timestamp >= proposal.proposedAt + REASSIGNMENT_TIMELOCK, "Reassignment timelock active");
+        require(units[_unitId].status != Status.Sold, "Cannot reassign sold unit");
+
+        address prevOwner = units[_unitId].currentOwner;
+        require(
+            !hasRole(MANUFACTURER_ROLE, prevOwner) && !hasRole(HANDLER_ROLE, prevOwner),
+            "Current owner has not been revoked"
+        );
+
+        delete reassignmentProposals[_unitId];
+
+        units[_unitId].pendingReceiver = proposal.newCustodian;
         units[_unitId].status = Status.PendingTransfer;
 
-        emit CustodyReassignmentInitiated(_unitId, prevOwner, _newCustodian, _reasonHash);
+        emit CustodyReassignmentInitiated(_unitId, prevOwner, proposal.newCustodian, proposal.reasonHash);
     }
+
+    // --- Retail Dispensing & Detachment ---
 
     function _sellQuantity(
         uint256 _id,
@@ -411,15 +508,10 @@ contract PharmaTree is AccessControl, ERC2771Context {
         uint256 soldUnitId = _id;
         if (_quantity < units[_id].quantity) {
             require(_childSerialHash != bytes32(0), "Child serial hash required for partial dispensing");
-            require(!usedSerialHash[_childSerialHash], "Child serial hash already used");
-            usedSerialHash[_childSerialHash] = true;
+            require(unitBySerialHash[_childSerialHash] == 0, "Child serial hash already used");
 
             uint256 remainingQuantity = units[_id].quantity - _quantity;
-            string memory baseMeta = units[_id].metadata;
             units[_id].quantity = remainingQuantity;
-            units[_id].metadata = _formatMetadata(baseMeta, remainingQuantity);
-
-            string memory soldMetadata = _formatMetadata(baseMeta, _quantity);
 
             soldUnitId = _createUnit(CreateUnitParams({
                 parentId: _id,
@@ -427,11 +519,13 @@ contract PharmaTree is AccessControl, ERC2771Context {
                 level: units[_id].level,
                 manufacturer: units[_id].manufacturer,
                 owner: _msgSender(),
-                metadata: soldMetadata,
+                metadata: units[_id].metadata,
                 quantity: _quantity,
                 serialHash: _childSerialHash,
                 expiry: units[_id].expiry
             }));
+
+            unitBySerialHash[_childSerialHash] = soldUnitId;
             children[_id].push(soldUnitId);
         }
 
@@ -454,13 +548,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
         _sellQuantity(_id, units[_id].quantity, bytes32(0));
     }
 
-    function verifySerial(uint256 _id, string calldata _serial) external view returns (bool) {
-        require(_id > 0 && _id <= unitCounter, "Unit does not exist");
-        if (units[_id].serialHash == bytes32(0)) {
-            return false;
-        }
-        return units[_id].serialHash == keccak256(bytes(_serial));
-    }
+    // --- View Functions ---
 
     function getChildren(uint256 _parentId) external view returns (uint256[] memory) {
         return children[_parentId];
@@ -470,6 +558,8 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(_id > 0 && _id <= unitCounter, "Unit does not exist");
         return units[_id];
     }
+
+    // --- ERC-2771 Meta-Transaction Overrides ---
 
     function supportsInterface(bytes4 interfaceId)
         public

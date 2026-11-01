@@ -170,8 +170,10 @@ describe("PharmaTree Smart Contract", function () {
       expect(received.currentOwner).to.equal(distributor.address);
       expect(received.quantity).to.equal(40);
       expect(received.status).to.equal(Status.Active);
-      expect(source.metadata).to.equal("Paracetamol, 60 tablets");
-      expect(split.metadata).to.equal("Paracetamol, 40 tablets");
+      expect(source.quantity).to.equal(60);
+      expect(split.quantity).to.equal(40);
+      expect(source.metadata).to.equal("Paracetamol");
+      expect(split.metadata).to.equal("Paracetamol");
     });
 
     it("Should allow packing child units under a parent unit with child serial hashes and inherited expiry", async function () {
@@ -179,18 +181,20 @@ describe("PharmaTree Smart Contract", function () {
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Container,
         "Container-01",
-        1,
+        50,
         nextSerialHash(),
         defaultExpiry
       );
 
       // 2. Pack 5 Boxes (Child units) under Parent ID 1
       const childHashes = getSerialHashes(5, "BOX");
+      const childQtys = [10, 10, 10, 10, 10];
       await pharmaTree.connect(manufacturer).createChildUnitsBatch(
         1,
         UnitLevel.Box,
         "Box-Metadata",
-        childHashes
+        childHashes,
+        childQtys
       );
 
       expect(await pharmaTree.unitCounter()).to.equal(6); // 1 Parent + 5 Children
@@ -202,20 +206,24 @@ describe("PharmaTree Smart Contract", function () {
       expect(childUnit.currentOwner).to.equal(manufacturer.address);
       expect(childUnit.serialHash).to.equal(childHashes[0]);
       expect(childUnit.expiry).to.equal(defaultExpiry); // Strictly inherited from parent
+      expect(childUnit.quantity).to.equal(10);
+
+      const parentUnit = await pharmaTree.getUnitDetails(1);
+      expect(parentUnit.quantity).to.equal(0);
     });
 
     it("Should prevent non-owners from packing children under a parent", async function () {
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Container,
         "Container-01",
-        1,
+        10,
         nextSerialHash(),
         defaultExpiry
       );
 
       const hashes = getSerialHashes(2);
       await expect(
-        pharmaTree.connect(unauthorized).createChildUnitsBatch(1, UnitLevel.Box, "Meta", hashes)
+        pharmaTree.connect(unauthorized).createChildUnitsBatch(1, UnitLevel.Box, "Meta", hashes, [1, 1])
       ).to.be.revertedWith("Must own the parent to pack children");
     });
 
@@ -223,14 +231,14 @@ describe("PharmaTree Smart Contract", function () {
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Box,
         "Box-01",
-        1,
+        10,
         nextSerialHash(),
         defaultExpiry
       );
 
       const hashes = getSerialHashes(1);
       await expect(
-        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Container, "Container-Meta", hashes)
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Container, "Container-Meta", hashes, [1])
       ).to.be.revertedWith("Child level must be strictly lower in hierarchy");
     });
 
@@ -238,21 +246,32 @@ describe("PharmaTree Smart Contract", function () {
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Container,
         "Container-01",
-        1,
+        500,
         nextSerialHash(),
         defaultExpiry
       );
 
       // 0 count
       await expect(
-        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Box-Meta", [])
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Box-Meta", [], [])
       ).to.be.revertedWith("Batch count must be between 1 and 100");
 
       // 101 count
       const tooManyHashes = getSerialHashes(101);
+      const tooManyQtys = new Array(101).fill(1);
       await expect(
-        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Box-Meta", tooManyHashes)
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Box-Meta", tooManyHashes, tooManyQtys)
       ).to.be.revertedWith("Batch count must be between 1 and 100");
+
+      // Length mismatch
+      await expect(
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Box-Meta", getSerialHashes(2), [1])
+      ).to.be.revertedWith("Quantities length mismatch");
+
+      // Quantity exceeds parent
+      await expect(
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Box-Meta", getSerialHashes(1), [600])
+      ).to.be.revertedWith("Total child quantity exceeds parent quantity");
     });
   });
 
@@ -400,7 +419,7 @@ describe("PharmaTree Smart Contract", function () {
 
       expect(parentUnit.quantity).to.equal(70);
       expect(parentUnit.status).to.equal(Status.Active);
-      expect(parentUnit.metadata).to.equal("Ibuprofen 400mg, 70 tablets");
+      expect(parentUnit.metadata).to.equal("Ibuprofen 400mg, 100 tablets");
 
       expect(soldUnit.quantity).to.equal(30);
       expect(soldUnit.status).to.equal(Status.Sold);
@@ -408,7 +427,7 @@ describe("PharmaTree Smart Contract", function () {
       expect(soldUnit.rootId).to.equal(1);
       expect(soldUnit.serialHash).to.equal(childHash);
       expect(soldUnit.expiry).to.equal(parentUnit.expiry);
-      expect(soldUnit.metadata).to.equal("Ibuprofen 400mg, 30 tablets");
+      expect(soldUnit.metadata).to.equal("Ibuprofen 400mg, 100 tablets");
     });
 
     it("Should revert if child serial hash is zero for partial sale", async function () {
@@ -535,11 +554,16 @@ describe("PharmaTree Smart Contract", function () {
       const unit = await pharmaTree.getUnitDetails(1);
       expect(unit.serialHash).to.equal(sHash);
 
-      expect(await pharmaTree.verifySerial(1, rawSerial)).to.be.true;
-      expect(await pharmaTree.verifySerial(1, "WRONG-SERIAL-FORGED")).to.be.false;
+      // Verify mapping unitBySerialHash allows lookup without exposing plaintext serial to RPC
+      expect(await pharmaTree.unitBySerialHash(sHash)).to.equal(1);
+      const forgedHash = ethers.keccak256(ethers.toUtf8Bytes("WRONG-SERIAL-FORGED"));
+      expect(await pharmaTree.unitBySerialHash(forgedHash)).to.equal(0);
     });
 
     it("Should enforce recall freeze and prevent dispensing recalled roots", async function () {
+      const [, , , , , , qa] = await ethers.getSigners();
+      await pharmaTree.connect(admin).addQA(qa.address);
+
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Batch,
         "Batch Under Investigation",
@@ -548,10 +572,11 @@ describe("PharmaTree Smart Contract", function () {
         defaultExpiry
       );
 
+      const recallReason = ethers.keccak256(ethers.toUtf8Bytes("INVESTIGATION_BATCH_01"));
       // Recall root
-      await expect(pharmaTree.connect(manufacturer).recallRoot(1))
+      await expect(pharmaTree.connect(manufacturer).recallRoot(1, recallReason))
         .to.emit(pharmaTree, "RootRecalled")
-        .withArgs(1, manufacturer.address);
+        .withArgs(1, manufacturer.address, recallReason);
 
       expect(await pharmaTree.recalledRoots(1)).to.be.true;
 
@@ -566,13 +591,19 @@ describe("PharmaTree Smart Contract", function () {
 
       // Non-privileged cannot unrecall
       await expect(
-        pharmaTree.connect(unauthorized).unrecallRoot(1)
-      ).to.be.revertedWith("Not authorized to unrecall this batch");
+        pharmaTree.connect(unauthorized).unrecallRoot(1, recallReason)
+      ).to.be.revertedWith("Only QA or Admin can unrecall this batch");
 
-      // Authorized manufacturer unrecalls after investigation
-      await expect(pharmaTree.connect(manufacturer).unrecallRoot(1))
+      // Manufacturer CANNOT unrecall (only QA or Admin can unrecall)
+      await expect(
+        pharmaTree.connect(manufacturer).unrecallRoot(1, recallReason)
+      ).to.be.revertedWith("Only QA or Admin can unrecall this batch");
+
+      // Authorized QA unrecalls after investigation
+      const unrecallReason = ethers.keccak256(ethers.toUtf8Bytes("LAB_CLEARED_PASS"));
+      await expect(pharmaTree.connect(qa).unrecallRoot(1, unrecallReason))
         .to.emit(pharmaTree, "RootUnrecalled")
-        .withArgs(1, manufacturer.address);
+        .withArgs(1, qa.address, unrecallReason);
 
       expect(await pharmaTree.recalledRoots(1)).to.be.false;
 
@@ -582,8 +613,9 @@ describe("PharmaTree Smart Contract", function () {
     });
 
     it("Should restrict recall and unrecall strictly to root manufacturer, QA, or admin", async function () {
-      const [, , , otherMfr] = await ethers.getSigners();
+      const [, , , otherMfr, , , qa] = await ethers.getSigners();
       await pharmaTree.connect(admin).addManufacturer(otherMfr.address);
+      await pharmaTree.connect(admin).addQA(qa.address);
 
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Batch,
@@ -593,16 +625,27 @@ describe("PharmaTree Smart Contract", function () {
         defaultExpiry
       );
 
+      const reason = ethers.keccak256(ethers.toUtf8Bytes("RECALL_MFR_1"));
+
       // Other manufacturer cannot recall root #1
       await expect(
-        pharmaTree.connect(otherMfr).recallRoot(1)
+        pharmaTree.connect(otherMfr).recallRoot(1, reason)
       ).to.be.revertedWith("Not authorized to recall this batch");
 
       // Original root manufacturer can recall
-      await expect(pharmaTree.connect(manufacturer).recallRoot(1)).to.emit(pharmaTree, "RootRecalled");
+      await expect(pharmaTree.connect(manufacturer).recallRoot(1, reason))
+        .to.emit(pharmaTree, "RootRecalled")
+        .withArgs(1, manufacturer.address, reason);
+
+      // Manufacturer cannot unrecall
+      await expect(
+        pharmaTree.connect(manufacturer).unrecallRoot(1, reason)
+      ).to.be.revertedWith("Only QA or Admin can unrecall this batch");
 
       // QA can unrecall
-      await expect(pharmaTree.connect(admin).unrecallRoot(1)).to.emit(pharmaTree, "RootUnrecalled");
+      await expect(pharmaTree.connect(qa).unrecallRoot(1, reason))
+        .to.emit(pharmaTree, "RootUnrecalled")
+        .withArgs(1, qa.address, reason);
     });
 
     it("Should permit returns only to root manufacturer or QA during recall and block downstream transfers", async function () {
@@ -619,7 +662,8 @@ describe("PharmaTree Smart Contract", function () {
       await pharmaTree.connect(distributor).acceptTransfer(1);
 
       // Manufacturer recalls root
-      await pharmaTree.connect(manufacturer).recallRoot(1);
+      const reason = ethers.keccak256(ethers.toUtf8Bytes("RECALL_DOWNSTREAM"));
+      await pharmaTree.connect(manufacturer).recallRoot(1, reason);
 
       // Distributor tries to transfer downstream to pharmacy -> reverts
       await expect(
@@ -702,7 +746,7 @@ describe("PharmaTree Smart Contract", function () {
 
       // 2. Child packed via createChildUnitsBatch inherits expiry
       const childHashes = getSerialHashes(2);
-      await pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Child Box", childHashes);
+      await pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Child Box", childHashes, [20, 20]);
       const packedChild = await pharmaTree.getUnitDetails(2);
       expect(packedChild.expiry).to.equal(defaultExpiry);
 
@@ -741,32 +785,42 @@ describe("PharmaTree Smart Contract", function () {
         defaultExpiry
       );
 
+      const reason = ethers.keccak256(ethers.toUtf8Bytes("RECALL_EVENT_TEST"));
+
       // Revert if non-manufacturer / non-QA / non-admin attempts recall
       await expect(
-        pharmaTree.connect(unauthorized).recallRoot(1)
+        pharmaTree.connect(unauthorized).recallRoot(1, reason)
       ).to.be.revertedWith("Not authorized to recall this batch");
 
       // Successful recall by manufacturer emits RootRecalled
       await expect(
-        pharmaTree.connect(manufacturer).recallRoot(1)
-      ).to.emit(pharmaTree, "RootRecalled").withArgs(1, manufacturer.address);
+        pharmaTree.connect(manufacturer).recallRoot(1, reason)
+      ).to.emit(pharmaTree, "RootRecalled").withArgs(1, manufacturer.address, reason);
 
       expect(await pharmaTree.recalledRoots(1)).to.be.true;
 
       // Revert if unauthorized tries to unrecall
       await expect(
-        pharmaTree.connect(unauthorized).unrecallRoot(1)
-      ).to.be.revertedWith("Not authorized to unrecall this batch");
+        pharmaTree.connect(unauthorized).unrecallRoot(1, reason)
+      ).to.be.revertedWith("Only QA or Admin can unrecall this batch");
+
+      // Manufacturer cannot unrecall (only QA or Admin)
+      await expect(
+        pharmaTree.connect(manufacturer).unrecallRoot(1, reason)
+      ).to.be.revertedWith("Only QA or Admin can unrecall this batch");
 
       // Successful unrecall by QA emits RootUnrecalled
       await expect(
-        pharmaTree.connect(qa).unrecallRoot(1)
-      ).to.emit(pharmaTree, "RootUnrecalled").withArgs(1, qa.address);
+        pharmaTree.connect(qa).unrecallRoot(1, reason)
+      ).to.emit(pharmaTree, "RootUnrecalled").withArgs(1, qa.address, reason);
 
       expect(await pharmaTree.recalledRoots(1)).to.be.false;
     });
 
-    it("Should correctly handle reassignCustody when owner is revoked", async function () {
+    it("Should correctly handle two-step custody reassignment when owner is revoked", async function () {
+      const [, , , , , , qa] = await ethers.getSigners();
+      await pharmaTree.connect(admin).addQA(qa.address);
+
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.Batch,
         "Custody Reassignment Batch",
@@ -782,38 +836,48 @@ describe("PharmaTree Smart Contract", function () {
 
       // 1. Revert if current owner has not been revoked
       await expect(
-        pharmaTree.connect(admin).reassignCustody(1, pharmacy.address, reasonHash)
+        pharmaTree.connect(qa).proposeReassignment(1, pharmacy.address, reasonHash)
       ).to.be.revertedWith("Current owner has not been revoked");
 
       // 2. Revoke distributor
       await pharmaTree.connect(admin).removeHandler(distributor.address);
 
-      // 3. Revert if caller is not admin or QA
+      // 3. Revert if caller is not QA
       await expect(
-        pharmaTree.connect(unauthorized).reassignCustody(1, pharmacy.address, reasonHash)
-      ).to.be.revertedWith("Only Admin or QA can reassign");
+        pharmaTree.connect(unauthorized).proposeReassignment(1, pharmacy.address, reasonHash)
+      ).to.be.revertedWith("Caller is not authorized QA");
 
-      // 4. Revert if new custodian is not an authorized manufacturer or handler
+      // 4. Revert if new custodian is not an authorized handler
       await expect(
-        pharmaTree.connect(admin).reassignCustody(1, unauthorized.address, reasonHash)
-      ).to.be.revertedWith("Custodian not authorized");
+        pharmaTree.connect(qa).proposeReassignment(1, unauthorized.address, reasonHash)
+      ).to.be.revertedWith("New custodian must be an authorized handler");
 
       // 5. Revert if new custodian is address(0)
       await expect(
-        pharmaTree.connect(admin).reassignCustody(1, ethers.ZeroAddress, reasonHash)
+        pharmaTree.connect(qa).proposeReassignment(1, ethers.ZeroAddress, reasonHash)
       ).to.be.revertedWith("Invalid custodian");
 
       // 6. Revert if reason hash is zero
       await expect(
-        pharmaTree.connect(admin).reassignCustody(1, pharmacy.address, ethers.ZeroHash)
+        pharmaTree.connect(qa).proposeReassignment(1, pharmacy.address, ethers.ZeroHash)
       ).to.be.revertedWith("Reason hash required");
 
-      // 7. Revert if unit does not exist
+      // 7. Revert if new custodian is Admin or proposing QA
+      await pharmaTree.connect(admin).addHandler(admin.address);
+      await pharmaTree.connect(admin).addHandler(qa.address);
       await expect(
-        pharmaTree.connect(admin).reassignCustody(99999, pharmacy.address, reasonHash)
+        pharmaTree.connect(qa).proposeReassignment(1, admin.address, reasonHash)
+      ).to.be.revertedWith("Custodian cannot be Admin or proposing QA");
+      await expect(
+        pharmaTree.connect(qa).proposeReassignment(1, qa.address, reasonHash)
+      ).to.be.revertedWith("Custodian cannot be Admin or proposing QA");
+
+      // 8. Revert if unit does not exist
+      await expect(
+        pharmaTree.connect(qa).proposeReassignment(99999, pharmacy.address, reasonHash)
       ).to.be.revertedWith("Unit does not exist");
 
-      // 8. Revert if unit is already Sold
+      // 9. Revert if unit is already Sold
       await pharmaTree.connect(manufacturer).createRootUnit(
         UnitLevel.IndividualItem,
         "Sold Item",
@@ -824,13 +888,34 @@ describe("PharmaTree Smart Contract", function () {
       await pharmaTree.connect(manufacturer).markAsSold(2);
       await pharmaTree.connect(admin).removeManufacturer(manufacturer.address);
       await expect(
-        pharmaTree.connect(admin).reassignCustody(2, pharmacy.address, reasonHash)
+        pharmaTree.connect(qa).proposeReassignment(2, pharmacy.address, reasonHash)
       ).to.be.revertedWith("Cannot reassign sold unit");
       await pharmaTree.connect(admin).addManufacturer(manufacturer.address);
 
-      // 9. Successful reassignment by Admin
+      // 10. QA proposes reassignment
       await expect(
-        pharmaTree.connect(admin).reassignCustody(1, pharmacy.address, reasonHash)
+        pharmaTree.connect(qa).proposeReassignment(1, pharmacy.address, reasonHash)
+      )
+        .to.emit(pharmaTree, "ReassignmentProposed")
+        .withArgs(1, qa.address, pharmacy.address, reasonHash);
+
+      // 11. Admin executing immediately reverts due to timelock (1 hour)
+      await expect(
+        pharmaTree.connect(admin).executeReassignment(1)
+      ).to.be.revertedWith("Reassignment timelock active");
+
+      // 12. Advance time past 1 hour (3601s)
+      await ethers.provider.send("evm_increaseTime", [3601]);
+      await ethers.provider.send("evm_mine", []);
+
+      // 13. Non-admin cannot execute reassignment
+      await expect(
+        pharmaTree.connect(unauthorized).executeReassignment(1)
+      ).to.be.revertedWith("Not admin");
+
+      // 14. Admin executes reassignment
+      await expect(
+        pharmaTree.connect(admin).executeReassignment(1)
       )
         .to.emit(pharmaTree, "CustodyReassignmentInitiated")
         .withArgs(1, distributor.address, pharmacy.address, reasonHash);
@@ -839,7 +924,7 @@ describe("PharmaTree Smart Contract", function () {
       expect(pendingUnit.status).to.equal(Status.PendingTransfer);
       expect(pendingUnit.pendingReceiver).to.equal(pharmacy.address);
 
-      // New custodian accepts custody
+      // 15. New custodian accepts custody
       await expect(
         pharmaTree.connect(pharmacy).acceptTransfer(1)
       ).to.emit(pharmaTree, "TransferCompleted").withArgs(1, distributor.address, pharmacy.address);
@@ -847,6 +932,93 @@ describe("PharmaTree Smart Contract", function () {
       const finalized = await pharmaTree.getUnitDetails(1);
       expect(finalized.currentOwner).to.equal(pharmacy.address);
       expect(finalized.status).to.equal(Status.Active);
+    });
+
+    it("Should manage two-step admin transfer securely", async function () {
+      const [, , , , , , , newAdmin] = await ethers.getSigners();
+
+      // Unauthorized cannot propose new admin
+      await expect(
+        pharmaTree.connect(unauthorized).proposeNewAdmin(newAdmin.address)
+      ).to.be.revertedWith("Not admin");
+
+      // Admin proposes new admin
+      await expect(pharmaTree.connect(admin).proposeNewAdmin(newAdmin.address))
+        .to.emit(pharmaTree, "AdminTransferProposed")
+        .withArgs(admin.address, newAdmin.address);
+
+      expect(await pharmaTree.pendingAdmin()).to.equal(newAdmin.address);
+
+      // Unauthorized cannot accept admin
+      await expect(
+        pharmaTree.connect(unauthorized).acceptAdmin()
+      ).to.be.revertedWith("Not pending admin");
+
+      // Pending admin accepts admin role
+      await expect(pharmaTree.connect(newAdmin).acceptAdmin())
+        .to.emit(pharmaTree, "AdminTransferCompleted")
+        .withArgs(admin.address, newAdmin.address);
+
+      expect(await pharmaTree.admin()).to.equal(newAdmin.address);
+      expect(await pharmaTree.pendingAdmin()).to.equal(ethers.ZeroAddress);
+      expect(await pharmaTree.hasRole(await pharmaTree.DEFAULT_ADMIN_ROLE(), newAdmin.address)).to.be.true;
+    });
+
+    it("Should enforce auditor independence in clearRejected", async function () {
+      const [, , , , , , qa] = await ethers.getSigners();
+      await pharmaTree.connect(admin).addQA(qa.address);
+      await pharmaTree.connect(admin).addHandler(qa.address);
+
+      // Create unit owned by QA
+      await pharmaTree.connect(admin).addManufacturer(qa.address);
+      await pharmaTree.connect(qa).createRootUnit(
+        UnitLevel.Batch,
+        "Self Owned QA Batch",
+        10,
+        nextSerialHash(),
+        defaultExpiry
+      );
+
+      // Initiate transfer to pharmacy and have pharmacy reject it -> status Rejected
+      await pharmaTree.connect(qa).initiateTransfer(1, pharmacy.address);
+      await pharmaTree.connect(pharmacy).rejectTransfer(1);
+
+      const rejectedUnit = await pharmaTree.getUnitDetails(1);
+      expect(rejectedUnit.status).to.equal(Status.Rejected);
+      expect(rejectedUnit.currentOwner).to.equal(qa.address);
+
+      const evidenceHash = ethers.keccak256(ethers.toUtf8Bytes("AUDIT_PASS_EVIDENCE"));
+
+      // QA who owns the inventory CANNOT clear their own rejected inventory
+      await expect(
+        pharmaTree.connect(qa).clearRejected(1, evidenceHash)
+      ).to.be.revertedWith("Auditor cannot clear self-owned inventory");
+
+      // A different QA auditor CAN clear it
+      const [, , , , , , , , otherQa] = await ethers.getSigners();
+      await pharmaTree.connect(admin).addQA(otherQa.address);
+
+      await expect(
+        pharmaTree.connect(otherQa).clearRejected(1, evidenceHash)
+      )
+        .to.emit(pharmaTree, "RejectedCleared")
+        .withArgs(1, otherQa.address, evidenceHash);
+
+      const clearedUnit = await pharmaTree.getUnitDetails(1);
+      expect(clearedUnit.status).to.equal(Status.Active);
+    });
+
+    it("Should enforce metadata length cap (<= 128 bytes)", async function () {
+      const longMetadata = "A".repeat(129);
+      await expect(
+        pharmaTree.connect(manufacturer).createRootUnit(
+          UnitLevel.Batch,
+          longMetadata,
+          10,
+          nextSerialHash(),
+          defaultExpiry
+        )
+      ).to.be.revertedWith("Metadata exceeds max length");
     });
   });
 });
