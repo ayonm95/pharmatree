@@ -74,7 +74,17 @@ export async function POST(req: NextRequest) {
 
     if (computedSerialHash) {
       try {
-        const onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
+        let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
+        if (onChainUnitId === BigInt(0) && rawSerial) {
+          const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
+          if (bareHash !== computedSerialHash) {
+            const fallbackUnitId = await contract.unitBySerialHash(bareHash);
+            if (fallbackUnitId > BigInt(0)) {
+              onChainUnitId = fallbackUnitId;
+              computedSerialHash = bareHash;
+            }
+          }
+        }
         if (unitId) {
           // If both id and serial are given and disagree, return the same 404
           if (onChainUnitId > BigInt(0) && BigInt(unitId) !== onChainUnitId) {
