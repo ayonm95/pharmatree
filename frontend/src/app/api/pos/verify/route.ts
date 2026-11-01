@@ -3,6 +3,7 @@ import { ethers } from "ethers";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
+  PHARMA_TREE_CHAIN_ID,
   unitLevelToName,
   unitStatusToName,
 } from "@/lib/pharmaTree";
@@ -18,6 +19,7 @@ import {
 import { recordScanAtomic, getSealRecord } from "@/lib/db";
 import { evaluateTiers } from "@/lib/tierEvaluator";
 import { verifyUnitSeal } from "@/lib/sealVerifier";
+import { normalizeSerial, computeSerialHash } from "@/lib/serial";
 import { resolveTenantFromHeaders } from "@/lib/tenantAuth";
 
 export async function POST(req: NextRequest) {
@@ -50,26 +52,61 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const unitId = parseSafePositiveInt(body.unitId);
     const rawVendor = typeof body.vendorAddress === "string" ? body.vendorAddress.trim() : "";
     const vendorAddress = isValidEthAddress(rawVendor) ? rawVendor.toLowerCase() : undefined;
     const scratchSecret = sanitizeInputString(body.scratchSecret || "", 32);
     const rawSerial = typeof body.serial === "string" ? body.serial.trim() : undefined;
+
+    const ip = getClientIp(req);
+    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
+
+    let unitId = parseSafePositiveInt(body.unitId);
+    let computedSerialHash: string | null = null;
+    if (body.serialHash && typeof body.serialHash === "string" && body.serialHash.startsWith("0x")) {
+      computedSerialHash = body.serialHash;
+    } else if (rawSerial) {
+      if (body.gtin && body.lot) {
+        computedSerialHash = computeSerialHash(body.gtin, body.lot, rawSerial);
+      } else {
+        computedSerialHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
+      }
+    }
+
+    if (computedSerialHash) {
+      try {
+        const onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
+        if (unitId) {
+          // If both id and serial are given and disagree, return the same 404
+          if (onChainUnitId > BigInt(0) && BigInt(unitId) !== onChainUnitId) {
+            return NextResponse.json(
+              {
+                authentic: false,
+                tierFailed: 1,
+                reason: "UNIT_NOT_FOUND",
+                message: `Unit details could not be retrieved for Unit #${unitId}.`,
+              },
+              { status: 404, headers: rateHeaders }
+            );
+          }
+        } else if (onChainUnitId > BigInt(0)) {
+          unitId = Number(onChainUnitId);
+        }
+      } catch (err) {
+        console.warn("unitBySerialHash lookup non-fatal error:", err);
+      }
+    }
 
     if (!unitId) {
       return NextResponse.json(
         {
           authentic: false,
           tierFailed: 1,
-          reason: "INVALID_IDENTIFIER",
-          message: "The scanned QR payload does not contain a valid positive numerical unit identifier.",
+          reason: "UNIT_NOT_FOUND",
+          message: "Unit details could not be retrieved for the specified identifier or serial.",
         },
-        { status: 400, headers: rateHeaders }
+        { status: 404, headers: rateHeaders }
       );
     }
-
-    const ip = getClientIp(req);
-    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
 
     // 1. Check unit counter on-chain
     let totalUnits: bigint;
@@ -157,7 +194,7 @@ export async function POST(req: NextRequest) {
     let sealResult: any = null;
 
     try {
-      sealRecord = await getSealRecord(String(unitId));
+      sealRecord = await getSealRecord(String(unitId), PHARMA_TREE_CONTRACT, Number(PHARMA_TREE_CHAIN_ID));
 
       if (scratchSecret) {
         sealResult = await verifyUnitSeal({
@@ -165,8 +202,11 @@ export async function POST(req: NextRequest) {
           secret: scratchSecret,
           manufacturerAddress: manufacturer,
           clientIdentifier: ip,
+          contractAddress: PHARMA_TREE_CONTRACT,
+          chainId: Number(PHARMA_TREE_CHAIN_ID),
+          serialHash: serialHash,
         });
-        sealRecord = await getSealRecord(String(unitId));
+        sealRecord = await getSealRecord(String(unitId), PHARMA_TREE_CONTRACT, Number(PHARMA_TREE_CHAIN_ID));
       }
     } catch (sealErr) {
       console.warn("Seal retrieval non-fatal error:", sealErr);

@@ -25,11 +25,20 @@ export interface SealVerificationResult {
   scheme?: number;
 }
 
+export interface ComputeVerifierOptions {
+  chainId?: number | string;
+  contractAddress?: string;
+  serialHash?: string;
+}
+
 export interface VerifyUnitSealInput {
   unitId: string | number;
   secret: string;
   manufacturerAddress?: string;
   clientIdentifier?: string;
+  chainId?: number | string;
+  contractAddress?: string;
+  serialHash?: string;
 }
 
 /**
@@ -54,9 +63,10 @@ export { normalizeSerial };
  * Generates a high-entropy 20-character Crockford Base32 serial number (100 bits entropy)
  */
 export function generateSecureSerial(length = 20): string {
-  const bytes = crypto.randomBytes(length);
+  const actualLength = Math.max(20, length);
+  const bytes = crypto.randomBytes(actualLength);
   let result = "";
-  for (let i = 0; i < length; i++) {
+  for (let i = 0; i < actualLength; i++) {
     result += CROCKFORD_ALPHABET[bytes[i] % 32];
   }
   return result;
@@ -76,14 +86,30 @@ export function generateCrockfordSecret(length = 12): string {
 }
 
 /**
- * Computes a secure HMAC-SHA256 verifier with the server pepper and key version prefix (v1:)
+ * Computes a secure HMAC-SHA256 verifier with the server pepper.
+ * Supports:
+ * - v2: domain-separated HMAC v2 (chainId, contract, unitId, serialHash, normalizedSecret)
+ * - v1: backward-compatible HMAC v1 (unitId, normalizedSecret)
  */
 export function computeSealVerifier(
   unitId: string | number,
   secret: string,
-  version = "v1"
+  version = "v2",
+  options?: ComputeVerifierOptions
 ): string {
   const normalized = normalizeCrockfordSecret(secret);
+  if (version === "v2") {
+    const chainId = options?.chainId || process.env.NEXT_PUBLIC_CHAIN_ID || "11155111";
+    const contract = (options?.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
+    const serialHash = (options?.serialHash || "").toLowerCase();
+    const payload = `${chainId}:${contract}:${unitId}:${serialHash}:${normalized}`;
+    const hmac = crypto
+      .createHmac("sha256", SEAL_PEPPER)
+      .update(payload)
+      .digest("hex");
+    return `v2:${hmac}`;
+  }
+  // v1 fallback:
   const hmac = crypto
     .createHmac("sha256", SEAL_PEPPER)
     .update(`${unitId}:${normalized}`)
@@ -91,13 +117,22 @@ export function computeSealVerifier(
   return version ? `${version}:${hmac}` : hmac;
 }
 
-export const computeCrockfordVerifier = (secret: string, unitId: string | number, version = "v1") =>
-  computeSealVerifier(unitId, secret, version);
+export const computeCrockfordVerifier = (
+  secret: string,
+  unitId: string | number,
+  version = "v2",
+  options?: ComputeVerifierOptions
+) => computeSealVerifier(unitId, secret, version, options);
 
 /**
  * Verifies a secret against a stored verifier in constant time using timingSafeEqual
  */
-export function verifyCrockfordCode(secret: string, verifier: string, unitId: string | number): boolean {
+export function verifyCrockfordCode(
+  secret: string,
+  verifier: string,
+  unitId: string | number,
+  options?: ComputeVerifierOptions
+): boolean {
   let expectedHex = verifier;
   let version = "v1";
   if (expectedHex.includes(":")) {
@@ -105,7 +140,7 @@ export function verifyCrockfordCode(secret: string, verifier: string, unitId: st
     version = parts[0];
     expectedHex = parts[1];
   }
-  const computedFull = computeSealVerifier(unitId, secret, version);
+  const computedFull = computeSealVerifier(unitId, secret, version, options);
   const computedHex = computedFull.includes(":") ? computedFull.split(":")[1] : computedFull;
 
   return (
@@ -121,10 +156,11 @@ export async function registerUnitSeal(
   unitId: string | number,
   secret: string,
   scheme = 1,
-  version = "v1"
+  version = "v2",
+  options?: ComputeVerifierOptions
 ): Promise<{ unitId: string; verifier: string }> {
   const unitIdStr = String(unitId);
-  const verifier = computeSealVerifier(unitIdStr, secret, version);
+  const verifier = computeSealVerifier(unitIdStr, secret, version, options);
 
   const record: DbSealRecord = {
     unitId: unitIdStr,
@@ -132,6 +168,9 @@ export async function registerUnitSeal(
     scheme,
     state: "SEALED",
     failedAttempts: 0,
+    chainId: options?.chainId ? Number(options.chainId) : Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111"),
+    contractAddress: (options?.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase(),
+    serialHash: options?.serialHash || "",
   };
 
   await upsertSealRecord(record);
@@ -148,7 +187,11 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
   const numId = Number(input.unitId);
   const rawSecret = input.secret.trim();
 
-  const seal = await getSealRecord(unitIdStr);
+  const seal = await getSealRecord(
+    unitIdStr,
+    input.contractAddress,
+    input.chainId ? Number(input.chainId) : undefined
+  );
 
   // 1. Check if seal is already consumed/verified
   if (seal?.state === "VERIFIED" || seal?.consumedAt) {
@@ -217,24 +260,14 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     }
   }
 
-  // 4. Scheme 1: Crockford Base32 HMAC check with timingSafeEqual & version parsing
+  // 4. Scheme 1: Crockford Base32 HMAC check with timingSafeEqual & version parsing (v1 & v2)
   if (seal?.verifier) {
-    let expectedHex = seal.verifier;
-    let version = "v1";
-    if (expectedHex.includes(":")) {
-      const parts = expectedHex.split(":");
-      version = parts[0];
-      expectedHex = parts[1];
-    }
-    const computedFull = computeSealVerifier(unitIdStr, rawSecret, version);
-    const computedHex = computedFull.includes(":") ? computedFull.split(":")[1] : computedFull;
-
-    const isValid =
-      expectedHex.length === computedHex.length &&
-      crypto.timingSafeEqual(
-        Buffer.from(computedHex, "hex"),
-        Buffer.from(expectedHex, "hex")
-      );
+    const options: ComputeVerifierOptions = {
+      chainId: input.chainId || seal.chainId,
+      contractAddress: input.contractAddress || seal.contractAddress,
+      serialHash: input.serialHash || seal.serialHash,
+    };
+    const isValid = verifyCrockfordCode(rawSecret, seal.verifier, unitIdStr, options);
 
     if (isValid) {
       await markSealVerified(unitIdStr);

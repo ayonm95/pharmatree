@@ -3,7 +3,9 @@ import {
   CROCKFORD_ALPHABET,
   normalizeSerial,
   generateClientSerial,
+  computeSerialHash,
 } from "../src/lib/serial";
+import { ethers } from "ethers";
 
 describe("Serial Normalization & Generation (serial.ts)", () => {
   describe("normalizeSerial", () => {
@@ -21,6 +23,36 @@ describe("Serial Normalization & Generation (serial.ts)", () => {
       expect(normalizeSerial("")).toBe("");
       expect(normalizeSerial(null as any)).toBe("");
       expect(normalizeSerial(undefined as any)).toBe("");
+    });
+  });
+
+  describe("computeSerialHash (Domain Separation)", () => {
+    it("should compute domain-separated keccak256 hash matching PT1 schema", () => {
+      const gtin = "00300012345678";
+      const lot = "LOT-2026-A";
+      const serial = "CD36-0DWJ-ZHAX-PCNR-DVF7";
+
+      const hash = computeSerialHash(gtin, lot, serial);
+      expect(hash).toMatch(/^0x[0-9a-fA-F]{64}$/);
+
+      // Verify exact AbiCoder encoding equivalence
+      const coder = ethers.AbiCoder.defaultAbiCoder();
+      const expected = ethers.keccak256(
+        coder.encode(
+          ["string", "string", "string", "string"],
+          ["PT1", gtin, lot, "CD360DWJZHAXPCNRDVF7"]
+        )
+      );
+      expect(hash).toBe(expected);
+    });
+
+    it("should produce distinct hashes for different lots or GTINs even with identical serials", () => {
+      const h1 = computeSerialHash("00300012345678", "LOT-A", "SERIAL-123");
+      const h2 = computeSerialHash("00300012345678", "LOT-B", "SERIAL-123");
+      const h3 = computeSerialHash("00300099999999", "LOT-A", "SERIAL-123");
+
+      expect(h1).not.toBe(h2);
+      expect(h1).not.toBe(h3);
     });
   });
 

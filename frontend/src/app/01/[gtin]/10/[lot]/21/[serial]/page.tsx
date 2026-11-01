@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ethers } from "ethers";
 import { getUnitsPaginated } from "@/lib/db";
 import { isValidGtin14 } from "@/lib/gs1";
+import { computeSerialHash } from "@/lib/serial";
+import { PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI } from "@/lib/pharmaTree";
+import { readonlyProvider } from "@/lib/rpc";
 
 interface Props {
   params: Promise<{
@@ -25,7 +29,20 @@ export default async function Gs1DigitalLinkResolverPage({ params, searchParams 
   // Validate GTIN
   const gtinValid = isValidGtin14(gtin);
 
-  // Look for matching unit in local database projection
+  // 1. Direct On-Chain Contract v2 Resolution via unitBySerialHash
+  try {
+    const sHash = computeSerialHash(gtin, decodedLot, decodedSerial);
+    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
+    const unitId = await contract.unitBySerialHash(sHash);
+    if (unitId > BigInt(0)) {
+      redirect(`/verify?unitId=${unitId.toString()}&serial=${encodeURIComponent(decodedSerial)}&gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`);
+    }
+  } catch (err: any) {
+    if (err?.digest?.startsWith("NEXT_REDIRECT")) throw err;
+    console.warn("GS1 resolver on-chain lookup non-fatal notice:", err);
+  }
+
+  // 2. Look for matching unit in local database projection
   const { units } = await getUnitsPaginated({ limit: 100 });
   const matchedUnit = units.find(
     (u) =>
@@ -36,7 +53,7 @@ export default async function Gs1DigitalLinkResolverPage({ params, searchParams 
 
   // If a direct match with unitId is found, redirect to verify
   if (matchedUnit) {
-    redirect(`/verify?unitId=${matchedUnit.unitId}&gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`);
+    redirect(`/verify?unitId=${matchedUnit.unitId}&serial=${encodeURIComponent(decodedSerial)}&gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`);
   }
 
   return (
