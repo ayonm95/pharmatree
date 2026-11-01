@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { Pool } from "@neondatabase/serverless";
+import sepoliaUnits from "../fixtures/sepolia-units.json";
 
 // Try loading neon serverless driver if DATABASE_URL is set
 let neonPool: Pool | null = null;
@@ -27,8 +28,6 @@ const inMemorySales: Record<string, DbSaleRecord> = {};
 
 // Pre-seed demo unit seals from static fixture for zero-fail serverless operation
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const sepoliaUnits = require("@/fixtures/sepolia-units.json");
   if (Array.isArray(sepoliaUnits)) {
     const contract = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc").toLowerCase();
     const chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
