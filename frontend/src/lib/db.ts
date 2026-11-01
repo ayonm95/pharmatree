@@ -43,6 +43,7 @@ try {
           failedAttempts: 0,
           contractAddress: contract,
           chainId,
+          serialHash: u.serialHash,
         };
         inMemorySeals[idStr] = record;
         inMemorySeals[`${chainId}:${contract}:${idStr}`] = record;
@@ -1232,26 +1233,26 @@ export async function getSealRecord(
           serialHash: r.serial_hash || undefined,
         };
       }
-      return null;
+      // Row not found in DB - fall through to in-memory fixtures fallback
     } catch (err) {
       console.warn("[Database] Postgres getSealRecord failed, falling back to disk/memory:", err);
     }
   }
 
-  // Fallback
+  // Fallback to in-memory / fixture / disk cache
   const scopedKey = `${effectiveChainId}:${normContract}:${unitId}`;
-  if (inMemorySeals[scopedKey]) return inMemorySeals[scopedKey];
-  if (inMemorySeals[unitId]) return inMemorySeals[unitId];
-  const diskSeals = safeReadJson<Record<string, DbSealRecord>>("seals.json", {});
-  if (diskSeals[scopedKey]) {
-    inMemorySeals[scopedKey] = diskSeals[scopedKey];
-    return diskSeals[scopedKey];
+  let fallback = inMemorySeals[scopedKey] || inMemorySeals[unitId];
+  if (!fallback) {
+    const diskSeals = safeReadJson<Record<string, DbSealRecord>>("seals.json", {});
+    fallback = diskSeals[scopedKey] || diskSeals[unitId] || null;
   }
-  if (diskSeals[unitId]) {
-    inMemorySeals[unitId] = diskSeals[unitId];
-    return diskSeals[unitId];
+
+  if (fallback && neonPool) {
+    // Opportunistically persist fallback fixture into DB
+    upsertSealRecord(fallback).catch(() => {});
   }
-  return null;
+
+  return fallback || null;
 }
 
 /**

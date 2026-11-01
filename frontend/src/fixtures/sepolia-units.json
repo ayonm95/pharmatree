@@ -1,92 +1,102 @@
 [
   {
     "unitId": 1,
-    "level": 4,
-    "metadata": "Paracetamol 500mg, 50 tablets",
-    "quantity": 50,
-    "serial": "CD360DWJZHAXPCNRDVF7",
+    "verifier": "v2:d29f2178f7f1bef9612439701688c0accde44c8eb144372dbffc9e04bf606e6f",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "P5NS8WJK6RAK",
-    "verifier": "v2:d29f2178f7f1bef9612439701688c0accde44c8eb144372dbffc9e04bf606e6f"
+    "serial": "CD360DWJZHAXPCNRDVF7",
+    "serialHash": "0x797a283e8388e60a6adc5dd524e582121cc059bb23abae84b33e93de446b6eab"
   },
   {
     "unitId": 2,
-    "level": 4,
-    "metadata": "Amoxicillin 250mg, 10 capsules",
-    "quantity": 10,
-    "serial": "SGGJ9W55VG8HTN8N0NMM",
+    "verifier": "v2:0e9555f1541cdfc06790cefff4650b174c5c63cdf47bd7717941e28711344291",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "NBHVG59Y348R",
-    "verifier": "v2:0e9555f1541cdfc06790cefff4650b174c5c63cdf47bd7717941e28711344291"
+    "serial": "SGGJ9W55VG8HTN8N0NMM",
+    "serialHash": "0xdab6b94eb86d1135f4c964ca77eaefb6d7c53adc0303113d5195cdd2c7311d2f"
   },
   {
     "unitId": 3,
-    "level": 0,
-    "metadata": "Demo Pallet Alpha",
-    "quantity": 1,
-    "serial": "X9Y4ZDHJHV2ZD567PF1A",
+    "verifier": "v2:23ae988cecfcc8513e26688e1b00bfcd8d0d041a31d86339a7bd6914f278bf69",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "63QRMM2XM7EB",
-    "verifier": "v2:23ae988cecfcc8513e26688e1b00bfcd8d0d041a31d86339a7bd6914f278bf69"
+    "serial": "X9Y4ZDHJHV2ZD567PF1A",
+    "serialHash": "0x209e57a90f146d982d8999357e78720992ee12fd09ef7ae2a92cf73cfeca1a39"
   },
   {
     "unitId": 4,
-    "level": 1,
-    "metadata": "Demo Case 01",
-    "quantity": 1,
-    "serial": "0XMRF9BQW7B9VVYKXY8F",
+    "verifier": "v2:131c27d26fa149759fee07eac1e36b4b6e95e24936313e21619bee3bfcaf946f",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "HNVWG278MFMQ",
-    "verifier": "v2:131c27d26fa149759fee07eac1e36b4b6e95e24936313e21619bee3bfcaf946f"
+    "serial": "0XMRF9BQW7B9VVYKXY8F",
+    "serialHash": "0xc5fb25ba0a8c96a20a18273f5b475938b1723244a13e469faaa043ea8e904fb9"
   },
   {
     "unitId": 5,
-    "level": 2,
-    "metadata": "Demo Box 01",
-    "quantity": 1,
-    "serial": "S7NY46QGMKAFTSCK1K0N",
+    "verifier": "v2:238d7fab6f2b674d084b862edac13c3db14d2fd3d4d3d1cc7756f8c2e11b718f",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "JRWNQJ99JMME",
-    "verifier": "v2:238d7fab6f2b674d084b862edac13c3db14d2fd3d4d3d1cc7756f8c2e11b718f"
+    "serial": "S7NY46QGMKAFTSCK1K0N",
+    "serialHash": "0x01c23b43680da8c0ee8bc1496d48695f5ca01d875d3b6e9c41c46abec7016759"
   },
   {
     "unitId": 6,
-    "level": 3,
-    "metadata": "Demo Blister Pack 01",
-    "quantity": 1,
-    "serial": "5X2169CMC620WYKJC7ZN",
+    "verifier": "v2:6e9eb1899e56ce164f975ab5b78fec0c78c3917ebc9c79f49fdaadcc06620135",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "3YCNHXTV4950",
-    "verifier": "v2:6e9eb1899e56ce164f975ab5b78fec0c78c3917ebc9c79f49fdaadcc06620135"
+    "serial": "5X2169CMC620WYKJC7ZN",
+    "serialHash": "0x3f592bf2ac2f10891a83a06b2385f9b5eff88ceb57d821ca36e34cb15d8927ca"
   },
   {
     "unitId": 7,
-    "level": 4,
-    "metadata": "Azithromycin 500mg, 100 units",
-    "quantity": 100,
-    "serial": "Y3S8B9648EN1GYA8NPNB",
+    "verifier": "v2:219581af174c97aa8462e9cc768d60eff19c106a4cb73410491aa86c060a9133",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "D5CB3SQGTCM7",
-    "verifier": "v2:219581af174c97aa8462e9cc768d60eff19c106a4cb73410491aa86c060a9133"
+    "serial": "Y3S8B9648EN1GYA8NPNB",
+    "serialHash": "0x16c9d7cf97a496f07a866c4a6869c6cade38431b2c0e5e243a81568fdd6256fd"
   },
   {
     "unitId": 8,
-    "level": 4,
-    "metadata": "Ibuprofen 400mg, 20 packs",
-    "quantity": 20,
-    "serial": "B8N2XJDCMN47KM60M55A",
+    "verifier": "v2:2fc9571c62631b48fa39576e1efe5f75b38d64fce60accc1a2925997cc0afaf8",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "D3TCM0DS4KG7",
-    "verifier": "v2:2fc9571c62631b48fa39576e1efe5f75b38d64fce60accc1a2925997cc0afaf8"
+    "serial": "B8N2XJDCMN47KM60M55A",
+    "serialHash": "0x593c6bcb975fad0d2f02dae3b67aaffe9b47b776357e41f82f1d9a13377b4b64"
   },
   {
     "unitId": 9,
-    "level": 4,
-    "metadata": "Cold-Chain Insulin Glargine, 10 vials",
-    "quantity": 10,
-    "serial": "Y3HJ0SH82SMS3JNW2KXG",
+    "verifier": "v2:b10be8a8a6412320f9961595c2591a55cf19930433e4d651f566109aa86c2928",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "XBF837P8DF5V",
-    "verifier": "v2:b10be8a8a6412320f9961595c2591a55cf19930433e4d651f566109aa86c2928"
+    "serial": "Y3HJ0SH82SMS3JNW2KXG",
+    "serialHash": "0xaf42a5a612cf13f39d39eed13c5092e751f6f7ca438f7e747f751693e697e124"
   },
   {
     "unitId": 10,
-    "level": 4,
-    "metadata": "Doxycycline 100mg, 30 capsules",
-    "quantity": 30,
-    "serial": "3VWXZ4BDNP3VKYDMZV6P",
+    "verifier": "v2:2c22ef2198beb443c5b617cc9553be579caccf267ce1f8ebdb053f352cb04ad4",
+    "scheme": 1,
+    "state": "SEALED",
+    "failedAttempts": 0,
     "sealSecret": "M71ZJVF2Y8VB",
-    "verifier": "v2:2c22ef2198beb443c5b617cc9553be579caccf267ce1f8ebdb053f352cb04ad4"
+    "serial": "3VWXZ4BDNP3VKYDMZV6P",
+    "serialHash": "0x5510c6c9060e62a4a56cbd6157dede8f35b6054074ad80cd046f44296a6c0ebb"
   }
 ]
