@@ -36,7 +36,7 @@ async function main() {
   const contractAddress = (
     process.env.SEPOLIA_CONTRACT_ADDRESS ||
     process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT ||
-    "0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345"
+    "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc"
   ).toLowerCase();
 
   console.log(`Connecting to database to seed seals for contract: ${contractAddress}...`);

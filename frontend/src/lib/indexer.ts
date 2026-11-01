@@ -10,7 +10,7 @@ import {
   DbUnitEvent,
 } from "./db";
 
-const DEFAULT_DEPLOYMENT_BLOCK = 12033849;
+const DEFAULT_DEPLOYMENT_BLOCK = 12042702;
 let isIndexing = false;
 
 export interface IndexerSyncResult {

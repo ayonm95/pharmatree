@@ -37,11 +37,11 @@ A production-grade Web3 supply-chain management dashboard and public verificatio
 ## ⚙️ Environment Configuration (`frontend/.env.local`)
 
 ```env
-NEXT_PUBLIC_PHARMA_TREE_CONTRACT=0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345
+NEXT_PUBLIC_PHARMA_TREE_CONTRACT=0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc
 NEXT_PUBLIC_TRUSTED_FORWARDER=0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c
 NEXT_PUBLIC_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
 NEXT_PUBLIC_CHAIN_ID=11155111
-NEXT_PUBLIC_DEPLOYMENT_BLOCK=12033849
+NEXT_PUBLIC_DEPLOYMENT_BLOCK=12042702
 RELAYER_PRIVATE_KEY=your_unprivileged_relayer_private_key
 DATABASE_URL=postgresql://user:password@endpoint.neon.tech/neondb?sslmode=require
 SEAL_PEPPER=your-server-side-seal-pepper
@@ -52,7 +52,7 @@ ALLOW_LEGACY_SEALS=false
 
 ---
 
-## 🧪 Testing (62 Automated Tests)
+## 🧪 Testing (67 Automated Tests)
 
 Run frontend unit and integration tests with Vitest:
 

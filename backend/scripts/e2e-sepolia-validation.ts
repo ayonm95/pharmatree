@@ -14,7 +14,7 @@ async function main() {
   console.log("   (Verifies Live Sepolia Deployment & Pre-Seeded Fixtures #1-#10)    ");
   console.log("======================================================================");
 
-  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345";
+  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc";
   const forwarderAddress = process.env.TRUSTED_FORWARDER || "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c";
   const relayerAddress = process.env.SEPOLIA_RELAYER_ADDRESS || "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72";
 

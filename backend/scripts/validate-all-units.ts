@@ -48,7 +48,7 @@ async function main() {
   console.log("       EXHAUSTIVE 10-UNIT ON-CHAIN & 5-TIER VERIFICATION SUITE       ");
   console.log("======================================================================");
 
-  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345";
+  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc";
   const [signer] = await ethers.getSigners();
   const provider = ethers.provider;
 

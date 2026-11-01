@@ -60,7 +60,7 @@ The repository is organized as a clean enterprise monorepo:
 | `backend/scripts/` | Sepolia and local Hardhat deployment, role granting, canonical deployment manifests (`deployments/sepolia.json`), and verification workflows |
 | `backend/scripts/validate-all-units.ts` | Exhaustive on-chain and 5-tier verification suite validating units #1–#10 on Ethereum Sepolia |
 | `backend/scripts/e2e-sepolia-validation.ts` | Live Sepolia smoke test validating 10 core invariants (including Scheme 1 HMAC seals and Dispenser/QA role segregation) against pre-seeded testnet fixtures #1-#10 |
-| `backend/test/PharmaTree.test.ts` | Chai/Mocha smart contract unit test suite: RBAC role segregation (`DISPENSER_ROLE`, `QA_ROLE`), two-step admin transfer, two-step custody reassignment with timelock, domain-separated serial hashes, mass conservation ($\Sigma Q$), expiration checks, and batch recall freeze (44 tests) |
+| `backend/test/PharmaTree.test.ts` | Chai/Mocha smart contract unit test suite: RBAC role segregation (`DISPENSER_ROLE`, `QA_ROLE`), two-step admin transfer, two-step custody reassignment with timelock, domain-separated serial hashes, mass conservation ($\Sigma Q$), expiration checks, and batch recall freeze (48 tests) |
 | `backend/test/PosInvariants.test.ts` | Operational supply chain invariants, randomized property tests for $\Sigma Q$ conservation, and 5-tier evaluator (15 tests) |
 | `backend/test/Gs1AndSeals.test.ts` | GS1 Digital Link standard, GTIN-14 Luhn Mod 10, DataMatrix, and dual-scheme cryptographic seal tests (17 tests) |
 | `backend/test/Eip712Forwarder.test.ts` | EIP-712 typed meta-transactions, ERC-2771 forwarder verification, and relayer role decoupling (7 tests) |
@@ -79,7 +79,7 @@ The repository is organized as a clean enterprise monorepo:
 | `frontend/src/lib/tenantAuth.ts` | Constant-time SHA-256 API key verification, vendor whitelisting, and per-IP sandbox partitioning |
 | `frontend/src/lib/gs1.ts` | GS1 Digital Link builder/parser, GTIN-14 Luhn check digit, and 2D DataMatrix generator |
 | `frontend/src/lib/sealVerifier.ts` | Dual-scheme tamper seal engine with client-scoped exponential backoff and versioned HMAC verifiers |
-| `frontend/src/lib/indexer.ts` | Event indexer starting from contract deployment block `12033849` |
+| `frontend/src/lib/indexer.ts` | Event indexer starting from contract deployment block `12042702` |
 | `frontend/src/lib/tierEvaluator.ts` | Pure 5-Tier Anti-Counterfeiting evaluation engine decoupled from RPC and database |
 | `frontend/src/lib/rpc.ts` | Resilient multi-endpoint FallbackProvider with exponential backoff & rate-limit recovery |
 | `frontend/src/lib/pharmaTree.ts` | Frontend ABI, contract addresses, levels, and status mappings |
@@ -114,7 +114,7 @@ flowchart TD
 
     subgraph Blockchain["Ethereum Sepolia Consensus Layer"]
         Forwarder["PharmaTreeForwarder.sol (ERC-2771 / EIP-712)"]
-        Contract["PharmaTree.sol (0xa51F...345)"]
+        Contract["PharmaTree.sol (0x3f8E...7Cc)"]
         RBAC["Access Control Matrix"]
         Ledger["Unit Registry & Conservation (ΣQ)"]
     end
@@ -131,7 +131,7 @@ flowchart TD
 
 ### Trust Boundary Specification:
 1. **Consensus Layer (Decentralized SSOT)**:
-   - Enforces Role-Based Access Control (`DEFAULT_ADMIN_ROLE`, `MANUFACTURER_ROLE`, `HANDLER_ROLE`).
+   - Enforces Role-Based Access Control (`DEFAULT_ADMIN_ROLE`, `MANUFACTURER_ROLE`, `HANDLER_ROLE`, `DISPENSER_ROLE`, `QA_ROLE`).
    - Guarantees strict non-repudiation and mass quantity conservation across splits and retail sales.
    - Decoupled hot relayer (`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`) holds **zero smart contract roles**. A complete compromise of the relayer key cannot forge units, mint tokens, change roles, or sell third-party inventory.
 2. **Database & Edge Layer**:
@@ -338,7 +338,7 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `removeDispenser(address _dispenser)` | `external` | `onlyAdmin` | Revokes `DISPENSER_ROLE` immediately |
 | `removeQA(address _qa)` | `external` | `onlyAdmin` | Revokes `QA_ROLE` immediately |
 | `createRootUnit(UnitLevel _level, string calldata _metadata, uint256 _quantity, bytes32 _serialHash, uint256 _expiry)` | `external` | `onlyManufacturer` | Mints new root unit with domain-separated Keccak-256 serial hash and strictly future expiry |
-| `createChildUnitsBatch(uint256 _parentId, UnitLevel _childLevel, string calldata _metadata, bytes32[] calldata _serialHashes, uint256[] calldata _quantities)` | `external` | `onlyCurrentOwner` | Mints packed child units (cap $\le 100$) under active parent with domain-separated serial hashes and conserved mass ($\Sigma Q \le parentQty$) |
+| `createChildUnitsBatch(uint256 _parentId, UnitLevel _childLevel, string calldata _metadata, bytes32[] calldata _serialHashes, uint256[] calldata _quantities)` | `external` | `onlyCurrentOwner` | Mints packed child units (calibrated batch cap $\le 25$ to fit block gas limits) under active parent with domain-separated serial hashes and conserved mass ($\Sigma Q \le parentQty$) |
 | `initiateTransfer(uint256 _id, address _receiver)` | `external` | `onlyCurrentOwner` | Transfers unit to authorized handler |
 | `initiatePartialTransfer(uint256 _id, address _receiver, uint256 _quantity)` | `external` | `onlyCurrentOwner` | Splits quantity into a new child unit and initiates transfer |
 | `acceptTransfer(uint256 _id)` | `external` | `pendingReceiver` | Accepts incoming transfer into active custody |
@@ -410,9 +410,9 @@ Committed example templates:
 # Consensus & Smart Contracts (Sepolia)
 SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
 SEPOLIA_CHAIN_ID=11155111
-SEPOLIA_CONTRACT_ADDRESS=0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345
+SEPOLIA_CONTRACT_ADDRESS=0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc
 TRUSTED_FORWARDER=0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c
-NEXT_PUBLIC_DEPLOYMENT_BLOCK=12033849
+NEXT_PUBLIC_DEPLOYMENT_BLOCK=12042702
 
 # Gasless Relayer Hot Key (Unprivileged: 0 roles on PharmaTree)
 RELAYER_PRIVATE_KEY=your_unprivileged_relayer_private_key
@@ -466,16 +466,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **150 passing automated tests** (85 Hardhat contract & invariant tests + 65 Vitest frontend API security & evaluator tests):
+The monorepo features **156 passing automated tests** (89 Hardhat contract & invariant tests + 67 Vitest frontend API security & evaluator tests):
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (85 tests)
+# Run all smart contract, invariant, and GS1 tests (89 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (65 tests)
+# Run frontend API security, tenant auth, and evaluator tests (67 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (150 tests)
+# Run full test suite across both packages (156 tests)
 npm run test:all
 
 # Run linter and type-checking

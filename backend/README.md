@@ -10,9 +10,10 @@ The smart contract foundation of the **PharmaTree** decentralized pharmaceutical
 | :--- | :--- |
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
-| **Contract Address** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) (Verified) |
+| **Contract Address (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
+| **Contract Address (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **Trusted Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
-| **Deployment Block** | `12033849` |
+| **Deployment Block** | `12042702` |
 | **Compiler Version** | `v0.8.24+commit.e11b9ed9` (Cancun EVM, `viaIR: true`) |
 
 ---
@@ -28,22 +29,22 @@ The smart contract foundation of the **PharmaTree** decentralized pharmaceutical
 - **Hierarchical Packaging Lineage**:
   `Container (0) ➔ Shipment (1) ➔ Batch (2) ➔ Box (3) ➔ IndividualItem (4)`
 - **Calldata-Hardened Serial Privacy & Deduplication**:
-  - Serials are never sent in calldata plaintext; clients pass `bytes32 _serialHash = keccak256(serial)` computed off-chain.
+  - Serials are never sent in calldata plaintext; clients pass domain-separated `bytes32 _serialHash = keccak256(abi.encode("PT1", gtin, lot, serial))` computed off-chain.
   - On-chain `usedSerialHash` mapping guarantees every root, batch child, and split retail sale has a globally unique serial hash.
 - **Two-Party Handshake & Custody Transfer**:
   - `initiateTransfer(unitId, receiver)`: Transfers full unit quantity to pending state.
   - `initiatePartialTransfer(unitId, receiver, quantity)`: Splits available quantity, preserving sender remainder and minting a child unit with inherited parent/root lineage.
   - `acceptTransfer(unitId)`: Authorized recipient accepts custody, transitioning state to `Active`.
   - `rejectTransfer(unitId)`: Authorized recipient rejects inbound shipment, transitioning state to `Rejected`.
-  - `clearRejected(unitId, evidenceHash)`: Authorized QA auditor (`QA_ROLE`) clears quarantine back to `Active` after formal inspection with cryptographic audit evidence.
-  - `reassignCustody(unitId, newCustodian, reasonHash)`: Narrowed Admin/QA path to recover orphaned stock when current owner's role is revoked.
+  - `clearRejected(unitId, evidenceHash)`: Authorized QA auditor (`QA_ROLE`) clears quarantine back to `Active` after formal inspection with cryptographic audit evidence (auditor cannot clear own stock).
+  - Two-Step Custody Reassignment (`proposeReassignment`, `executeReassignment`): QA proposes reassignment with 1-hour timelock; Admin executes handover to an authorized handler if current owner was revoked.
 - **Dispensing & Sale Detachment**:
   - `sellQuantityWithSerialHash(unitId, quantity, childSerialHash)`: Splits stock and marks partial dispensing on-chain (`DISPENSER_ROLE` and `dispensable` required).
   - `markAsSold(unitId)`: Finalizes complete unit sale, permanently locking it against subsequent transfers (`DISPENSER_ROLE` and `dispensable` required).
 
 ---
 
-## 🧪 Testing Suite (82 Automated Tests)
+## 🧪 Testing Suite (89 Automated Tests)
 
 Run the Chai/Hardhat test suite:
 
@@ -51,9 +52,9 @@ Run the Chai/Hardhat test suite:
 npm test
 ```
 
-All 82 comprehensive test scenarios validate:
+All 89 comprehensive test scenarios validate:
 1. **Admin & Role Authorization**: Role assignment, admin initialization, role revocation, and strict segregation of `HANDLER_ROLE`, `DISPENSER_ROLE`, and `QA_ROLE`.
-2. **Hierarchical Creation**: Root unit creation with off-chain `serialHash` and future `expiry`, parent/root lineage tracking, batch packing limits ($\le 100$), hierarchy level enforcement, zero-hash rejection, past-expiry rejection, and serial hash collision prevention.
+2. **Hierarchical Creation**: Root unit creation with off-chain domain-separated `serialHash` and future `expiry`, parent/root lineage tracking, batch packing limits ($\le 25$), hierarchy level enforcement, zero-hash rejection, past-expiry rejection, and serial hash collision prevention.
 3. **Partial Transfers**: Sender remainder retention, child unit detachment, and mass conservation ($\sum Q$).
 4. **Two-Party Handshake & Quarantine**: Mutual acceptance, unauthorized recipient prevention, wrong-caller reverts, transfer cancellation, transit rejection, and role-gated QA audit clearance (`clearRejected`).
 5. **Dispensing, Expiry & Recalls**: Retail dispensing validation, expiration blocking (`expiry`), batch-wide recall freezing (`recalledRoots`), and transfer prevention on sold stock.
@@ -68,7 +69,7 @@ All 82 comprehensive test scenarios validate:
 # Compile contracts
 npx hardhat compile
 
-# Run tests (82 tests)
+# Run tests (89 tests)
 npm test
 
 # Deploy to Sepolia testnet and sync environment files

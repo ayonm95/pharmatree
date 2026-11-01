@@ -1052,7 +1052,7 @@ export async function getUnitEvents(unitId: string): Promise<DbUnitEvent[]> {
 /**
  * Track last indexed block, optionally scoped by contract address
  */
-export async function getLastIndexedBlock(defaultBlock = 12033849, contractAddress?: string): Promise<number> {
+export async function getLastIndexedBlock(defaultBlock = 12042702, contractAddress?: string): Promise<number> {
   const indexerKey = contractAddress ? `last_indexed_block:${contractAddress.toLowerCase()}` : "last_indexed_block";
   if (neonPool) {
     await initDbSchema();
