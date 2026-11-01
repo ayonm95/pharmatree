@@ -33,7 +33,11 @@ export default async function Gs1DigitalLinkResolverPage({ params, searchParams 
   try {
     const sHash = computeSerialHash(gtin, decodedLot, decodedSerial);
     const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
-    const unitId = await contract.unitBySerialHash(sHash);
+    let unitId = await contract.unitBySerialHash(sHash);
+    if (unitId === BigInt(0)) {
+      const bareHash = ethers.keccak256(ethers.toUtf8Bytes(decodedSerial.toUpperCase().trim().replace(/[\s-]+/g, "")));
+      unitId = await contract.unitBySerialHash(bareHash);
+    }
     if (unitId > BigInt(0)) {
       redirect(`/verify?unitId=${unitId.toString()}&serial=${encodeURIComponent(decodedSerial)}&gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`);
     }

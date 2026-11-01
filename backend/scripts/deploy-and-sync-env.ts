@@ -161,6 +161,19 @@ async function main() {
   const seededUnits: any[] = [];
   const sealRecords: Record<string, any> = {};
 
+  const DEMO_FIXTURE_SECRETS: Record<number, { serial: string; secret: string }> = {
+    1: { serial: "CD360DWJZHAXPCNRDVF7", secret: "P5NS8WJK6RAK" },
+    2: { serial: "SGGJ9W55VG8HTN8N0NMM", secret: "NBHVG59Y348R" },
+    3: { serial: "X9Y4ZDHJHV2ZD567PF1A", secret: "63QRMM2XM7EB" },
+    4: { serial: "0XMRF9BQW7B9VVYKXY8F", secret: "HNVWG278MFMQ" },
+    5: { serial: "S7NY46QGMKAFTSCK1K0N", secret: "JRWNQJ99JMME" },
+    6: { serial: "5X2169CMC620WYKJC7ZN", secret: "3YCNHXTV4950" },
+    7: { serial: "Y3S8B9648EN1GYA8NPNB", secret: "D5CB3SQGTCM7" },
+    8: { serial: "B8N2XJDCMN47KM60M55A", secret: "D3TCM0DS4KG7" },
+    9: { serial: "Y3HJ0SH82SMS3JNW2KXG", secret: "XBF837P8DF5V" },
+    10: { serial: "3VWXZ4BDNP3VKYDMZV6P", secret: "M71ZJVF2Y8VB" },
+  };
+
   const distKey = process.env.SEPOLIA_PRIVATE_KEY_DISTRIBUTOR?.trim();
   let pharmacyWallet: any = null;
   if (distKey) {
@@ -174,11 +187,12 @@ async function main() {
     metadata: string,
     quantity: number
   ) {
-    const serial = generateCrockford(20);
+    const fixture = DEMO_FIXTURE_SECRETS[unitId];
+    const serial = fixture ? fixture.serial : generateCrockford(20);
     const normalizedSerial = normalizeSerial(serial);
     const serialHash = ethers.keccak256(ethers.toUtf8Bytes(normalizedSerial));
 
-    const sealSecret = generateCrockford(12);
+    const sealSecret = fixture ? fixture.secret : generateCrockford(12);
     const verifier = computeSealVerifier(unitId, sealSecret, "v2", {
       chainId: 11155111,
       contractAddress,
