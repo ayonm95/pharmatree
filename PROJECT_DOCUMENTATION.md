@@ -498,7 +498,6 @@ npm run build
    ```bash
    cd backend && npx hardhat run scripts/e2e-sepolia-validation.ts --network sepolia
    ```
-```
 
 ### Statement Coverage:
 ```text
