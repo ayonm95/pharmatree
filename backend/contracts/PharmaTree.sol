@@ -15,6 +15,8 @@ contract PharmaTree is AccessControl, ERC2771Context {
     address public pendingAdmin;
 
     uint256 public constant REASSIGNMENT_TIMELOCK = 1 hours;
+    uint256 public constant REASSIGNMENT_EXPIRY = 7 days;
+    uint256 public constant MAX_CHILD_BATCH = 25;
 
     enum UnitLevel { Container, Shipment, Batch, Box, IndividualItem }
     enum Status { Active, PendingTransfer, Sold, Rejected }
@@ -66,6 +68,8 @@ contract PharmaTree is AccessControl, ERC2771Context {
     event CustodyReassignmentInitiated(uint256 indexed unitId, address indexed previousOwner, address indexed newCustodian, bytes32 reasonHash);
     event AdminTransferProposed(address indexed currentAdmin, address indexed proposedAdmin);
     event AdminTransferCompleted(address indexed previousAdmin, address indexed newAdmin);
+    event AdminTransferCancelled(address indexed cancelledAdmin);
+    event ReassignmentCancelled(uint256 indexed unitId, address indexed cancelledBy);
 
     modifier onlyAdmin() {
         require(hasRole(DEFAULT_ADMIN_ROLE, _msgSender()), "Not admin");
@@ -106,13 +110,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
         admin = deployer;
         _grantRole(DEFAULT_ADMIN_ROLE, deployer);
         _grantRole(MANUFACTURER_ROLE, deployer);
-        _grantRole(HANDLER_ROLE, deployer);
-        _grantRole(DISPENSER_ROLE, deployer);
-        _grantRole(QA_ROLE, deployer);
         isManufacturer[deployer] = true;
-        isHandler[deployer] = true;
-        isDispenser[deployer] = true;
-        isQA[deployer] = true;
     }
 
     // --- Two-Step Admin Management ---
@@ -122,6 +120,13 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(_newAdmin != admin, "Already admin");
         pendingAdmin = _newAdmin;
         emit AdminTransferProposed(admin, _newAdmin);
+    }
+
+    function cancelAdminTransfer() external onlyAdmin {
+        require(pendingAdmin != address(0), "No pending admin transfer");
+        address cancelled = pendingAdmin;
+        pendingAdmin = address(0);
+        emit AdminTransferCancelled(cancelled);
     }
 
     function acceptAdmin() external {
@@ -187,29 +192,36 @@ contract PharmaTree is AccessControl, ERC2771Context {
     function recallRoot(uint256 _rootId, bytes32 _reasonHash) external {
         require(_rootId > 0 && _rootId <= unitCounter, "Invalid root ID");
         require(_reasonHash != bytes32(0), "Reason hash required");
-        uint256 rId = units[_rootId].rootId == 0 ? _rootId : units[_rootId].rootId;
-        address rootMfr = units[rId].manufacturer;
-        require(
-            _msgSender() == rootMfr ||
-            hasRole(QA_ROLE, _msgSender()) ||
-            hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
-            "Not authorized to recall this batch"
-        );
-        recalledRoots[rId] = true;
-        emit RootRecalled(rId, _msgSender(), _reasonHash);
+        require(units[_rootId].parentId == 0, "Can only recall root unit directly");
+        require(!recalledRoots[_rootId], "Root already recalled");
+
+        if (hasRole(MANUFACTURER_ROLE, _msgSender())) {
+            require(_msgSender() == units[_rootId].manufacturer, "Manufacturer can only recall own batches");
+        } else {
+            require(
+                hasRole(QA_ROLE, _msgSender()) || hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
+                "Not authorized to recall this batch"
+            );
+        }
+
+        recalledRoots[_rootId] = true;
+        emit RootRecalled(_rootId, _msgSender(), _reasonHash);
     }
 
     function unrecallRoot(uint256 _rootId, bytes32 _reasonHash) external {
         require(_rootId > 0 && _rootId <= unitCounter, "Invalid root ID");
         require(_reasonHash != bytes32(0), "Reason hash required");
+        require(units[_rootId].parentId == 0, "Can only unrecall root unit directly");
+        require(recalledRoots[_rootId], "Root is not recalled");
+
         // Strictly restricted to QA_ROLE or DEFAULT_ADMIN_ROLE (Manufacturer cannot override QA recall)
         require(
             hasRole(QA_ROLE, _msgSender()) || hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
             "Only QA or Admin can unrecall this batch"
         );
-        uint256 rId = units[_rootId].rootId == 0 ? _rootId : units[_rootId].rootId;
-        recalledRoots[rId] = false;
-        emit RootUnrecalled(rId, _msgSender(), _reasonHash);
+
+        recalledRoots[_rootId] = false;
+        emit RootUnrecalled(_rootId, _msgSender(), _reasonHash);
     }
 
     // --- Unit Creation & Lineage ---
@@ -264,7 +276,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
         uint256[] calldata _quantities
     ) external {
         uint256 count = _serialHashes.length;
-        require(count > 0 && count <= 100, "Batch count must be between 1 and 100");
+        require(count > 0 && count <= MAX_CHILD_BATCH, "Batch count must be between 1 and 25");
         require(_quantities.length == count, "Quantities length mismatch");
         require(_parentId > 0 && _parentId <= unitCounter, "Parent unit does not exist");
         require(units[_parentId].currentOwner == _msgSender(), "Must own the parent to pack children");
@@ -476,16 +488,36 @@ contract PharmaTree is AccessControl, ERC2771Context {
         emit ReassignmentProposed(_unitId, _msgSender(), _newCustodian, _reasonHash);
     }
 
+    function cancelReassignment(uint256 _unitId) external {
+        ReassignmentProposal memory proposal = reassignmentProposals[_unitId];
+        require(proposal.proposedAt > 0, "No active reassignment proposal");
+        require(
+            _msgSender() == proposal.proposedBy || hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
+            "Only proposing QA or Admin can cancel"
+        );
+        delete reassignmentProposals[_unitId];
+        emit ReassignmentCancelled(_unitId, _msgSender());
+    }
+
     function executeReassignment(uint256 _unitId) external onlyAdmin {
         ReassignmentProposal memory proposal = reassignmentProposals[_unitId];
         require(proposal.proposedAt > 0, "No active reassignment proposal");
         require(block.timestamp >= proposal.proposedAt + REASSIGNMENT_TIMELOCK, "Reassignment timelock active");
+        require(block.timestamp <= proposal.proposedAt + REASSIGNMENT_EXPIRY, "Reassignment proposal expired");
         require(units[_unitId].status != Status.Sold, "Cannot reassign sold unit");
 
         address prevOwner = units[_unitId].currentOwner;
         require(
             !hasRole(MANUFACTURER_ROLE, prevOwner) && !hasRole(HANDLER_ROLE, prevOwner),
             "Current owner has not been revoked"
+        );
+        require(
+            hasRole(MANUFACTURER_ROLE, proposal.newCustodian) || hasRole(HANDLER_ROLE, proposal.newCustodian),
+            "New custodian no longer holds required role"
+        );
+        require(
+            proposal.newCustodian != admin && !hasRole(QA_ROLE, proposal.newCustodian),
+            "Custodian cannot be Admin or QA"
         );
 
         delete reassignmentProposals[_unitId];

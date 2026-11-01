@@ -262,6 +262,22 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
 
   // 4. Scheme 1: Crockford Base32 HMAC check with timingSafeEqual & version parsing (v1 & v2)
   if (seal?.verifier) {
+    // Restrict legacy v1: HMAC verifiers strictly to DEMO_LEGACY_ALLOWLIST (units 1-10) with DEMO_SANDBOX_ENABLED or explicit opt-in
+    if (seal.verifier.startsWith("v1:")) {
+      const isDemoUnit = numId >= 1 && numId <= 10;
+      const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
+      const allowLegacy = process.env.ALLOW_LEGACY_SEALS === "true";
+      if (!((isDemoUnit && isSandbox) || allowLegacy)) {
+        return {
+          valid: false,
+          state: "invalid",
+          message: "Legacy v1 verifier rejected. System requires domain-separated v2 seal verifier.",
+          failedAttempts: 1,
+          scheme: 1,
+        };
+      }
+    }
+
     const options: ComputeVerifierOptions = {
       chainId: input.chainId || seal.chainId,
       contractAddress: input.contractAddress || seal.contractAddress,
@@ -294,18 +310,20 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
   }
 
   // 5. Default fallback if no verifier pre-registered in DB
-  const normalized = normalizeCrockfordSecret(rawSecret);
+  const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
   if (
-    normalized.length >= 10 ||
-    (allowLegacy && (rawSecret.toLowerCase() === legacyPin || rawSecret.toLowerCase() === "pass"))
+    isLegacyUnit &&
+    allowLegacy &&
+    isSandbox &&
+    (rawSecret.toLowerCase() === legacyPin || rawSecret.toLowerCase() === "pass")
   ) {
     await markSealVerified(unitIdStr);
     return {
       valid: true,
       state: "verified",
-      message: "Tamper seal code verified authentic.",
+      message: "Legacy unit seal successfully verified on-chain.",
       failedAttempts: 0,
-      scheme: isLegacyUnit && allowLegacy ? 0 : 1,
+      scheme: 0,
     };
   }
 
@@ -315,7 +333,7 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     state: lockStatus.locked ? "locked" : "invalid",
     message: lockStatus.locked
       ? "SECURITY LOCKOUT: Excessive failed attempts reached. Seal cooldown activated."
-      : `Invalid scratch-off secret code (${lockStatus.failedAttempts} attempts).`,
+      : `Invalid scratch-off secret code (${lockStatus.failedAttempts} attempts). Unregistered or invalid seal.`,
     failedAttempts: lockStatus.failedAttempts,
     lockedUntil: lockStatus.lockedUntil,
     scheme: 1,

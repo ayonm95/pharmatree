@@ -88,7 +88,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
       authentic: false,
       tierFailed: 1,
       reason: "UNIT_NOT_FOUND",
-      message: `Unit details could not be retrieved for Unit #${unitId}.`,
+      message: "Unit details could not be retrieved for the specified identifier or serial.",
       tiers: {
         tier1_registered: false,
         tier2_unsold: false,
@@ -130,19 +130,31 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   ) {
     const raw = typeof serial === "string" ? serial.trim() : "";
     const normalized = raw.toUpperCase().replace(/[\s-]+/g, "");
+
+    const hasGtinOrLot = Boolean(input.gtin || input.lot);
     const domainHash = input.gtin && input.lot ? computeSerialHash(input.gtin, input.lot, raw) : null;
-    const isSerialValid =
-      raw.length > 0 &&
-      (ethers.keccak256(ethers.toUtf8Bytes(normalized)) === unit.serialHash ||
-       ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash ||
-       (domainHash !== null && domainHash === unit.serialHash));
+
+    let isSerialValid = false;
+    if (raw.length > 0) {
+      if (domainHash !== null && domainHash === unit.serialHash) {
+        isSerialValid = true;
+      } else if (!hasGtinOrLot) {
+        // Bare hash only permitted if neither gtin nor lot was provided AND (legacy allowed or unit <= 10)
+        const isBareMatch =
+          ethers.keccak256(ethers.toUtf8Bytes(normalized)) === unit.serialHash ||
+          ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash;
+        if (isBareMatch && (allowLegacySeals || (unitId >= 1 && unitId <= 10))) {
+          isSerialValid = true;
+        }
+      }
+    }
 
     if (!isSerialValid) {
       return {
         authentic: false,
         tierFailed: 1,
         reason: "UNIT_NOT_FOUND",
-        message: `Unit details could not be retrieved for Unit #${unitId}.`,
+        message: "Unit details could not be retrieved for the specified identifier or serial.",
         tiers: {
           tier1_registered: false,
           tier2_unsold: false,

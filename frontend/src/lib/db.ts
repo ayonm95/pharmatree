@@ -260,9 +260,12 @@ export async function initDbSchema(): Promise<void> {
       );
 
       CREATE TABLE IF NOT EXISTS used_reset_nonces (
-        nonce VARCHAR(128) PRIMARY KEY,
+        chain_id BIGINT NOT NULL DEFAULT 11155111,
+        contract_address VARCHAR(42) NOT NULL DEFAULT '0xa51fe74519ffdd2f167e74780be7aad155eef345',
+        nonce VARCHAR(128) NOT NULL,
         unit_id VARCHAR(64) NOT NULL,
-        consumed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        consumed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        PRIMARY KEY (chain_id, contract_address, nonce)
       );
 
       CREATE TABLE IF NOT EXISTS scan_logs (
@@ -1575,41 +1578,47 @@ export async function checkAndIncrementTenantQuotaDb(
 }
 
 /**
- * Atomically consumes a single-use administrative reset nonce to prevent signature replay attacks
+ * Atomically consumes a single-use administrative reset nonce to prevent signature replay attacks.
+ * Scoped by (chainId, contractAddress, nonce).
  */
 export async function consumeResetNonceDb(
   nonce: string,
-  unitId: number
+  unitId: number,
+  chainId: number = 11155111,
+  contractAddress: string = "0xa51fe74519ffdd2f167e74780be7aad155eef345"
 ): Promise<{ success: boolean; error?: string }> {
   if (!nonce || typeof nonce !== "string" || nonce.trim().length === 0) {
     return { success: false, error: "MISSING_NONCE" };
   }
   const cleanNonce = nonce.trim();
+  const cleanChain = Number(chainId) || 11155111;
+  const cleanContract = (contractAddress || "0xa51fe74519ffdd2f167e74780be7aad155eef345").toLowerCase().trim();
+  const memoryKey = `${cleanChain}:${cleanContract}:${cleanNonce}`;
 
   if (neonPool) {
     await initDbSchema();
     try {
       const res = await neonPool.query(
-        `INSERT INTO used_reset_nonces (nonce, unit_id, consumed_at)
-         VALUES ($1, $2, NOW())
-         ON CONFLICT (nonce) DO NOTHING
+        `INSERT INTO used_reset_nonces (chain_id, contract_address, nonce, unit_id, consumed_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (chain_id, contract_address, nonce) DO NOTHING
          RETURNING nonce;`,
-        [cleanNonce, String(unitId)]
+        [cleanChain, cleanContract, cleanNonce, String(unitId)]
       );
       if (res.rows.length === 0) {
         return { success: false, error: "NONCE_ALREADY_USED" };
       }
-      inMemoryUsedResetNonces.add(cleanNonce);
+      inMemoryUsedResetNonces.add(memoryKey);
       return { success: true };
     } catch (err) {
       console.warn("[Database] Postgres consumeResetNonceDb failed, falling back to memory:", err);
     }
   }
 
-  if (inMemoryUsedResetNonces.has(cleanNonce)) {
+  if (inMemoryUsedResetNonces.has(memoryKey)) {
     return { success: false, error: "NONCE_ALREADY_USED" };
   }
-  inMemoryUsedResetNonces.add(cleanNonce);
+  inMemoryUsedResetNonces.add(memoryKey);
   return { success: true };
 }
 

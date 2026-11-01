@@ -112,34 +112,19 @@ async function main() {
   console.log(`   Block Number: ${deploymentReceipt?.blockNumber}`);
   console.log(`   Tx Hash: ${deploymentTx?.hash}\n`);
 
-  // Step 4: Grant Roles on Sepolia
-  console.log("Configuring RBAC Roles on Sepolia...");
+  // Step 4: Grant Roles on Sepolia (Strict Separation of Privileges)
+  console.log("Configuring RBAC Roles on Sepolia (Strict Separation)...");
 
-  // Deployer as Manufacturer
-  const isMfr = await contract.isManufacturer(deployerAddress);
-  if (!isMfr) {
-    const tx = await contract.addManufacturer(deployerAddress);
+  // Dedicated QA Auditor Wallet (holds ONLY QA_ROLE)
+  const qaAddress = process.env.SEPOLIA_QA_ADDRESS || "0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70";
+  const isQA = await contract.isQA(qaAddress);
+  if (!isQA) {
+    const tx = await contract.addQA(qaAddress);
     await tx.wait(1);
-    console.log(`✅ Granted MANUFACTURER_ROLE to deployer: ${deployerAddress}`);
+    console.log(`✅ Granted QA_ROLE to dedicated QA auditor: ${qaAddress}`);
   }
 
-  // Deployer as Dispenser (for self-verification)
-  const isDeployerDisp = await contract.isDispenser(deployerAddress);
-  if (!isDeployerDisp) {
-    const tx = await contract.addDispenser(deployerAddress);
-    await tx.wait(1);
-    console.log(`✅ Granted DISPENSER_ROLE to deployer: ${deployerAddress}`);
-  }
-
-  // Deployer as QA
-  const isDeployerQA = await contract.isQA(deployerAddress);
-  if (!isDeployerQA) {
-    const tx = await contract.addQA(deployerAddress);
-    await tx.wait(1);
-    console.log(`✅ Granted QA_ROLE to deployer: ${deployerAddress}`);
-  }
-
-  // Pharmacy / Distributor Wallet
+  // Pharmacy / Distributor Wallet (holds HANDLER_ROLE & DISPENSER_ROLE, zero QA/Admin)
   const pharmacyAddress = "0xe88a5608B536BCc9d557823234BacA9a00F2540B";
   const isPharmacyHandler = await contract.isHandler(pharmacyAddress);
   if (!isPharmacyHandler) {
@@ -178,6 +163,15 @@ async function main() {
   let pharmacyWallet: any = null;
   if (distKey) {
     pharmacyWallet = new ethers.Wallet(distKey, ethers.provider);
+    const pBal = await ethers.provider.getBalance(pharmacyAddress);
+    if (pBal < ethers.parseEther("0.01")) {
+      console.log(`Funding pharmacy wallet with 0.05 ETH for transactions...`);
+      const fundTx = await deployer.sendTransaction({
+        to: pharmacyAddress,
+        value: ethers.parseEther("0.05"),
+      });
+      await fundTx.wait(1);
+    }
   }
 
   // Helper to mint unit with off-chain hash and register seal
@@ -231,9 +225,16 @@ async function main() {
 
   // 2. Unit #2: Sold item (Amoxicillin 250mg, marked sold to demonstrate anti-replay)
   await seedUnit(2, 4, "Amoxicillin 250mg, 10 capsules", 10);
-  const tx2Sold = await contract.markAsSold(2);
-  await tx2Sold.wait(1);
-  console.log("  -> Marked Unit #2 as SOLD (Anti-Replay / Double-Spend test)");
+  const tx2Transfer = await contract.initiateTransfer(2, pharmacyAddress);
+  await tx2Transfer.wait(1);
+  if (pharmacyWallet) {
+    const pharmacyContract = contract.connect(pharmacyWallet) as any;
+    const tx2Accept = await pharmacyContract.acceptTransfer(2);
+    await tx2Accept.wait(1);
+    const tx2Sold = await pharmacyContract.markAsSold(2);
+    await tx2Sold.wait(1);
+    console.log("  -> Transferred, Accepted & Marked Unit #2 as SOLD by Pharmacy Dispenser (Anti-Replay / Double-Spend test)");
+  }
 
   // 3-6. Units #3-#6: Pallet -> Case -> Box -> Pack
   await seedUnit(3, 0, "Demo Pallet Alpha", 1);
@@ -362,6 +363,14 @@ async function main() {
       await replaceEnvValue(envPath, "SEPOLIA_CONTRACT_ADDRESS", contractAddress);
       await replaceEnvValue(envPath, "TRUSTED_FORWARDER", forwarderAddress);
       await replaceEnvValue(envPath, "SEPOLIA_CHAIN_ID", "11155111");
+      if (deploymentReceipt?.blockNumber !== undefined) {
+        await replaceEnvValue(
+          envPath,
+          "SEPOLIA_DEPLOYMENT_BLOCK",
+          String(deploymentReceipt.blockNumber)
+        );
+      }
+      await replaceEnvValue(envPath, "SEPOLIA_QA_ADDRESS", qaAddress);
     }
   }
 
@@ -382,6 +391,8 @@ async function main() {
     deployer: deployerAddress,
     manufacturer: deployerAddress,
     pharmacy: pharmacyAddress,
+    qaAuditor: qaAddress,
+    relayer: "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
     seededUnitsCount: 10,
     deployedAt: new Date().toISOString(),
   };
@@ -389,6 +400,7 @@ async function main() {
   const deploymentJsonPaths = [
     path.resolve(__dirname, "../deployments/sepolia.json"),
     path.resolve(__dirname, "../../deployments/sepolia.json"),
+    path.resolve(__dirname, "../../frontend/src/deployments/sepolia.json"),
   ];
 
   for (const p of deploymentJsonPaths) {

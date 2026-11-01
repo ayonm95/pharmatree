@@ -3,6 +3,7 @@ import { ethers } from "ethers";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
+  PHARMA_TREE_CHAIN_ID,
 } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 import {
@@ -64,15 +65,43 @@ export async function POST(req: NextRequest) {
     }
 
     // Verify cryptographic signature binding unitId, explicit action, single-use nonce and timestamp
-    const challengeMessage = `Reset Seal Lockout for Unit #${unitId} Action: RESET_SEAL Nonce: ${nonce} Timestamp: ${timestamp}`;
+    // Support EIP-712 domain-separated typed data verification
+    const domain = {
+      name: "PharmaTree",
+      version: "2",
+      chainId: Number(PHARMA_TREE_CHAIN_ID || 11155111),
+      verifyingContract: PHARMA_TREE_CONTRACT,
+    };
+    const types = {
+      ResetSealLockout: [
+        { name: "unitId", type: "uint256" },
+        { name: "callerAddress", type: "address" },
+        { name: "nonce", type: "string" },
+        { name: "timestamp", type: "uint256" },
+      ],
+    };
+    const value = {
+      unitId,
+      callerAddress,
+      nonce,
+      timestamp,
+    };
+
     let recovered = "";
     try {
-      recovered = ethers.verifyMessage(challengeMessage, signature).toLowerCase();
+      // 1. Try EIP-712 typed data verification first
+      recovered = ethers.verifyTypedData(domain, types, value, signature).toLowerCase();
     } catch {
-      return NextResponse.json(
-        { success: false, error: "INVALID_SIGNATURE", message: "Malformed signature format." },
-        { status: 400, headers: rateHeaders }
-      );
+      // 2. Backward compatibility fallback to plain message challenge
+      try {
+        const challengeMessage = `Reset Seal Lockout for Unit #${unitId} Action: RESET_SEAL Nonce: ${nonce} Timestamp: ${timestamp}`;
+        recovered = ethers.verifyMessage(challengeMessage, signature).toLowerCase();
+      } catch {
+        return NextResponse.json(
+          { success: false, error: "INVALID_SIGNATURE", message: "Malformed signature format." },
+          { status: 400, headers: rateHeaders }
+        );
+      }
     }
 
     if (recovered !== callerAddress.toLowerCase()) {
@@ -86,8 +115,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Atomically consume single-use nonce to prevent replay attacks inside the 10-minute window
-    const nonceResult = await consumeResetNonce(nonce, unitId);
+    // Atomically consume single-use nonce to prevent replay attacks inside the 10-minute window (scoped by chainId, contract, nonce)
+    const nonceResult = await consumeResetNonce(nonce, unitId, Number(PHARMA_TREE_CHAIN_ID || 11155111), PHARMA_TREE_CONTRACT);
     if (!nonceResult.success) {
       return NextResponse.json(
         {

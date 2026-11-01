@@ -60,6 +60,22 @@ export async function POST(req: NextRequest) {
     const ip = getClientIp(req);
     const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
 
+    const uniform404 = () => NextResponse.json(
+      {
+        authentic: false,
+        tierFailed: 1,
+        reason: "UNIT_NOT_FOUND",
+        message: "Unit details could not be retrieved for the specified identifier or serial.",
+      },
+      {
+        status: 404,
+        headers: {
+          ...rateHeaders,
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+      }
+    );
+
     let unitId = parseSafePositiveInt(body.unitId);
     let computedSerialHash: string | null = null;
     if (body.serialHash && typeof body.serialHash === "string" && body.serialHash.startsWith("0x")) {
@@ -75,28 +91,24 @@ export async function POST(req: NextRequest) {
     if (computedSerialHash) {
       try {
         let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
-        if (onChainUnitId === BigInt(0) && rawSerial) {
+        // Bare hash fallback strictly restricted to explicit demo units (1-10) with sandbox enabled
+        const isDemoSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
+        const DEMO_ALLOWLIST = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+        if (onChainUnitId === BigInt(0) && rawSerial && !body.gtin && !body.lot) {
           const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
           if (bareHash !== computedSerialHash) {
             const fallbackUnitId = await contract.unitBySerialHash(bareHash);
-            if (fallbackUnitId > BigInt(0)) {
+            if (fallbackUnitId > BigInt(0) && isDemoSandbox && DEMO_ALLOWLIST.has(Number(fallbackUnitId))) {
               onChainUnitId = fallbackUnitId;
               computedSerialHash = bareHash;
             }
           }
         }
         if (unitId) {
-          // If both id and serial are given and disagree, return the same 404
+          // If both id and serial are given and disagree, return the same uniform 404
           if (onChainUnitId > BigInt(0) && BigInt(unitId) !== onChainUnitId) {
-            return NextResponse.json(
-              {
-                authentic: false,
-                tierFailed: 1,
-                reason: "UNIT_NOT_FOUND",
-                message: `Unit details could not be retrieved for Unit #${unitId}.`,
-              },
-              { status: 404, headers: rateHeaders }
-            );
+            return uniform404();
           }
         } else if (onChainUnitId > BigInt(0)) {
           unitId = Number(onChainUnitId);
@@ -107,15 +119,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!unitId) {
-      return NextResponse.json(
-        {
-          authentic: false,
-          tierFailed: 1,
-          reason: "UNIT_NOT_FOUND",
-          message: "Unit details could not be retrieved for the specified identifier or serial.",
-        },
-        { status: 404, headers: rateHeaders }
-      );
+      return uniform404();
     }
 
     // 1. Check unit counter on-chain
@@ -133,25 +137,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check if ID is out of bounds (uniform 404 response)
+    // Check if ID is out of bounds (uniform 404 response without information leakage)
     if (BigInt(unitId) > totalUnits) {
-      let scanRec: any = null;
       try {
-        scanRec = await recordScanAtomic(String(unitId), ip, "pos_terminal");
+        await recordScanAtomic(String(unitId), ip, "pos_terminal");
       } catch (scanErr) {
         console.warn("Scan telemetry error for unregistered unit:", scanErr);
       }
-
-      return NextResponse.json(
-        {
-          authentic: false,
-          tierFailed: 1,
-          reason: "UNIT_NOT_FOUND",
-          message: `Unit details could not be retrieved for Unit #${unitId}.`,
-          scanRecord: scanRec,
-        },
-        { status: 404, headers: rateHeaders }
-      );
+      return uniform404();
     }
 
     // 2. Fetch on-chain unit details
@@ -227,6 +220,8 @@ export async function POST(req: NextRequest) {
       unitId,
       totalUnitsOnChain: totalUnits,
       serial: rawSerial,
+      gtin: body.gtin,
+      lot: body.lot,
       unit: unitObj,
       vendorAddress,
       scratchSecret,
@@ -240,18 +235,9 @@ export async function POST(req: NextRequest) {
         : null,
     });
 
-    // Uniform 404 for missing unit or wrong/missing serial on serialized units
+    // Uniform 404 for missing unit or wrong/missing serial on serialized units (zero info leak)
     if (evalResult.reason === "UNIT_NOT_FOUND") {
-      return NextResponse.json(
-        {
-          authentic: false,
-          tierFailed: 1,
-          reason: "UNIT_NOT_FOUND",
-          message: `Unit details could not be retrieved for Unit #${unitId}.`,
-          scanRecord: scanRec,
-        },
-        { status: 404, headers: rateHeaders }
-      );
+      return uniform404();
     }
 
     if (!evalResult.authentic) {
