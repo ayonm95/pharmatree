@@ -21,13 +21,26 @@ function normalizeSerial(serial: string): string {
   return serial.toUpperCase().trim().replace(/[\s-]+/g, "");
 }
 
-function computeSealVerifier(unitId: number | string, secret: string, version = "v1"): string {
+function computeSealVerifier(
+  unitId: number | string,
+  secret: string,
+  version = "v2",
+  options?: { chainId?: number | string; contractAddress?: string; serialHash?: string }
+): string {
   const normalized = secret
     .toUpperCase()
     .trim()
     .replace(/[\s-]+/g, "")
     .replace(/[IL]/g, "1")
     .replace(/O/g, "0");
+  if (version === "v2") {
+    const chainId = options?.chainId || "11155111";
+    const contract = (options?.contractAddress || "").toLowerCase();
+    const serialHash = (options?.serialHash || "").toLowerCase();
+    const payload = `${chainId}:${contract}:${unitId}:${serialHash}:${normalized}`;
+    const hmac = crypto.createHmac("sha256", SEAL_PEPPER).update(payload).digest("hex");
+    return `v2:${hmac}`;
+  }
   const hmac = crypto
     .createHmac("sha256", SEAL_PEPPER)
     .update(`${unitId}:${normalized}`)
@@ -166,7 +179,11 @@ async function main() {
     const serialHash = ethers.keccak256(ethers.toUtf8Bytes(normalizedSerial));
 
     const sealSecret = generateCrockford(12);
-    const verifier = computeSealVerifier(unitId, sealSecret, "v1");
+    const verifier = computeSealVerifier(unitId, sealSecret, "v2", {
+      chainId: 11155111,
+      contractAddress,
+      serialHash,
+    });
 
     sealRecords[String(unitId)] = {
       unitId: String(unitId),
@@ -176,6 +193,7 @@ async function main() {
       failedAttempts: 0,
       secretForTesting: sealSecret,
       serialForTesting: serial,
+      serialHash,
     };
 
     console.log(`Minting Unit #${unitId}: ${metadata} (Qty: ${quantity})...`);
@@ -265,15 +283,36 @@ async function main() {
       const pool = new Pool({ connectionString: dbUrl });
       const client = await pool.connect();
       try {
+        // Ensure columns exist
+        await client.query(`
+          CREATE TABLE IF NOT EXISTS seal_secrets (
+            unit_id VARCHAR(64) PRIMARY KEY,
+            contract_address VARCHAR(42) DEFAULT '',
+            chain_id INTEGER DEFAULT 11155111,
+            serial_hash VARCHAR(66) DEFAULT '',
+            verifier VARCHAR(128) NOT NULL,
+            scheme INTEGER NOT NULL DEFAULT 1,
+            state VARCHAR(32) DEFAULT 'SEALED',
+            failed_attempts INTEGER DEFAULT 0,
+            locked_until TIMESTAMP WITH TIME ZONE,
+            consumed_at TIMESTAMP WITH TIME ZONE
+          );
+          ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS chain_id INTEGER DEFAULT 11155111;
+          ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '';
+          ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS serial_hash VARCHAR(66) DEFAULT '';
+        `);
+
         for (const [uId, rec] of Object.entries(sealRecords)) {
           await client.query(
-            `INSERT INTO seal_secrets (unit_id, contract_address, verifier, scheme, state, failed_attempts)
-             VALUES ($1, $2, $3, $4, $5, 0)
+            `INSERT INTO seal_secrets (unit_id, contract_address, chain_id, serial_hash, verifier, scheme, state, failed_attempts)
+             VALUES ($1, $2, 11155111, $3, $4, $5, $6, 0)
              ON CONFLICT (unit_id) DO UPDATE SET
                contract_address = EXCLUDED.contract_address,
+               chain_id = EXCLUDED.chain_id,
+               serial_hash = EXCLUDED.serial_hash,
                verifier = EXCLUDED.verifier,
                scheme = EXCLUDED.scheme;`,
-            [uId, contractAddress.toLowerCase(), rec.verifier, rec.scheme, rec.state]
+            [uId, contractAddress.toLowerCase(), rec.serialHash || "", rec.verifier, rec.scheme, rec.state]
           );
         }
         console.log("✅ Seeded seal verifiers into Neon database.");
