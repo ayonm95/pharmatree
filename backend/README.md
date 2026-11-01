@@ -25,7 +25,7 @@ The smart contract foundation of the **PharmaTree** decentralized pharmaceutical
   - `Manufacturer`: Authorized to create root pharmaceutical units with cryptographic serial hashes (`createRootUnit`).
   - `Handler`: Authorized logistics and healthcare entities (Distributors, Wholesalers, Pharmacies) allowed to participate in custody handshakes.
   - `Dispenser`: Authorized pharmacies/hospitals permitted to execute retail dispensing (`markAsSold`, `sellQuantityWithSerialHash`).
-  - `QA`: Authorized quality assurance auditors permitted to recall batches (`recallRoot`, `unrecallRoot`), clear rejected quarantine stock with cryptographic evidence (`clearRejected`), and reassign orphaned inventory (`reassignCustody`).
+  - `QA`: Authorized quality assurance auditors permitted to recall batches (`recallRoot`, `unrecallRoot`), clear rejected quarantine stock with cryptographic evidence (`clearRejected`, cannot clear own stock), and propose custody reassignment for orphaned stock (`proposeReassignment`).
 - **Hierarchical Packaging Lineage**:
   `Container (0) ➔ Shipment (1) ➔ Batch (2) ➔ Box (3) ➔ IndividualItem (4)`
 - **Calldata-Hardened Serial Privacy & Deduplication**:
@@ -37,7 +37,7 @@ The smart contract foundation of the **PharmaTree** decentralized pharmaceutical
   - `acceptTransfer(unitId)`: Authorized recipient accepts custody, transitioning state to `Active`.
   - `rejectTransfer(unitId)`: Authorized recipient rejects inbound shipment, transitioning state to `Rejected`.
   - `clearRejected(unitId, evidenceHash)`: Authorized QA auditor (`QA_ROLE`) clears quarantine back to `Active` after formal inspection with cryptographic audit evidence (auditor cannot clear own stock).
-  - Two-Step Custody Reassignment (`proposeReassignment`, `executeReassignment`): QA proposes reassignment with 1-hour timelock; Admin executes handover to an authorized handler if current owner was revoked.
+  - Two-Step Custody Reassignment: An authorized **QA Auditor** proposes reassignment (`proposeReassignment`) with an audit reason hash; after a 1-hour timelock (`REASSIGNMENT_TIMELOCK`), the **Admin** executes (`executeReassignment`) to transition the unit to `PendingTransfer`; the target **Handler** (`newCustodian`) must call `acceptTransfer` to accept custody. Neither Admin nor QA can assign stock to themselves.
 - **Dispensing & Sale Detachment**:
   - `sellQuantityWithSerialHash(unitId, quantity, childSerialHash)`: Splits stock and marks partial dispensing on-chain (`DISPENSER_ROLE` and `dispensable` required).
   - `markAsSold(unitId)`: Finalizes complete unit sale, permanently locking it against subsequent transfers (`DISPENSER_ROLE` and `dispensable` required).
