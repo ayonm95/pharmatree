@@ -60,7 +60,7 @@ The repository is organized as a clean enterprise monorepo:
 | `backend/scripts/` | Sepolia and local Hardhat deployment, role granting, canonical deployment manifests (`deployments/sepolia.json`), and verification workflows |
 | `backend/scripts/validate-all-units.ts` | Exhaustive on-chain and 5-tier verification suite validating units #1–#10 on Ethereum Sepolia |
 | `backend/scripts/e2e-sepolia-validation.ts` | Live Sepolia smoke test validating 10 core invariants (including Scheme 1 HMAC seals and Dispenser/QA role segregation) against pre-seeded testnet fixtures #1-#10 |
-| `backend/test/PharmaTree.test.ts` | Chai/Mocha smart contract unit test suite: RBAC role segregation (`DISPENSER_ROLE`, `QA_ROLE`), administrative role revocation, unguessable serialHash enforcement, expiration checks, and batch recall freeze (41 tests) |
+| `backend/test/PharmaTree.test.ts` | Chai/Mocha smart contract unit test suite: RBAC role segregation (`DISPENSER_ROLE`, `QA_ROLE`), two-step admin transfer, two-step custody reassignment with timelock, domain-separated serial hashes, mass conservation ($\Sigma Q$), expiration checks, and batch recall freeze (44 tests) |
 | `backend/test/PosInvariants.test.ts` | Operational supply chain invariants, randomized property tests for $\Sigma Q$ conservation, and 5-tier evaluator (15 tests) |
 | `backend/test/Gs1AndSeals.test.ts` | GS1 Digital Link standard, GTIN-14 Luhn Mod 10, DataMatrix, and dual-scheme cryptographic seal tests (17 tests) |
 | `backend/test/Eip712Forwarder.test.ts` | EIP-712 typed meta-transactions, ERC-2771 forwarder verification, and relayer role decoupling (7 tests) |
@@ -337,20 +337,23 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `removeHandler(address _handler)` | `external` | `onlyAdmin` | Revokes `HANDLER_ROLE` immediately |
 | `removeDispenser(address _dispenser)` | `external` | `onlyAdmin` | Revokes `DISPENSER_ROLE` immediately |
 | `removeQA(address _qa)` | `external` | `onlyAdmin` | Revokes `QA_ROLE` immediately |
-| `createRootUnit(UnitLevel _level, string calldata _metadata, uint256 _quantity, bytes32 _serialHash, uint256 _expiry)` | `external` | `onlyManufacturer` | Mints new root unit with off-chain Keccak-256 serial hash and strictly future expiry |
-| `createChildUnitsBatch(uint256 _parentId, UnitLevel _childLevel, string calldata _metadata, bytes32[] calldata _serialHashes)` | `external` | `onlyCurrentOwner` | Mints packed child units (cap $\le 100$) under active parent with unique serial hashes |
+| `createRootUnit(UnitLevel _level, string calldata _metadata, uint256 _quantity, bytes32 _serialHash, uint256 _expiry)` | `external` | `onlyManufacturer` | Mints new root unit with domain-separated Keccak-256 serial hash and strictly future expiry |
+| `createChildUnitsBatch(uint256 _parentId, UnitLevel _childLevel, string calldata _metadata, bytes32[] calldata _serialHashes, uint256[] calldata _quantities)` | `external` | `onlyCurrentOwner` | Mints packed child units (cap $\le 100$) under active parent with domain-separated serial hashes and conserved mass ($\Sigma Q \le parentQty$) |
 | `initiateTransfer(uint256 _id, address _receiver)` | `external` | `onlyCurrentOwner` | Transfers unit to authorized handler |
 | `initiatePartialTransfer(uint256 _id, address _receiver, uint256 _quantity)` | `external` | `onlyCurrentOwner` | Splits quantity into a new child unit and initiates transfer |
 | `acceptTransfer(uint256 _id)` | `external` | `pendingReceiver` | Accepts incoming transfer into active custody |
 | `rejectTransfer(uint256 _id)` | `external` | `pendingReceiver` | Rejects incoming shipment; sets `Status.Rejected` |
 | `cancelTransfer(uint256 _id)` | `external` | `onlyCurrentOwner` | Cancels pending transfer prior to receiver action |
-| `clearRejected(uint256 _id, bytes32 _evidenceHash)` | `external` | `onlyQA` | Verifiable QA audit clearance restoring unit to active status |
-| `reassignCustody(uint256 _unitId, address _newCustodian, bytes32 _reasonHash)` | `external` | `Admin / QA` | Recovers orphaned unit when current custodian's role is revoked |
-| `recallRoot(uint256 _rootId)` | `external` | `Manufacturer / QA` | Freezes entire batch/root hierarchy from retail sale |
-| `unrecallRoot(uint256 _rootId)` | `external` | `Manufacturer / QA` | Lifts batch recall freeze |
+| `clearRejected(uint256 _id, bytes32 _evidenceHash)` | `external` | `onlyQA` | Verifiable QA audit clearance restoring unit to active status (independent auditor check: owner $\ne$ auditor) |
+| `proposeReassignment(uint256 _unitId, address _newCustodian, bytes32 _reasonHash)` | `external` | `onlyQA` | Step 1 of custody recovery for orphaned unit with revoked custodian; initiates 1-hour timelock |
+| `executeReassignment(uint256 _unitId)` | `external` | `onlyAdmin` | Step 2 of custody recovery after 1-hour timelock; transitions unit to `PendingTransfer` |
+| `proposeNewAdmin(address _newAdmin)` | `external` | `onlyAdmin` | Step 1 of two-step admin transfer |
+| `acceptAdmin()` | `external` | `pendingAdmin` | Step 2 of two-step admin transfer completing handover |
+| `recallRoot(uint256 _rootId, bytes32 _reasonHash)` | `external` | `Manufacturer / QA` | Freezes entire batch/root hierarchy from retail sale with verifiable audit reason hash |
+| `unrecallRoot(uint256 _rootId, bytes32 _reasonHash)` | `external` | `onlyQA / onlyAdmin` | Lifts batch recall freeze with reason hash (Manufacturer cannot override QA audit) |
 | `markAsSold(uint256 _id)` | `external` | `onlyOwner onlyDispenser dispensable` | Marks active unit as sold (blocks expired/recalled units) |
 | `sellQuantityWithSerialHash(uint256 _id, uint256 _qty, bytes32 _childSerialHash)` | `external` | `onlyOwner onlyDispenser dispensable` | Splits stock and marks child unit as sold with unique serial hash |
-| `verifySerial(uint256 _id, string _serial)` | `external view` | None | Validates unguessable serial against stored `serialHash` |
+| `unitBySerialHash(bytes32 _serialHash)` | `external view` | None | Direct mapping lookup returning unit ID from domain-separated serial hash (prevents RPC plaintext leaks) |
 | `getUnitDetails(uint256 _id)` | `external view` | None | Returns full unit tuple (parent, root, owner, status, quantity, serialHash, expiry) |
 
 ### 11.2 Emitted Events
@@ -364,9 +367,11 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `TransferCancelled` | `uint256 indexed id`, `address indexed cancelledBy` | None |
 | `RejectedCleared` | `uint256 indexed id`, `address indexed clearedBy` | `bytes32 evidenceHash` |
 | `UnitSold` | `uint256 indexed id`, `address indexed soldBy` | None |
-| `RootRecalled` | `uint256 indexed rootId`, `address indexed recalledBy` | None |
-| `RootUnrecalled` | `uint256 indexed rootId`, `address indexed unrecalledBy` | None |
-| `CustodyReassignmentInitiated` | `uint256 indexed unitId`, `address indexed previousOwner`, `address indexed newCustodian` | `bytes32 reasonHash` |
+| `RootRecalled` | `uint256 indexed rootId`, `address indexed recalledBy`, `bytes32 indexed reasonHash` | None |
+| `RootUnrecalled` | `uint256 indexed rootId`, `address indexed unrecalledBy`, `bytes32 indexed reasonHash` | None |
+| `ReassignmentProposed` | `uint256 indexed unitId`, `address indexed previousOwner`, `address indexed newCustodian` | `bytes32 reasonHash`, `uint256 timelockExpiry` |
+| `AdminTransferProposed` | `address indexed currentAdmin`, `address indexed pendingAdmin` | None |
+| `AdminTransferCompleted` | `address indexed previousAdmin`, `address indexed newAdmin` | None |
 
 ---
 
@@ -375,7 +380,7 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | Endpoint | Method | Purpose | Authentication | Standard Status Codes |
 | :--- | :---: | :--- | :--- | :--- |
 | `/api/health` | `GET` | Infrastructure & relayer solvency monitoring | Public | `200 OK`, `503 Service Unavailable` |
-| `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit | Optional `X-Tenant-Key` | `200 OK`, `400 Bad Request`, `429 Rate Limited`, `502 RPC Failover` |
+| `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit (direct serial-only resolution via `contract.unitBySerialHash`, or `(id, serial)` consistency check, and HMAC v2 domain separation) | Optional `X-Tenant-Key` | `200 OK`, `400 Bad Request`, `429 Rate Limited`, `502 RPC Failover` |
 | `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Demo | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
 | `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` or Demo | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
 | `/api/pos/seal/reset`| `POST`| Administrative seal lockout reset | Manufacturer EIP-712 Signature | `200 OK`, `400 Invalid Nonce`, `403 Unauthorized`, `409 Replayed Signature` |
@@ -461,16 +466,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **144 passing automated tests** (82 Hardhat contract & invariant tests + 62 Vitest frontend API security & evaluator tests):
+The monorepo features **150 passing automated tests** (85 Hardhat contract & invariant tests + 65 Vitest frontend API security & evaluator tests):
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (82 tests)
+# Run all smart contract, invariant, and GS1 tests (85 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (62 tests)
+# Run frontend API security, tenant auth, and evaluator tests (65 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (144 tests)
+# Run full test suite across both packages (150 tests)
 npm run test:all
 
 # Run linter and type-checking
