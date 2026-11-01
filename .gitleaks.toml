@@ -7,8 +7,18 @@ description = "64-character hex private key"
 regex = '''(?i)(?:private_key|secret|relayer_key)\s*[:=]\s*['"]?([a-f0-9]{64})['"]?'''
 keywords = ["relayer_key", "private_key", "secret"]
 
+[[rules]]
+id = "url-secret-query-param"
+description = "Leaked secret or seal code in URL query string"
+regex = '''(?i)(?:[?&])(?:secret|sealSecret|sealCode)=[a-zA-Z0-9_-]{8,}'''
+keywords = ["secret=", "sealSecret=", "sealCode="]
+
 [allowlist]
 description = "Global allowlist for example env files and test fixtures"
+commits = [
+  "cdf70aec96b3dc2eb78c883502979848dba9b4aa",
+  "597b3a1f374d1e9d4416921607ae77ef597833d8"
+]
 paths = [
   '''^\.env\.example$''',
   '''^backend/\.env\.example$''',
@@ -16,6 +26,5 @@ paths = [
   '''^backend/test/.*''',
   '''^frontend/test/.*''',
   '''^backend/scripts/e2e-sepolia-validation\.ts$''',
-  '''^backend/scripts/seed-database-seals\.ts$''',
-  '''^README\.md$'''
+  '''^backend/scripts/seed-database-seals\.ts$'''
 ]

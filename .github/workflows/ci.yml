@@ -46,7 +46,7 @@ jobs:
         working-directory: ./backend
         run: npx hardhat compile
 
-      - name: Run Hardhat test suite (65 tests)
+      - name: Run Hardhat test suite
         working-directory: ./backend
         run: npx hardhat test
 
@@ -72,7 +72,7 @@ jobs:
         working-directory: ./frontend
         run: npm run lint
 
-      - name: Run Vitest API security tests (17 tests)
+      - name: Run Vitest API security tests
         working-directory: ./frontend
         run: npm test
 

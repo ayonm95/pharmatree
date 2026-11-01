@@ -12,12 +12,14 @@
 > **Testnet Prototype & Architecture Specification (Ethereum Sepolia)**  
 > PharmaTree is an end-to-end pharmaceutical provenance platform demonstrating hybrid on-chain custody tracking, EIP-712 gasless meta-transactions, GS1 Digital Link packaging standards, and tamper-evident physical seal verification.  
 > Detailed formal proofs, mathematical invariant theorems, API references, and audit logs are documented in **[PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md)**. Security policy and vulnerability disclosure procedures are in **[SECURITY.md](SECURITY.md)**.
+>
+> **Contract v1 Deprecation Notice**: Contract instance `0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345` is deprecated. Contract v2 with enhanced serial hash domain separation, quantitative packing conservation, and hardened two-step governance is active on the `hardening-v2` branch.
 
 ---
 
 ## 🌟 Key Capabilities
 
-- **Role-Based Access Control (RBAC)**: On-chain authorization for **Admin**, **Manufacturer**, **Handler** (Distributor, Wholesaler), **Dispenser** (Hospital, Pharmacy), and **QA Auditor** roles. Compromised entities can be revoked immediately, permanently freezing their on-chain custody and dispensing privileges.
+- **Role-Based Access Control (RBAC)**: On-chain authorization for **Admin**, **Manufacturer**, **Handler** (Distributor, Wholesaler), **Dispenser** (Hospital, Pharmacy), and **QA Auditor** roles. Compromised entities can be revoked immediately, freezing their on-chain custody and dispensing privileges until orphaned stock is reassigned via governance.
 - **Hierarchical Lineage Tracking**: Models pharmaceutical packaging hierarchy:
   $$\text{Container} \longrightarrow \text{Shipment} \longrightarrow \text{Batch} \longrightarrow \text{Box} \longrightarrow \text{Individual Item}$$
 - **Two-Party Custody Handshake & Audit Trail**: Inbound shipments require mutual acceptance by the authorized recipient. Receivers can reject damaged or compromised shipments, recording an immutable audit trail (`TransferRejected`). Quarantined stock can only be cleared back to active status through verifiable QA audit clearance (`clearRejected(unitId, evidenceHash)`).
@@ -57,8 +59,8 @@ flowchart TD
 
     subgraph Blockchain["Ethereum Sepolia Consensus Layer"]
         Forwarder["PharmaTreeForwarder.sol (ERC-2771 / EIP-712)"]
-        Contract["PharmaTree.sol (0xa51F...345)"]
-        RBAC["Roles: Admin, Manufacturer, Handler"]
+        Contract["PharmaTree.sol"]
+        RBAC["Roles: Admin, Manufacturer, Handler, Dispenser, QA"]
         Ledger["Unit Registry & Conservation (ΣQ)"]
     end
 
@@ -88,11 +90,11 @@ flowchart TD
 | :--- | :--- |
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
-| **PharmaTree Contract** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) (Verified) |
+| **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **ERC-2771 Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
 | **Hot Relayer (0 Roles)** | [`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`](https://sepolia.etherscan.io/address/0x335684Cfb813f673fed3f2bb87BF2778D4E96A72) |
 | **Deployment Block** | `12033849` |
-| **Solidity Compiler** | `v0.8.24+commit.e11b9ed9` (Pragma `^0.8.24`, Cancun EVM, `viaIR: true`) |
+| **Solidity Compiler** | Pragma `^0.8.24` (Cancun EVM, `viaIR: true`) |
 
 ### Pre-Configured Test Wallets
 
@@ -106,11 +108,11 @@ flowchart TD
 
 | Scenario | Unit & Drug | Live Direct Test URL | Expected 5-Tier Evaluation Verdict |
 | :--- | :--- | :--- | :--- |
-| **Active Authentic Unit** | Unit #1 (Paracetamol 500mg) | [Verify Unit #1](https://pharmatree.vercel.app/verify?id=1&serial=CD360DWJZHAXPCNRDVF7&secret=P5NS8WJK6RAK) | **100% Verified** (Authentic, in-stock, active custody) |
-| **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM&secret=NBHVG59Y348R) | **Tier 2 Replay Detected** (Already dispensed to patient) |
-| **Supply Chain Diversion** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A&secret=D3TCM0DS4KG7) | **Tier 3 Diversion Flagged** (Custody audit mismatch) |
-| **High-Volume Active Unit** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P&secret=M71ZJVF2Y8VB) | **100% Verified** (Authentic, in-stock, active custody) |
-| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (1-click test pills enabled) |
+| **Active Authentic Unit** | Unit #1 (Paracetamol 500mg) | [Verify Unit #1](https://pharmatree.vercel.app/verify?id=1&serial=CD360DWJZHAXPCNRDVF7) | **100% Verified** (Authentic, in-stock, active custody) |
+| **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM) | **Tier 2 Replay Detected** (Already dispensed to patient) |
+| **Supply Chain Diversion** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **Tier 3 Diversion Flagged** (Custody audit mismatch) |
+| **High-Volume Active Unit** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **100% Verified** (Authentic, in-stock, active custody) |
+| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Sandbox simulation enabled) |
 
 ---
 
@@ -144,22 +146,26 @@ cd frontend && npm install && cd ..
 
 ### 2. Configure Environment Variables
 
-Copy `.env.example` to `backend/.env` and `frontend/.env.local`:
+Copy example configs to active environment files:
 
 ```bash
-cp .env.example backend/.env
-cp .env.example frontend/.env.local
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
 ```
 
 Ensure the following variables are configured:
-- `SEPOLIA_RPC_URL`: Sepolia RPC provider endpoint.
-- `RELAYER_PRIVATE_KEY`: Private key for the unprivileged hot relayer.
-- `DATABASE_URL`: Connection string for Neon PostgreSQL.
+- `NEXT_PUBLIC_PHARMA_TREE_CONTRACT`: Deployed contract address.
+- `NEXT_PUBLIC_TRUSTED_FORWARDER`: ERC-2771 meta-transaction forwarder.
+- `NEXT_PUBLIC_RPC_URL` / `SEPOLIA_RPC_URL`: Sepolia RPC provider endpoint.
+- `NEXT_PUBLIC_CHAIN_ID`: `11155111` for Ethereum Sepolia.
+- `NEXT_PUBLIC_DEPLOYMENT_BLOCK`: Block number of initial contract deployment.
+- `RELAYER_PRIVATE_KEY`: Private key for the unprivileged hot relayer (0 contract roles).
+- `DATABASE_URL`: Connection string for Neon PostgreSQL (`neondb?sslmode=require`).
 - `SEAL_PEPPER`: Secret cryptographic pepper for Tier 5 HMAC verifiers.
 - `TRUSTED_PROXY`: Reverse proxy trust mode (`vercel` for Vercel edge, `cloudflare`, or `disabled`).
-- `DEMO_SANDBOX_ENABLED`: Set to `true` only for staging sandboxes without tenant API keys.
-- `ALLOW_LEGACY_SEALS`: Set to `true` to accept Scheme 0 legacy 4-digit PINs (defaults to `false`).
-- `UPSTASH_REDIS_REST_URL`: (Optional) Distributed rate limiting.
+- `DEMO_SANDBOX_ENABLED`: Set to `true` for staging demo sandbox simulation.
+- `UPSTASH_REDIS_REST_URL`: (Optional) Distributed rate limiting URL.
+- `UPSTASH_REDIS_REST_TOKEN`: (Optional) Upstash REST API token.
 
 ### 3. Run Development Server
 
