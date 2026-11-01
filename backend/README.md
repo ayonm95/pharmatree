@@ -68,11 +68,14 @@ All 82 comprehensive test scenarios validate:
 # Compile contracts
 npx hardhat compile
 
-# Run tests (80 tests)
+# Run tests (82 tests)
 npm test
 
 # Deploy to Sepolia testnet and sync environment files
 npx hardhat run scripts/deploy-and-sync-env.ts --network sepolia
+
+# Run exhaustive 10-unit on-chain & 5-tier verification suite
+npx hardhat run scripts/validate-all-units.ts --network sepolia
 
 # Run E2E Sepolia invariant verification suite (10/10 live checks)
 npx hardhat run scripts/e2e-sepolia-validation.ts --network sepolia
