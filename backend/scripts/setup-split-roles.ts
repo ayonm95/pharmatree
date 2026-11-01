@@ -23,7 +23,7 @@ async function main() {
   const provider = ethers.provider;
   console.log(`Deployer / Admin Wallet: ${deployer.address}`);
 
-  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345";
+  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc";
   const contract = await ethers.getContractAt("PharmaTree", contractAddress, deployer);
 
   // Generate a brand new dedicated Hot Relayer wallet

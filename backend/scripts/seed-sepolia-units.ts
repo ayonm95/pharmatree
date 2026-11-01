@@ -23,7 +23,7 @@ async function main() {
   console.log(`Using deployer: ${deployer.address}`);
 
   const forwarderAddress = "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c";
-  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345";
+  const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc";
 
   const contract = await ethers.getContractAt("PharmaTree", contractAddress, deployer);
 
@@ -136,7 +136,7 @@ async function main() {
     if (envPath.endsWith(".env.local")) {
       await replaceEnvValue(envPath, "NEXT_PUBLIC_PHARMA_TREE_CONTRACT", contractAddress);
       await replaceEnvValue(envPath, "NEXT_PUBLIC_TRUSTED_FORWARDER", forwarderAddress);
-      await replaceEnvValue(envPath, "NEXT_PUBLIC_DEPLOYMENT_BLOCK", "12033849");
+      await replaceEnvValue(envPath, "NEXT_PUBLIC_DEPLOYMENT_BLOCK", "12042702");
       await replaceEnvValue(envPath, "NEXT_PUBLIC_CHAIN_ID", "11155111");
     } else {
       await replaceEnvValue(envPath, "SEPOLIA_CONTRACT_ADDRESS", contractAddress);

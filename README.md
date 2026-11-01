@@ -4,7 +4,7 @@
 [![PharmaTree CI](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml/badge.svg)](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Demo-Vercel%20Staging-black?logo=vercel)](https://pharmatree.vercel.app)
 [![Solidity](https://img.shields.io/badge/Solidity-^0.8.24_(0.8.24_Cancun)-blue?logo=solidity)](https://soliditylang.org/)
-[![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345)
+[![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.3-black?logo=next.js)](https://nextjs.org/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
 
@@ -13,7 +13,7 @@
 > PharmaTree is an end-to-end pharmaceutical provenance platform demonstrating hybrid on-chain custody tracking, EIP-712 gasless meta-transactions, GS1 Digital Link packaging standards, and tamper-evident physical seal verification.  
 > Detailed formal proofs, mathematical invariant theorems, API references, and audit logs are documented in **[PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md)**. Security policy and vulnerability disclosure procedures are in **[SECURITY.md](SECURITY.md)**.
 >
-> **Contract v1 Deprecation Notice**: Contract instance `0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345` is deprecated. Contract v2 with enhanced serial hash domain separation, quantitative packing conservation, and hardened two-step governance is active on the `hardening-v2` branch.
+> **Contract v1 Deprecation Notice**: Contract instance `0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345` is deprecated and superseded. Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is live on Sepolia and merged to `main`, featuring domain-separated serial hashing (`keccak256(abi.encode("PT1", gtin, lot, serial))`), quantitative mass conservation with explicit quantities, gas-calibrated packing caps (`MAX_CHILD_BATCH = 25`), two-step timelocked custody reassignment, and uniform 404 anti-enumeration defenses.
 
 ---
 
@@ -182,18 +182,18 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (150 Automated Tests Passing)
+## 🧪 Testing & Validation (156 Automated Tests Passing)
 
-The monorepo maintains **150 automated tests passing** (85 Hardhat contract & invariant tests + 65 Vitest frontend API security & evaluator tests):
+The monorepo maintains **156 automated tests passing** (89 Hardhat contract & invariant tests + 67 Vitest frontend API security & evaluator tests):
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (85 tests)
+# Run all smart contract, invariant, and GS1 tests (89 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (65 tests)
+# Run frontend API security, tenant auth, and evaluator tests (67 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (150 tests)
+# Run full test suite across both packages (156 tests)
 npm run test:all
 
 # Run linter and type-checking
