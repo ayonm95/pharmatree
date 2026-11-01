@@ -132,13 +132,14 @@ export default function VendorPosPage() {
   const [scratchSecret, setScratchSecret] = useState("");
   const [dispenseQty, setDispenseQty] = useState<number>(1);
   const [dispenseResult, setDispenseResult] = useState<{
-    txHash: string;
+    txHash?: string | null;
     dispensedQty: number;
     remainingQty: number;
     soldUnitId?: number;
     isFractional?: boolean;
     childSerial?: string;
     isMined?: boolean;
+    isSimulated?: boolean;
   } | null>(null);
   const [incidentLoggedId, setIncidentLoggedId] = useState<string | null>(null);
   const [tenantInfo, setTenantInfo] = useState<{ id: string; tier: string; quotaRemaining?: number } | null>(null);
@@ -429,14 +430,17 @@ export default function VendorPosPage() {
         const soldUnitId = data.soldUnitId || data.unitId || unitId;
         const isFractional = data.isFractional || dispenseQty < totalAvail;
 
+        const isSimulated = !!data.simulated;
+
         setDispenseResult({
-          txHash: data.txHash,
+          txHash: data.txHash || null,
           dispensedQty: data.dispensedQuantity || dispenseQty,
           remainingQty: data.remainingQuantity ?? (totalAvail - dispenseQty),
           soldUnitId,
           isFractional,
-          childSerial: data.childSerial,
-          isMined: true,
+          childSerial: isSimulated ? undefined : data.childSerial,
+          isMined: !isSimulated,
+          isSimulated,
         });
 
         setCurrentVerification((prev) => {
@@ -461,10 +465,14 @@ export default function VendorPosPage() {
             id: `${Date.now()}-${unitId}-sold`,
             unitId,
             type: "DISPENSED",
-            title: `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
+            title: isSimulated
+              ? `[Sandbox Simulation] Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`
+              : `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
             timestamp: Date.now(),
-            details: `Tx: ${formatAddress(data.txHash)} (Rem: ${data.remainingQuantity})`,
-            txHash: data.txHash,
+            details: isSimulated
+              ? `Simulation verified on-chain via eth_call (Rem: ${data.remainingQuantity})`
+              : `Tx: ${formatAddress(data.txHash)} (Rem: ${data.remainingQuantity})`,
+            txHash: data.txHash || undefined,
           },
           ...prev,
         ]);
@@ -1632,45 +1640,66 @@ export default function VendorPosPage() {
                             <div
                               style={{
                                 marginTop: "var(--space-4)",
-                                backgroundColor: "var(--color-success-bg)",
-                                border: "1px solid var(--color-success-border)",
+                                backgroundColor: dispenseResult.isSimulated ? "var(--color-warning-bg)" : "var(--color-success-bg)",
+                                border: `1px solid ${dispenseResult.isSimulated ? "var(--color-warning-border)" : "var(--color-success-border)"}`,
                                 borderRadius: "var(--radius-control)",
                                 padding: "var(--space-3)",
                               }}
                             >
-                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-success)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
-                                <CheckCircle2 size={16} /> Dispensing Confirmed On-Chain!
+                              {dispenseResult.isSimulated && (
+                                <div
+                                  style={{
+                                    display: "inline-block",
+                                    background: "rgba(234, 88, 12, 0.15)",
+                                    color: "#c2410c",
+                                    border: "1px solid rgba(234, 88, 12, 0.3)",
+                                    borderRadius: "4px",
+                                    padding: "2px 8px",
+                                    fontSize: "10px",
+                                    fontWeight: 800,
+                                    letterSpacing: "0.05em",
+                                    textTransform: "uppercase",
+                                    marginBottom: "6px",
+                                  }}
+                                >
+                                  ⚡ Sandbox Simulation Mode (eth_call Verified · Shared State Preserved)
+                                </div>
+                              )}
+                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: dispenseResult.isSimulated ? "#c2410c" : "var(--color-success)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                                <CheckCircle2 size={16} /> {dispenseResult.isSimulated ? "Dispense Verified via On-Chain Simulation!" : "Dispensing Confirmed On-Chain!"}
                               </div>
                               <p style={{ margin: "4px 0 8px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                                 {dispenseResult.isFractional ? (
                                   <>
-                                    Dispensed portion: <strong>{dispenseResult.dispensedQty}</strong> unit(s) (Child Unit #{dispenseResult.soldUnitId || "Created"}). Remaining parent stock on-chain: <strong>{dispenseResult.remainingQty}</strong> units.
+                                    Dispensed portion: <strong>{dispenseResult.dispensedQty}</strong> unit(s) (Child Unit #{dispenseResult.soldUnitId || "Created"}). Remaining parent stock: <strong>{dispenseResult.remainingQty}</strong> units.
                                   </>
                                 ) : (
                                   <>
-                                    Successfully sold {dispenseResult.dispensedQty} unit(s). Remaining stock on-chain: <strong>{dispenseResult.remainingQty}</strong>.
+                                    Successfully sold {dispenseResult.dispensedQty} unit(s). Remaining stock: <strong>{dispenseResult.remainingQty}</strong>.
                                   </>
                                 )}
                               </p>
                               <div style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap", marginTop: "var(--space-2)" }}>
-                                <a
-                                  href={`https://sepolia.etherscan.io/tx/${dispenseResult.txHash}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{
-                                    color: "var(--color-primary)",
-                                    fontSize: "var(--text-xs)",
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                    textDecoration: "none",
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  View Sepolia Etherscan Receipt <ExternalLink size={12} />
-                                </a>
+                                {dispenseResult.txHash && (
+                                  <a
+                                    href={`https://sepolia.etherscan.io/tx/${dispenseResult.txHash}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      color: "var(--color-primary)",
+                                      fontSize: "var(--text-xs)",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                      textDecoration: "none",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    View Sepolia Etherscan Receipt <ExternalLink size={12} />
+                                  </a>
+                                )}
 
-                                {dispenseResult.soldUnitId && dispenseResult.isMined && (
+                                {!dispenseResult.isSimulated && dispenseResult.soldUnitId && dispenseResult.isMined && (
                                   <Link
                                     href={`/verify?unitId=${dispenseResult.soldUnitId}${dispenseResult.childSerial ? `&serial=${encodeURIComponent(dispenseResult.childSerial)}` : ""}`}
                                     target="_blank"

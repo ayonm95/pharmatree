@@ -335,12 +335,13 @@ function VerifyContent() {
         setUnit(loadedUnit);
         setLineage(lineageUnits);
 
-        // Pre-fill scratch secret if passed via URL or known demo
-        const secretParam = searchParams.get("secret");
-        if (secretParam) {
-          setScratchInput(secretParam.toUpperCase());
-        } else if (knownDemo?.sealCode) {
-          setScratchInput(knownDemo.sealCode);
+        // Never read secrets from URL searchParams (?secret= is dropped to prevent server log leaks).
+        // Only accept client-side hash fragment (#secret=) which is never transmitted to web servers.
+        if (typeof window !== "undefined" && window.location.hash.startsWith("#secret=")) {
+          const hashSecret = window.location.hash.replace("#secret=", "").trim().toUpperCase();
+          if (hashSecret) {
+            setScratchInput(hashSecret);
+          }
         }
 
         // Sound cues for consumer/handler
@@ -1233,6 +1234,25 @@ function VerifyContent() {
                       >
                         Verify Seal Code
                       </Button>
+                      {knownDemo?.sealCode && !scratchInput && (
+                        <button
+                          type="button"
+                          onClick={() => setScratchInput(knownDemo.sealCode)}
+                          style={{
+                            background: "transparent",
+                            border: "1px dashed var(--color-brand-primary)",
+                            color: "var(--color-brand-primary)",
+                            borderRadius: "var(--radius-control)",
+                            padding: "0 var(--space-3)",
+                            fontSize: "var(--text-xs)",
+                            cursor: "pointer",
+                            fontWeight: 600,
+                            height: "40px",
+                          }}
+                        >
+                          Use Demo Seal Code
+                        </button>
+                      )}
                     </form>
                   )}
                 </div>
