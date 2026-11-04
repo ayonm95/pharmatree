@@ -148,8 +148,9 @@ export default function VendorPosPage() {
   // Recent scan history during this shift
   const [scanHistory, setScanHistory] = useState<ScanActivityItem[]>([]);
 
-  // Scan cooldown ref to avoid repeated spam scans
+  // P3-01: Intelligent payload-aware scanner debounce
   const lastScannedTimeRef = useRef<number>(0);
+  const lastScannedPayloadRef = useRef<string>("");
   const html5QrCodeRef = useRef<any>(null);
 
   const activeVendorAddress = account || "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537";
@@ -158,7 +159,15 @@ export default function VendorPosPage() {
   const processScannedCode = useCallback(
     async (rawCode: string) => {
       const now = Date.now();
-      if (now - lastScannedTimeRef.current < 1500) return;
+      // Debounce duplicate scans of the exact same barcode payload within 1200ms
+      if (rawCode === lastScannedPayloadRef.current && now - lastScannedTimeRef.current < 1200) {
+        return;
+      }
+      // Minimal optical bounce guard (250ms) for distinct codes
+      if (now - lastScannedTimeRef.current < 250) {
+        return;
+      }
+      lastScannedPayloadRef.current = rawCode;
       lastScannedTimeRef.current = now;
 
       let cleanId = rawCode.trim();
@@ -638,7 +647,7 @@ export default function VendorPosPage() {
     handleDispenseRef.current = handleDispense;
   });
 
-  // Single-key hotkey trigger for rapid checkout (Spacebar / Enter)
+  // P3-03: Two-key confirmed hotkey trigger for retail checkout (Ctrl+Enter / Cmd+Enter)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       // Do not trigger if user is actively typing in an input or textarea
@@ -647,7 +656,7 @@ export default function VendorPosPage() {
         return;
       }
 
-      if (e.code === "Space" || e.key === "Enter") {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         if (
           currentVerification?.unit &&
           !isCounterfeitOrBad &&
@@ -1626,7 +1635,7 @@ export default function VendorPosPage() {
                               Fast Checkout Mode:
                             </span>
                             <span style={{ fontSize: "11px", color: "var(--color-primary)", fontWeight: 700, display: "flex", alignItems: "center", gap: "4px" }}>
-                              <Keyboard size={13} /> Press Spacebar or Enter to Sell
+                              <Keyboard size={13} /> Press Ctrl + Enter to Sell
                             </span>
                           </div>
 

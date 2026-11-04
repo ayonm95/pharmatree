@@ -196,6 +196,16 @@ To eliminate unilateral stock dumping or false delivery claims:
 3. Ownership does not transfer until the receiver calls `acceptTransfer(unitId)`.
 4. If damaged in transit, receiver calls `rejectTransfer(unitId)`, recording an immutable audit event (`TransferRejected`).
 
+### 5.2 Quarantined Stock Recovery & Auditor Independence
+Quarantined or rejected stock can only be restored to active status through `clearRejected(unitId, evidenceHash)`. To enforce auditor independence, the contract prohibits any auditor from clearing self-owned inventory (`require(units[_id].currentOwner != _msgSender(), "Auditor cannot clear self-owned inventory")`).
+
+### 5.3 Administrative Custody Recovery & Timelock Protection (SEC-P1-01)
+When an authorized custodian is revoked due to breach, abandonment, or regulatory seizure, orphaned inventory is recovered via a hardened two-step administrative workflow:
+1. An authorized **QA Auditor** proposes reassignment (`proposeReassignment(unitId, newCustodian, reasonHash)`).
+2. After the mandatory 24-hour timelock (`REASSIGNMENT_TIMELOCK = 1 days`), the **Admin** executes the recovery (`executeReassignment(unitId)`). This marks `isAdministrativeReassignment[unitId] = true` and transitions the unit to `PendingTransfer`.
+3. To prevent administrative recovery sabotage, `cancelTransfer` requires `!isAdministrativeReassignment[unitId]`, strictly barring the revoked custodian from resetting the pending receiver.
+4. When the honest target custodian calls `acceptTransfer(unitId)`, the administrative flag is cleared and clean custody is established.
+
 ---
 
 ## 6. POS Dispensing Lifecycle, Signing & Reconciliation
@@ -229,12 +239,15 @@ State-changing dispense operations (`markAsSold` / `sellQuantityWithSerialHash`)
 
 ### 6.2 Mining Latency & Counter Reconciliation
 - **Verification Latency**: < 100 ms via parallel multi-endpoint RPC reads.
-- **Dispense Broadcast**: Submitted immediately upon cashier confirmation (`Spacebar` / `Enter`).
+- **Dispense Broadcast**: Submitted immediately upon cashier confirmation (`Ctrl + Enter` / `Cmd + Enter`).
 - **Mining Window**: Ethereum Sepolia blocks mine in ~12 seconds.
 - **Optimistic UI with Reconciliation**:
   1. The terminal optimistically detaches inventory locally, rendering a temporary pending receipt.
   2. If the on-chain transaction succeeds, the receipt updates with the confirmed block number and transaction hash.
   3. If the transaction reverts (e.g., gas spike, race condition), the terminal triggers an auditory warning chime, rolls back the local stock state to `Active`, and presents a one-click retry prompt.
+
+### 6.3 Concurrency Control & Idempotency Locking
+To eliminate Time-of-Check to Time-of-Use (TOCTOU) race conditions in multi-terminal dispensaries, `/api/pos/sell` enforces atomic preliminary reservation via `reserveSaleIdempotencyKey`. The system writes a record with status `PENDING` into PostgreSQL prior to invoking `staticCall` RPC simulation. If a concurrent checkout attempt arrives with the same `Idempotency-Key`, it is immediately returned `HTTP 409 Conflict: TRANSACTION_IN_PROGRESS`, guaranteeing that dual terminals cannot simulate against identical stock and double-dispense items.
 
 ---
 
@@ -466,16 +479,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **156 passing automated tests** (89 Hardhat contract & invariant tests + 67 Vitest frontend API security & evaluator tests):
+The monorepo features **162 passing automated tests** (93 Hardhat contract & invariant tests + 69 Vitest frontend API security & evaluator tests):
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (89 tests)
+# Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (67 tests)
+# Run frontend API security, tenant auth, and evaluator tests (69 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (156 tests)
+# Run full test suite across both packages (162 tests)
 npm run test:all
 
 # Run linter and type-checking

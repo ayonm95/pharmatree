@@ -137,6 +137,38 @@ describe("5-Tier Anti-Counterfeiting Engine (tierEvaluator)", () => {
     expect(lockedResult.tiers.tier5_tamperValid).toBe(false);
   });
 
+  it("SEC-P2-002: should strictly reject arbitrary 8+ char codes, pass strings, or unauthenticated secrets", () => {
+    // 1. Arbitrary 8-character string should NOT be marked verified
+    const result8Char = evaluateTiers({
+      unitId: 1,
+      totalUnitsOnChain: BigInt(10),
+      unit: baseUnit,
+      scratchSecret: "ABCDEFGH",
+    });
+    expect(result8Char.tamperSealStatus).toBe("invalid");
+    expect(result8Char.tiers.tier5_tamperValid).toBe(false);
+
+    // 2. Arbitrary 'pass' string without legacy mode should NOT be marked verified
+    const resultPass = evaluateTiers({
+      unitId: 1,
+      totalUnitsOnChain: BigInt(10),
+      unit: baseUnit,
+      scratchSecret: "pass",
+    });
+    expect(resultPass.tamperSealStatus).toBe("invalid");
+    expect(resultPass.tiers.tier5_tamperValid).toBe(false);
+
+    // 3. Freshly verified seal without consumedAt should be 'verified'
+    const freshVerifiedResult = evaluateTiers({
+      unitId: 1,
+      totalUnitsOnChain: BigInt(10),
+      unit: baseUnit,
+      sealRecord: { state: "VERIFIED" },
+    });
+    expect(freshVerifiedResult.tamperSealStatus).toBe("verified");
+    expect(freshVerifiedResult.tiers.tier5_tamperValid).toBe(true);
+  });
+
   it("should return identical UNIT_NOT_FOUND error for wrong or missing serial as for non-existent unit", () => {
     const serial = "SN-SECURE-9988";
     const serialHash = ethers.keccak256(ethers.toUtf8Bytes(serial));

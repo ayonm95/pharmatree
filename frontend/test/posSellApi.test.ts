@@ -143,6 +143,33 @@ describe("POS Sell API Security Policies", () => {
       expect(mined?.responsePayload?.success).toBe(true);
     });
 
+    it("SEC-P2-001: should atomically reserve idempotency key and prevent concurrent race acquisitions", async () => {
+      const {
+        reserveSaleIdempotencyKey,
+        releaseSaleReservation,
+        getSaleByIdempotencyKey,
+      } = await import("../src/lib/db");
+
+      const raceKey = `race-test-${Date.now()}`;
+
+      // Request A acquires reservation
+      const resA = await reserveSaleIdempotencyKey(raceKey, 202, 3);
+      expect(resA.acquired).toBe(true);
+
+      // Request B attempts to acquire with identical key -> blocked!
+      const resB = await reserveSaleIdempotencyKey(raceKey, 202, 3);
+      expect(resB.acquired).toBe(false);
+      expect(resB.existingRecord?.status).toBe("PENDING");
+      expect(resB.existingRecord?.unitId).toBe(202);
+
+      // Releasing reservation allows subsequent clean retry
+      await releaseSaleReservation(raceKey);
+      expect(await getSaleByIdempotencyKey(raceKey)).toBeNull();
+
+      const resRetry = await reserveSaleIdempotencyKey(raceKey, 202, 3);
+      expect(resRetry.acquired).toBe(true);
+    });
+
     it("should detect idempotency payload collision when key is reused with different parameters", async () => {
       const {
         getSaleByIdempotencyKey,

@@ -18,7 +18,8 @@ import {
 } from "@/lib/rateLimit";
 import {
   withRelayerLock,
-  getSaleByIdempotencyKey,
+  reserveSaleIdempotencyKey,
+  releaseSaleReservation,
   recordSaleSubmitted,
   recordSaleCompleted,
   recordSaleFailed,
@@ -163,10 +164,16 @@ export async function POST(req: NextRequest) {
     const provider = getReadonlyProvider();
     const readContract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, provider);
 
-    // Idempotency check with tenant scoping, payload match verification, and status reconciliation
+    // SEC-P2-001: Atomic idempotency reservation to eliminate TOCTOU checkout race conditions
     if (idempotencyKey) {
-      const existing = await getSaleByIdempotencyKey(idempotencyKey);
-      if (existing) {
+      const reservation = await reserveSaleIdempotencyKey(
+        idempotencyKey,
+        unitId,
+        requestedQty !== null && requestedQty > 0 ? requestedQty : 1
+      );
+
+      if (!reservation.acquired && reservation.existingRecord) {
+        const existing = reservation.existingRecord;
         if (
           existing.unitId !== unitId ||
           (requestedQty !== null && existing.quantity !== requestedQty)
@@ -191,8 +198,8 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        if (existing.status === "SUBMITTED") {
-          if (existing.txHash) {
+        if (existing.status === "SUBMITTED" || existing.status === "PENDING") {
+          if (existing.status === "SUBMITTED" && existing.txHash) {
             try {
               const receipt = await provider.getTransactionReceipt(existing.txHash);
               if (receipt) {
@@ -238,7 +245,7 @@ export async function POST(req: NextRequest) {
               error: "TRANSACTION_IN_PROGRESS",
               txHash: existing.txHash,
               message:
-                "A dispensing transaction with this Idempotency-Key has already been submitted and is pending confirmation.",
+                "A dispensing transaction with this Idempotency-Key is currently in progress or awaiting confirmation.",
             },
             { status: 409, headers: rateHeaders }
           );
@@ -421,6 +428,7 @@ export async function POST(req: NextRequest) {
       try {
         await forwarder.execute.staticCall(fwd);
       } catch (simErr: any) {
+        if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
         const revertReason =
           simErr?.reason || simErr?.shortMessage || simErr?.message || "Execution simulation reverted";
         return NextResponse.json(

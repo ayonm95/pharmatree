@@ -1173,5 +1173,125 @@ describe("PharmaTree Smart Contract", function () {
         )
       ).to.be.revertedWith("Metadata exceeds max length");
     });
+
+    it("SEC-P1-01: Should prevent revoked custodian from canceling an administrative reassignment via cancelTransfer", async function () {
+      const [, , , , , , qa] = await ethers.getSigners();
+      await pharmaTree.connect(admin).addQA(qa.address);
+
+      await pharmaTree.connect(manufacturer).createRootUnit(
+        UnitLevel.Batch,
+        "Timelock Recovery Batch",
+        10,
+        nextSerialHash(),
+        defaultExpiry
+      );
+      await pharmaTree.connect(manufacturer).initiateTransfer(1, distributor.address);
+      await pharmaTree.connect(distributor).acceptTransfer(1);
+
+      // Admin revokes rogue handler
+      await pharmaTree.connect(admin).removeHandler(distributor.address);
+
+      // QA proposes reassignment to pharmacy
+      const reasonHash = ethers.keccak256(ethers.toUtf8Bytes("ROGUE_HANDLER_RECOVERY"));
+      await pharmaTree.connect(qa).proposeReassignment(1, pharmacy.address, reasonHash);
+
+      // Fast forward past timelock (24 hours + 1 second)
+      await ethers.provider.send("evm_increaseTime", [86401]);
+      await ethers.provider.send("evm_mine", []);
+
+      // Admin executes reassignment -> Unit is now PendingTransfer with isAdministrativeReassignment = true
+      await pharmaTree.connect(admin).executeReassignment(1);
+      expect(await pharmaTree.isAdministrativeReassignment(1)).to.be.true;
+
+      // Revoked custodian attempts to cancel transfer
+      await expect(
+        pharmaTree.connect(distributor).cancelTransfer(1)
+      ).to.be.revertedWith("PharmaTree: cannot cancel administrative custody reassignment");
+
+      // Honest new custodian can accept transfer and clear flag
+      await pharmaTree.connect(pharmacy).acceptTransfer(1);
+      expect(await pharmaTree.isAdministrativeReassignment(1)).to.be.false;
+      const finalized = await pharmaTree.getUnitDetails(1);
+      expect(finalized.currentOwner).to.equal(pharmacy.address);
+      expect(finalized.status).to.equal(Status.Active);
+    });
+
+    it("SEC-P1-02: Should prevent revoked handler from creating child units via createChildUnitsBatch", async function () {
+      await pharmaTree.connect(manufacturer).createRootUnit(
+        UnitLevel.Container,
+        "Revoked Child Pack Batch",
+        10,
+        nextSerialHash(),
+        defaultExpiry
+      );
+      await pharmaTree.connect(manufacturer).initiateTransfer(1, distributor.address);
+      await pharmaTree.connect(distributor).acceptTransfer(1);
+
+      // Revoke distributor
+      await pharmaTree.connect(admin).removeHandler(distributor.address);
+
+      const hashes = getSerialHashes(2);
+      await expect(
+        pharmaTree.connect(distributor).createChildUnitsBatch(1, UnitLevel.Box, "Boxes", hashes, [1, 1])
+      ).to.be.revertedWith("PharmaTree: caller role revoked");
+    });
+
+    it("SEC-P1-03: Should reject child unit creation if parent unit is expired or batch is recalled", async function () {
+      // 1. Recalled batch test
+      await pharmaTree.connect(manufacturer).createRootUnit(
+        UnitLevel.Container,
+        "Recalled Parent Batch",
+        10,
+        nextSerialHash(),
+        defaultExpiry
+      );
+      const recallReason = ethers.keccak256(ethers.toUtf8Bytes("CONTAMINATION_DETECTED"));
+      await pharmaTree.connect(manufacturer).recallRoot(1, recallReason);
+
+      const hashes = getSerialHashes(1);
+      await expect(
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(1, UnitLevel.Box, "Boxes", hashes, [1])
+      ).to.be.revertedWith("PharmaTree: parent batch is recalled");
+
+      // 2. Expired parent test
+      const currentBlock = await ethers.provider.getBlock("latest");
+      const shortExpiry = (currentBlock?.timestamp || Math.floor(Date.now() / 1000)) + 100;
+      await pharmaTree.connect(manufacturer).createRootUnit(
+        UnitLevel.Container,
+        "Expiring Batch",
+        10,
+        nextSerialHash(),
+        shortExpiry
+      );
+
+      // Fast forward past expiry
+      await ethers.provider.send("evm_increaseTime", [200]);
+      await ethers.provider.send("evm_mine", []);
+
+      const hashes2 = getSerialHashes(1);
+      await expect(
+        pharmaTree.connect(manufacturer).createChildUnitsBatch(2, UnitLevel.Box, "Boxes", hashes2, [1])
+      ).to.be.revertedWith("PharmaTree: parent unit is expired");
+    });
+
+    it("SEC-P1-05: Should allow Admin with MANUFACTURER_ROLE to recall competitor batches", async function () {
+      // Manufacturer creates root unit #1
+      await pharmaTree.connect(manufacturer).createRootUnit(
+        UnitLevel.Batch,
+        "Competitor Batch",
+        10,
+        nextSerialHash(),
+        defaultExpiry
+      );
+
+      // Deployer admin is granted both DEFAULT_ADMIN_ROLE and MANUFACTURER_ROLE
+      // Admin should be able to recall manufacturer's batch
+      const recallHash = ethers.keccak256(ethers.toUtf8Bytes("REGULATORY_EMERGENCY_RECALL"));
+      await expect(
+        pharmaTree.connect(admin).recallRoot(1, recallHash)
+      ).to.emit(pharmaTree, "RootRecalled").withArgs(1, admin.address, recallHash);
+
+      expect(await pharmaTree.recalledRoots(1)).to.be.true;
+    });
   });
 });

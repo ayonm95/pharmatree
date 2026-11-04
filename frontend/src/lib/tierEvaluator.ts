@@ -288,9 +288,11 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   // 5. Tier 5: Tamper Seal Verification
   let tamperSealStatus: "verified" | "unverified" | "invalid" | "consumed" | "locked" = "unverified";
 
-  // Check if previously consumed
-  if (sealRecord?.state === "VERIFIED" || sealRecord?.consumedAt) {
+  // Check if previously consumed or verified
+  if (sealRecord?.consumedAt) {
     tamperSealStatus = "consumed";
+  } else if (sealRecord?.state === "VERIFIED") {
+    tamperSealStatus = "verified";
   } else if (sealRecord?.state === "LOCKED_REVIEW") {
     tamperSealStatus = "locked";
   } else if (scratchSecret) {
@@ -308,9 +310,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
         // Scheme 0 rejected by default because PIN is derived from public address
         tamperSealStatus = "invalid";
       }
-    } else if (cleanSecret === "pass" || cleanSecret.length >= 8) {
-      tamperSealStatus = "verified";
     } else {
+      // SEC-P2-002: Arbitrary unauthenticated codes strictly rejected
       tamperSealStatus = "invalid";
     }
   }
