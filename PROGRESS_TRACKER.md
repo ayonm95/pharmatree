@@ -20,14 +20,19 @@
     - ESLint: **0 errors, 0 warnings**.
     - Next.js Turbopack: **17/17 routes compiled successfully**.
     - Total test suite: **162/162 passing (100%)**.
+  - **Git Remote Synchronization**:
+    - Commit Hash: `511e9eb69345ab3eb8503835d59befd32413ebdb`
+    - Pushed to `origin main` (`https://github.com/ayonm95/Pharma.git`) and `public-repo main` (`https://github.com/ayonm95/pharmatree.git`).
+    - GitHub Actions CI Run: `41810341444` completed with **100% Success** (Gitleaks, Hardhat, Frontend build).
+- **Codebase Knowledge Graph & Persistent Memory Synchronization**:
+  - Re-indexed repository in `codebase-memory-mcp`: **1,367 nodes, 3,158 edges**; persisted graph written to `.codebase-memory/graph.db.zst`.
+  - Saved durable memory note **#22** in `claude-mem` capturing Phase 1 security implementations, test verifications, and Phase 2 backlog.
+  - Updated persistent work state to-do list (`pharma-remediation`) in `claude-mem`.
+  - Created standardized canonical agent instruction document **`AGENTS.md`** and symlinked **`CLAUDE.md`** adhering to `/agents-md` best practices.
 - **Live Vercel Production Environment Audit**:
   - Validated live Vercel deployment `https://pharmatree.vercel.app` (Deployment ID: `dpl_AngfswNMzKVXwsDQMGa5F3Wtqkyj`, Commit: `063d1aa`).
   - Executed end-to-end automated audit suite `scratch/full_app_audit.ts`: 19/19 checks passed (100% success rate).
   - Verified gasless meta-transaction relaying, EIP-712 forwarder signatures, Crockford Base32 HMAC physical seals, GS1 Digital Link resolvers, and incident reporting.
-- **GitHub Actions CI Stabilization**:
-  - Fixed TypeScript/ESLint CI blocker: replaced CommonJS `require("@/fixtures/sepolia-units.json")` with ES6 relative import in `frontend/src/lib/db.ts`.
-  - Resolved Vitest path alias resolution issue by mapping to relative test paths.
-  - GitHub Actions Workflow Run `41340792220` passed 100% green across all 3 jobs.
 - **Multi-Agent Comprehensive Security & UI/UX Audit**:
   - Deployed `teamwork` orchestration swarm across 3 exploration pillars (Pillar 1: Smart Contracts/Crypto, Pillar 2: Backend API/Infra, Pillar 3: Frontend UI/UX).
   - Compiled Master Audit Report (`.agents/teamwork/orchestrator/MASTER_AUDIT_REPORT.md`): identified 44 total findings (4 Critical, 14 High, 12 Medium, 14 Usability/Polish).
@@ -76,18 +81,45 @@
 ---
 
 ### 🟡 Phase 2: High-Priority Security & Edge Infrastructure Hardening (NEXT UP)
-- [ ] **SEC-P2-003 & SEC-P2-007 [Database]**: Configure strict Neon Postgres connection pool limits (`max: 10`, query timeouts); fail closed on database errors during reset nonce consumption and relayer locking.
-- [ ] **SEC-P1-06 [Database/Rate-Limiting]**: Implement atomic upsert increments for failed seal attempts to eliminate read-modify-write race conditions in lockout cooldowns.
-- [ ] **SEC-P2-005 & SEC-P2-006 [Edge/Security]**: Enforce proxy-pinned IP extraction in `frontend/src/lib/rateLimit.ts` and migrate POS sell endpoint to distributed Upstash Redis rate-limiting.
-- [ ] **SEC-P1-04 [Access Control]**: Override OpenZeppelin `grantRole` and `revokeRole` in `PharmaTree.sol` to require 2-step timelock for administrative role changes.
-- [ ] **SEC-P2-008 [API Security]**: Require API key authentication and authorization on `GET /api/pos/incident` to prevent unauthenticated scraping of dispensary GPS coordinates and internal notes.
-- [ ] **SEC-P2-012 [Billing/Quotas]**: Implement atomic quota rollback if on-chain transaction reverts in `/api/pos/sell`.
+- [ ] **SEC-P2-003 & SEC-P2-007 [Database & Fallbacks]**:
+  - File: `frontend/src/lib/db.ts`
+  - Action: Configure strict Neon connection pool parameters (`max: 10`, `connectionTimeoutMillis: 5000`, `idleTimeoutMillis: 30000`).
+  - Action: Enforce fail-closed semantics on critical security functions (`consumeResetNonceDb`, `withRelayerLock`). Disallow silent fallbacks to local memory for administrative nonce replays.
+- [ ] **SEC-P1-06 [Database/Rate-Limiting]**:
+  - File: `frontend/src/lib/db.ts`
+  - Action: Implement atomic PostgreSQL `UPDATE ... SET failed_attempts = failed_attempts + 1` upsert on seal guess attempts to eliminate read-modify-write race conditions in brute-force lockouts.
+- [ ] **SEC-P2-005 & SEC-P2-006 [Edge & Rate Limiting]**:
+  - File: `frontend/src/lib/rateLimit.ts` & `frontend/src/app/api/pos/sell/route.ts`
+  - Action: Enforce proxy-pinned IP extraction using `x-vercel-forwarded-for` or the rightmost trusted proxy hop from `x-forwarded-for` to prevent header spoofing.
+  - Action: Connect `/api/pos/sell` to distributed Upstash Redis rate limiting when configured.
+- [ ] **SEC-P1-04 [Smart Contract Access Control]**:
+  - File: `backend/contracts/PharmaTree.sol`
+  - Action: Override OpenZeppelin `grantRole` and `revokeRole` to mandate two-step administrative timelocks for role modifications, preventing instantaneous rogue role escalation.
+- [ ] **SEC-P2-008 [API Endpoint Protection]**:
+  - File: `frontend/src/app/api/pos/incident/route.ts`
+  - Action: Require valid tenant API key (`X-Tenant-Key`) on `GET /api/pos/incident` to stop unauthenticated public harvesting of dispensary GPS locations and forensic notes.
+- [ ] **SEC-P2-012 [Tenant Quota Integrity]**:
+  - File: `frontend/src/app/api/pos/sell/route.ts`
+  - Action: Implement atomic quota refund/rollback if an on-chain transaction reverts during execution.
 
 ---
 
 ### 🔵 Phase 3: UI/UX, Design Tokens & Motion Engineering (QUEUED)
-- [ ] **P3-04 [Sensory Feedback]**: Resolve browser AudioContext autoplay policy restrictions with an explicit "Enable Audio Feedback" banner and user gesture unlock in `/pos`.
-- [ ] **P3-05 & P3-06 [Consumer Trust]**: Redesign `/verify` into a 4-stage consumer trust stepper (Scan GS1 -> Blockchain Lookup -> 2FA Scratch Seal -> Dispense Verdict), replace plain text inputs with an interactive canvas scratch-reveal component, and add a live lockout countdown timer.
-- [ ] **P3-07 & P3-08 [Design System]**: Rewrite GS1 Digital Link resolver page using CSS modules / design tokens, and define missing `--color-brand-primary` and `--color-bg-surface-elevated` tokens in `tokens.css`.
-- [ ] **P3-09 & P3-10 [Accessibility & Buttons]**: Raise `--color-text-subtle` contrast to meet WCAG AA (4.5:1), and implement micro-interaction `:hover` / `:active` states on all primary button components.
-- [ ] **P3-11 & P3-14 [Motion & Performance]**: Implement layout-preserving skeleton loaders in `/pos` to eliminate Cumulative Layout Shift (CLS), and integrate scrollytelling provenance journey in `/verify`.
+- [ ] **P3-04 [Sensory Audio Feedback]**:
+  - File: `frontend/src/app/pos/page.tsx`, `frontend/src/lib/audio-alerts.ts`
+  - Action: Handle browser autoplay policy restrictions with an explicit "Enable Audio Alerts" action banner to unlock the Web AudioContext cleanly.
+- [ ] **P3-05 & P3-06 [Consumer Trust Stepper & Interactive Seal]**:
+  - File: `frontend/src/app/verify/page.tsx`
+  - Action: Redesign verification flow into a 4-stage consumer trust stepper (Scan GS1 -> Blockchain Lookup -> 2FA Scratch Seal -> Dispense Verdict).
+  - Action: Replace plain `<input>` with an interactive scratch-reveal canvas component providing tactile haptic and sound feedback. Add live countdown timer during lockout.
+- [ ] **P3-07 & P3-08 [Design Tokens & GS1 Resolver]**:
+  - Files: `frontend/src/app/01/[gtin]/10/[lot]/21/[serial]/page.tsx`, `frontend/src/styles/tokens.css`
+  - Action: Rewrite GS1 Digital Link resolver to use native design tokens instead of unconfigured Tailwind utility classes.
+  - Action: Define `--color-brand-primary` and `--color-bg-surface-elevated` tokens in `tokens.css`.
+- [ ] **P3-09 & P3-10 [Accessibility & Button Micro-Interactions]**:
+  - Files: `frontend/src/styles/tokens.css`, `frontend/src/components/ui/Button.tsx`
+  - Action: Raise `--color-text-subtle` contrast from 2.6:1 to >= 4.5:1 (WCAG AA). Implement CSS hover/active transition states.
+- [ ] **P3-11 & P3-14 [Motion & Performance]**:
+  - Files: `frontend/src/app/pos/page.tsx`, `frontend/src/app/verify/page.tsx`
+  - Action: Add layout-preserving skeleton placeholders to eliminate Cumulative Layout Shift (CLS > 0.25).
+  - Action: Build scrollytelling provenance journey animation on the consumer portal.
