@@ -49,6 +49,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
     mapping(uint256 => bool) public recalledRoots;
     mapping(bytes32 => uint256) public unitBySerialHash;
     mapping(uint256 => ReassignmentProposal) public reassignmentProposals;
+    mapping(uint256 => bool) public isAdministrativeReassignment;
 
     mapping(address => bool) public isManufacturer;
     mapping(address => bool) public isHandler;
@@ -195,13 +196,12 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(units[_rootId].parentId == 0, "Can only recall root unit directly");
         require(!recalledRoots[_rootId], "Root already recalled");
 
-        if (hasRole(MANUFACTURER_ROLE, _msgSender())) {
+        if (hasRole(QA_ROLE, _msgSender()) || hasRole(DEFAULT_ADMIN_ROLE, _msgSender())) {
+            // QA and Admin possess universal recall authority across all batches
+        } else if (hasRole(MANUFACTURER_ROLE, _msgSender())) {
             require(_msgSender() == units[_rootId].manufacturer, "Manufacturer can only recall own batches");
         } else {
-            require(
-                hasRole(QA_ROLE, _msgSender()) || hasRole(DEFAULT_ADMIN_ROLE, _msgSender()),
-                "Not authorized to recall this batch"
-            );
+            revert("Not authorized to recall this batch");
         }
 
         recalledRoots[_rootId] = true;
@@ -281,6 +281,10 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(_parentId > 0 && _parentId <= unitCounter, "Parent unit does not exist");
         require(units[_parentId].currentOwner == _msgSender(), "Must own the parent to pack children");
         require(units[_parentId].status == Status.Active, "Parent unit cannot be in transit or sold");
+        require(hasRole(MANUFACTURER_ROLE, _msgSender()) || hasRole(HANDLER_ROLE, _msgSender()), "PharmaTree: caller role revoked");
+        uint256 pRootId = units[_parentId].rootId == 0 ? _parentId : units[_parentId].rootId;
+        require(!recalledRoots[pRootId], "PharmaTree: parent batch is recalled");
+        require(units[_parentId].expiry > block.timestamp, "PharmaTree: parent unit is expired");
         require(uint8(_childLevel) > uint8(units[_parentId].level), "Child level must be strictly lower in hierarchy");
         require(bytes(_metadata).length <= 128, "Metadata exceeds max length");
 
@@ -419,6 +423,10 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(units[_id].pendingReceiver == _msgSender(), "You are not the pending receiver");
         require(hasRole(MANUFACTURER_ROLE, _msgSender()) || hasRole(HANDLER_ROLE, _msgSender()), "Receiver role revoked");
 
+        if (isAdministrativeReassignment[_id]) {
+            isAdministrativeReassignment[_id] = false;
+        }
+
         address previousOwner = units[_id].currentOwner;
         units[_id].currentOwner = _msgSender();
         units[_id].pendingReceiver = address(0);
@@ -431,6 +439,10 @@ contract PharmaTree is AccessControl, ERC2771Context {
         require(units[_id].status == Status.PendingTransfer, "No transfer pending");
         require(units[_id].pendingReceiver == _msgSender(), "You are not the pending receiver");
 
+        if (isAdministrativeReassignment[_id]) {
+            isAdministrativeReassignment[_id] = false;
+        }
+
         units[_id].pendingReceiver = address(0);
         units[_id].status = Status.Rejected;
 
@@ -439,6 +451,8 @@ contract PharmaTree is AccessControl, ERC2771Context {
 
     function cancelTransfer(uint256 _id) external onlyCurrentOwner(_id) {
         require(units[_id].status == Status.PendingTransfer, "No transfer pending");
+        require(!isAdministrativeReassignment[_id], "PharmaTree: cannot cancel administrative custody reassignment");
+        require(hasRole(MANUFACTURER_ROLE, _msgSender()) || hasRole(HANDLER_ROLE, _msgSender()), "PharmaTree: owner role revoked");
 
         units[_id].pendingReceiver = address(0);
         units[_id].status = Status.Active;
@@ -524,6 +538,7 @@ contract PharmaTree is AccessControl, ERC2771Context {
 
         units[_unitId].pendingReceiver = proposal.newCustodian;
         units[_unitId].status = Status.PendingTransfer;
+        isAdministrativeReassignment[_unitId] = true;
 
         emit CustodyReassignmentInitiated(_unitId, prevOwner, proposal.newCustodian, proposal.reasonHash);
     }

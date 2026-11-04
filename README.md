@@ -24,7 +24,7 @@
   $$\text{Container} \longrightarrow \text{Shipment} \longrightarrow \text{Batch} \longrightarrow \text{Box} \longrightarrow \text{Individual Item}$$
 - **Two-Party Custody Handshake & Audit Trail**: Inbound shipments require mutual acceptance by the authorized recipient. Receivers can reject damaged or compromised shipments, recording an immutable audit trail (`TransferRejected`). Quarantined stock can only be cleared back to active status through verifiable QA audit clearance (`clearRejected(unitId, evidenceHash)`).
 - **Inventory Partitioning**: Supports fractional custody transfers (`initiatePartialTransfer`) and partial retail dispensing (`sellQuantityWithSerialHash`), preserving sender remainders while detaching new child units with unique off-chain serial hashes and on-chain collision checks.
-- **Vendor POS Scanner Terminal (`/pos`)**: High-throughput kiosk scanner for retail dispensaries. Features rapid keyboard checkout (`Spacebar` / `Enter`), collapsible tamper-seal inspection, dual camera/USB-wedge barcode listeners, gasless relayer execution, Web Audio feedback, child unit QR label emission for partial sales, and quarantine incident telemetry.
+- **Vendor POS Scanner Terminal (`/pos`)**: High-throughput kiosk scanner for retail dispensaries. Features confirmed checkout (`Ctrl + Enter` / `Cmd + Enter`), intelligent payload-aware debouncing (1200ms identical scan debounce, 250ms optical bounce guard), collapsible tamper-seal inspection, dual camera/USB-wedge barcode listeners, atomic idempotency locking, gasless relayer execution, Web Audio feedback, child unit QR label emission for partial sales, and quarantine incident telemetry.
 - **Role-Adaptive Verification Portal (`/verify`)**: 4-Stage visual supply chain journey stepper (`Genesis` -> `Handshakes` -> `POS` -> `Patient Verification`). Connected handlers can accept/reject shipments in 1 click; consumers receive clear guidance driven by physical scratch-off tamper seal verification, distinguishing legitimate prescription rescans from potential cloning.
 - **GS1 Digital Link Compliance**: Formats and parses standard GS1 URIs (`/01/{GTIN}/10/{Lot}/21/{Serial}`), Modulo 10 Luhn check digits, ASCII `\x1d` element strings, and 2D GS1 DataMatrix barcodes.
 - **Tamper-Evident Physical Seals (Tier 5)**: Combines public packaging QRs with concealed scratch-off Crockford Base32 HMAC secrets to prevent visual photo-cloning. Unguessable serial numbers are verified off-chain via `keccak256` hashes, returning uniform 404 responses to eliminate valid unit enumeration.
@@ -182,18 +182,18 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (156 Automated Tests Passing)
+## 🧪 Testing & Validation (162 Automated Tests Passing)
 
-The monorepo maintains **156 automated tests passing** (89 Hardhat contract & invariant tests + 67 Vitest frontend API security & evaluator tests):
+The monorepo maintains **162 automated tests passing** (93 Hardhat contract & invariant tests + 69 Vitest frontend API security & evaluator tests):
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (89 tests)
+# Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (67 tests)
+# Run frontend API security, tenant auth, and evaluator tests (69 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (156 tests)
+# Run full test suite across both packages (162 tests)
 npm run test:all
 
 # Run linter and type-checking

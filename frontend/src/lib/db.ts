@@ -57,7 +57,7 @@ export interface DbSaleRecord {
   idempotencyKey: string;
   unitId: number;
   quantity: number;
-  status: "SUBMITTED" | "MINED" | "FAILED";
+  status: "PENDING" | "SUBMITTED" | "MINED" | "FAILED";
   txHash?: string;
   responsePayload?: any;
   errorMessage?: string;
@@ -693,6 +693,95 @@ export async function getSaleByIdempotencyKey(key: string): Promise<DbSaleRecord
   return inMemorySales[cleanKey] || null;
 }
 
+/**
+ * SEC-P2-001: Atomically reserve an idempotency key prior to simulation/submission.
+ * Prevents TOCTOU race conditions where concurrent requests simulate against identical inventory.
+ */
+export async function reserveSaleIdempotencyKey(
+  key: string,
+  unitId: number,
+  quantity: number
+): Promise<{ acquired: boolean; existingRecord?: DbSaleRecord }> {
+  const cleanKey = key.trim();
+
+  if (neonPool) {
+    await initDbSchema();
+    try {
+      const res = await neonPool.query(
+        `INSERT INTO sales (idempotency_key, unit_id, quantity, status, created_at, updated_at)
+         VALUES ($1, $2, $3, 'PENDING', NOW(), NOW())
+         ON CONFLICT (idempotency_key) DO NOTHING
+         RETURNING idempotency_key, unit_id, quantity, status;`,
+        [cleanKey, String(unitId), quantity]
+      );
+
+      if (res.rows.length > 0) {
+        return { acquired: true };
+      }
+
+      // Conflict occurred: check existing record
+      const existing = await getSaleByIdempotencyKey(cleanKey);
+      if (existing) {
+        // If previous attempt failed, allow retry by resetting status to PENDING
+        if (existing.status === "FAILED") {
+          await neonPool.query(
+            `UPDATE sales SET unit_id = $2, quantity = $3, status = 'PENDING', error_message = NULL, updated_at = NOW()
+             WHERE idempotency_key = $1;`,
+            [cleanKey, String(unitId), quantity]
+          );
+          return { acquired: true };
+        }
+        return { acquired: false, existingRecord: existing };
+      }
+      return { acquired: true };
+    } catch (err) {
+      console.warn("[Database] Postgres reserveSaleIdempotencyKey failed, falling back to memory:", err);
+    }
+  }
+
+  // In-memory fallback
+  const existingMem = inMemorySales[cleanKey];
+  if (existingMem) {
+    if (existingMem.status === "FAILED") {
+      existingMem.unitId = unitId;
+      existingMem.quantity = quantity;
+      existingMem.status = "PENDING";
+      existingMem.errorMessage = undefined;
+      return { acquired: true };
+    }
+    return { acquired: false, existingRecord: existingMem };
+  }
+
+  inMemorySales[cleanKey] = {
+    idempotencyKey: cleanKey,
+    unitId,
+    quantity,
+    status: "PENDING",
+    createdAt: Math.floor(Date.now() / 1000),
+  };
+  return { acquired: true };
+}
+
+/**
+ * Release a PENDING sale reservation when pre-flight validation or staticCall simulation fails.
+ */
+export async function releaseSaleReservation(key: string): Promise<void> {
+  const cleanKey = key.trim();
+  if (inMemorySales[cleanKey] && inMemorySales[cleanKey].status === "PENDING") {
+    delete inMemorySales[cleanKey];
+  }
+  if (neonPool) {
+    try {
+      await neonPool.query(
+        `DELETE FROM sales WHERE idempotency_key = $1 AND status = 'PENDING';`,
+        [cleanKey]
+      );
+    } catch (err) {
+      console.warn("[Database] Postgres releaseSaleReservation failed:", err);
+    }
+  }
+}
+
 export async function recordSaleSubmitted(
   key: string,
   unitId: number,
@@ -717,6 +806,7 @@ export async function recordSaleSubmitted(
         `INSERT INTO sales (idempotency_key, unit_id, quantity, tx_hash, status, created_at, updated_at)
          VALUES ($1, $2, $3, $4, 'SUBMITTED', NOW(), NOW())
          ON CONFLICT (idempotency_key) DO UPDATE SET
+           status = 'SUBMITTED',
            tx_hash = EXCLUDED.tx_hash,
            updated_at = NOW();`,
         [cleanKey, String(unitId), quantity, txHash || null]
