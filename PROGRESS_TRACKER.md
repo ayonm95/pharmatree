@@ -40,7 +40,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 
 | Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Step 1.1: Authenticate Incident Reads (SEC-P2-008)**<br>• Enforce tenant auth on `GET /api/pos/incident` (401 on missing)<br>• Omit GPS/notes; purge historical `lat`/`lng`/`notes` | `856fd7f` (PR #2) | `41984...` (running) | Pending PR merge | Vitest: 6/6 tests passing in `incidentApi.test.ts` |
+| **Step 1.1: Authenticate Incident Reads (SEC-P2-008)**<br>• Enforce tenant auth on `GET /api/pos/incident` (401 on missing)<br>• Omit GPS/notes; purge historical `lat`/`lng`/`notes` | `856fd7f` (PR #2) | `41986122570` (100% green) | Pending PR merge | Vitest: 6/6 tests passing in `incidentApi.test.ts` |
 | **Step 1.2: GS1 Digital Link Resolver (P3-07/08)**<br>• Clean design tokens (`--color-brand-primary`, `--color-bg-surface-elevated`)<br>• Domain-separated serialHash; unified 404s | Pending | — | Pending | Pending |
 | **Step 1.3: Rate Limits & Trusted Proxy IP (SEC-P2-005/006)**<br>• Pin `getClientIp()` to `x-vercel-forwarded-for`<br>• Upstash sliding window (30/min IP, 120/min tenant)<br>• Fail-closed 503 on Redis error in production | Pending | — | Pending | Pending |
 | **Step 1.4: Sales Concurrency Safety (SEC-P2-001 Redone)**<br>• `sales` table with unique index `one_inflight_sale_per_unit`<br>• Keyed on `(chain_id, contract_address, unit_id)` for pending sales<br>• 90-second lease with automated reconciler | `511e9eb` (Prelim) | `41810341444` | Pending DB Migration | Pending 10-parallel-request stress test |
