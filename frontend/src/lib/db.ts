@@ -111,10 +111,17 @@ export interface DbSaleRecord {
   unitId: number;
   quantity: number;
   status: "PENDING" | "SUBMITTED" | "MINED" | "FAILED";
+  chainId?: number;
+  contractAddress?: string;
+  tenantId?: string;
+  payloadHash?: string;
+  leaseExpiresAt?: number;
+  relayerNonce?: number;
   txHash?: string;
   responsePayload?: any;
   errorMessage?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 /**
@@ -373,16 +380,35 @@ export async function initDbSchema(): Promise<void> {
       );
 
       CREATE TABLE IF NOT EXISTS sales (
-        idempotency_key VARCHAR(128) PRIMARY KEY,
+        id BIGSERIAL PRIMARY KEY,
+        idempotency_key VARCHAR(128) UNIQUE NOT NULL,
         unit_id VARCHAR(64) NOT NULL,
-        quantity INTEGER NOT NULL,
+        quantity INTEGER NOT NULL DEFAULT 1,
         tx_hash VARCHAR(128),
         status VARCHAR(32) NOT NULL,
+        chain_id BIGINT NOT NULL DEFAULT 11155111,
+        contract_address VARCHAR(42) NOT NULL DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc',
+        tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+        payload_hash VARCHAR(64) NOT NULL DEFAULT '',
+        lease_expires_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW() + INTERVAL '90 seconds',
+        relayer_nonce BIGINT,
         response_payload JSONB,
         error_message TEXT,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+
+      -- Ensure sales columns and concurrency indexes exist on existing deployments
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS chain_id BIGINT NOT NULL DEFAULT 11155111;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) NOT NULL DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc';
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(64) NOT NULL DEFAULT 'default';
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payload_hash VARCHAR(64) NOT NULL DEFAULT '';
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW() + INTERVAL '90 seconds';
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS relayer_nonce BIGINT;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS one_inflight_sale_per_unit 
+      ON sales (chain_id, contract_address, unit_id) 
+      WHERE status IN ('PENDING', 'SUBMITTED');
 
       -- Ensure multi-contract scoping columns exist on existing deployments
       ALTER TABLE units ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '0xa51fe74519ffdd2f167e74780be7aad155eef345';
@@ -785,78 +811,413 @@ export async function getSaleByIdempotencyKey(key: string): Promise<DbSaleRecord
   return inMemorySales[cleanKey] || null;
 }
 
+export interface ReserveSaleConcurrencyOptions {
+  key: string;
+  unitId: number;
+  quantity: number;
+  chainId?: number;
+  contractAddress?: string;
+  tenantId?: string;
+  payloadHash?: string;
+  leaseDurationSeconds?: number;
+}
+
+export type ReserveSaleConcurrencyOutcome =
+  | { outcome: "ACQUIRED" }
+  | { outcome: "REPLAY"; existingRecord: DbSaleRecord }
+  | { outcome: "IDEMPOTENCY_MISMATCH"; message: string }
+  | { outcome: "IN_FLIGHT_CONFLICT"; message: string; leaseExpiresAt?: Date; isSameKey?: boolean };
+
+/**
+ * Step 1.4: Sales Concurrency Safety (SEC-P2-001 Redone).
+ * Enforces partial unique index one_inflight_sale_per_unit ON sales (chain_id, contract_address, unit_id)
+ * WHERE status IN ('PENDING', 'SUBMITTED') in PostgreSQL and in-memory fallback.
+ */
+export async function reserveSaleConcurrencySafe(
+  opts: ReserveSaleConcurrencyOptions
+): Promise<ReserveSaleConcurrencyOutcome> {
+  const cleanKey = opts.key.trim();
+  const chainId = opts.chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+  const contractAddress = (opts.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase();
+  const tenantId = (opts.tenantId || "default").toLowerCase();
+  const payloadHash = opts.payloadHash || "";
+  const leaseSeconds = opts.leaseDurationSeconds || 90;
+
+  if (neonPool) {
+    await initDbSchema();
+    try {
+      // 1. Lazy reconciliation for expired rows on this contract/unit before acquiring lease
+      await neonPool.query(
+        `UPDATE sales
+         SET status = 'FAILED',
+             error_message = 'LEASE_EXPIRED_PRE_BROADCAST',
+             updated_at = NOW()
+         WHERE chain_id = $1
+           AND LOWER(contract_address) = $2
+           AND unit_id = $3
+           AND status = 'PENDING'
+           AND lease_expires_at < NOW()
+           AND tx_hash IS NULL;`,
+        [chainId, contractAddress, String(opts.unitId)]
+      );
+
+      // 2. Insert with ON CONFLICT DO NOTHING (enforced by partial unique index and idempotency unique constraint)
+      const res = await neonPool.query(
+        `INSERT INTO sales (
+           idempotency_key, unit_id, quantity, status, chain_id, contract_address, tenant_id, payload_hash, lease_expires_at, created_at, updated_at
+         )
+         VALUES ($1, $2, $3, 'PENDING', $4, $5, $6, $7, NOW() + ($8 || ' seconds')::INTERVAL, NOW(), NOW())
+         ON CONFLICT DO NOTHING
+         RETURNING id, idempotency_key, unit_id, quantity, status;`,
+        [cleanKey, String(opts.unitId), opts.quantity, chainId, contractAddress, tenantId, payloadHash, String(leaseSeconds)]
+      );
+
+      if (res.rows.length > 0) {
+        return { outcome: "ACQUIRED" };
+      }
+
+      // 3. Conflict occurred: inspect why
+      // Case A: Is the same idempotency key already present in sales?
+      const keyRow = await neonPool.query(
+        `SELECT idempotency_key, unit_id, quantity, tx_hash, status, response_payload, error_message, payload_hash, lease_expires_at, EXTRACT(EPOCH FROM created_at) as created_at
+         FROM sales
+         WHERE idempotency_key = $1;`,
+        [cleanKey]
+      );
+
+      if (keyRow.rows.length > 0) {
+        const r = keyRow.rows[0];
+        const existing: DbSaleRecord = {
+          idempotencyKey: r.idempotency_key,
+          unitId: Number(r.unit_id),
+          quantity: Number(r.quantity),
+          status: r.status,
+          txHash: r.tx_hash || undefined,
+          responsePayload: r.response_payload || undefined,
+          errorMessage: r.error_message || undefined,
+          payloadHash: r.payload_hash || undefined,
+          leaseExpiresAt: r.lease_expires_at ? new Date(r.lease_expires_at).getTime() : undefined,
+          createdAt: Number(r.created_at),
+        };
+
+        // Check payload mismatch
+        if (
+          (payloadHash && r.payload_hash && r.payload_hash !== payloadHash) ||
+          existing.unitId !== opts.unitId ||
+          existing.quantity !== opts.quantity
+        ) {
+          return {
+            outcome: "IDEMPOTENCY_MISMATCH",
+            message: "Idempotency key was previously submitted with a different payload.",
+          };
+        }
+
+        // If completed, return replay
+        if (existing.status === "MINED") {
+          return { outcome: "REPLAY", existingRecord: existing };
+        }
+
+        if (existing.status === "FAILED") {
+          // Allow retry on failed sale: reset status to PENDING with fresh lease
+          await neonPool.query(
+            `UPDATE sales
+             SET unit_id = $2, quantity = $3, status = 'PENDING', payload_hash = $4,
+                 error_message = NULL, lease_expires_at = NOW() + ($5 || ' seconds')::INTERVAL, updated_at = NOW()
+             WHERE idempotency_key = $1;`,
+            [cleanKey, String(opts.unitId), opts.quantity, payloadHash, String(leaseSeconds)]
+          );
+          return { outcome: "ACQUIRED" };
+        }
+
+        // Status is PENDING or SUBMITTED
+        return {
+          outcome: "IN_FLIGHT_CONFLICT",
+          message: "A dispensing transaction with this Idempotency-Key is currently in progress.",
+          leaseExpiresAt: r.lease_expires_at ? new Date(r.lease_expires_at) : undefined,
+          isSameKey: true,
+        };
+      }
+
+      // Case B: Same idempotency key was NOT found: conflict triggered by partial unique index:
+      // one_inflight_sale_per_unit ON sales (chain_id, contract_address, unit_id) WHERE status IN ('PENDING', 'SUBMITTED')
+      const inflightRow = await neonPool.query(
+        `SELECT idempotency_key, status, lease_expires_at
+         FROM sales
+         WHERE chain_id = $1 AND LOWER(contract_address) = $2 AND unit_id = $3 AND status IN ('PENDING', 'SUBMITTED')
+         ORDER BY id DESC LIMIT 1;`,
+        [chainId, contractAddress, String(opts.unitId)]
+      );
+
+      return {
+        outcome: "IN_FLIGHT_CONFLICT",
+        message: "Unit sale already in progress by another cashier or terminal. Concurrency lock active.",
+        leaseExpiresAt: inflightRow.rows[0]?.lease_expires_at ? new Date(inflightRow.rows[0].lease_expires_at) : undefined,
+        isSameKey: false,
+      };
+    } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for sales concurrency reservation in production.");
+      }
+      console.warn("[Database] Postgres reserveSaleConcurrencySafe failed, falling back to memory:", err);
+    }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for sales concurrency reservation in production.");
+  }
+
+  // In-Memory Fallback
+  const nowMs = Date.now();
+  // 1. In-memory lazy expiration of unbroadcast stale leases
+  for (const s of Object.values(inMemorySales)) {
+    if ((s.status === "PENDING" || s.status === "SUBMITTED") && s.leaseExpiresAt && s.leaseExpiresAt < nowMs) {
+      if (!s.txHash) {
+        s.status = "FAILED";
+        s.errorMessage = "LEASE_EXPIRED_PRE_BROADCAST";
+      }
+    }
+  }
+
+  // 2. Check if cleanKey exists
+  const existingMem = inMemorySales[cleanKey];
+  if (existingMem) {
+    if (
+      (payloadHash && existingMem.payloadHash && existingMem.payloadHash !== payloadHash) ||
+      existingMem.unitId !== opts.unitId ||
+      existingMem.quantity !== opts.quantity
+    ) {
+      return {
+        outcome: "IDEMPOTENCY_MISMATCH",
+        message: "Idempotency key was previously submitted with a different payload.",
+      };
+    }
+
+    if (existingMem.status === "MINED") {
+      return { outcome: "REPLAY", existingRecord: existingMem };
+    }
+
+    if (existingMem.status === "FAILED") {
+      existingMem.unitId = opts.unitId;
+      existingMem.quantity = opts.quantity;
+      existingMem.status = "PENDING";
+      existingMem.payloadHash = payloadHash;
+      existingMem.errorMessage = undefined;
+      existingMem.leaseExpiresAt = nowMs + leaseSeconds * 1000;
+      return { outcome: "ACQUIRED" };
+    }
+
+    return {
+      outcome: "IN_FLIGHT_CONFLICT",
+      message: "A dispensing transaction with this Idempotency-Key is currently in progress.",
+      leaseExpiresAt: existingMem.leaseExpiresAt ? new Date(existingMem.leaseExpiresAt) : undefined,
+      isSameKey: true,
+    };
+  }
+
+  // 3. In-memory unique index check: one_inflight_sale_per_unit
+  for (const s of Object.values(inMemorySales)) {
+    const sChain = s.chainId || chainId;
+    const sContract = (s.contractAddress || contractAddress).toLowerCase();
+    if (
+      sChain === chainId &&
+      sContract === contractAddress &&
+      s.unitId === opts.unitId &&
+      (s.status === "PENDING" || s.status === "SUBMITTED")
+    ) {
+      return {
+        outcome: "IN_FLIGHT_CONFLICT",
+        message: "Unit sale already in progress by another cashier or terminal. Concurrency lock active.",
+        leaseExpiresAt: s.leaseExpiresAt ? new Date(s.leaseExpiresAt) : undefined,
+        isSameKey: false,
+      };
+    }
+  }
+
+  // 4. No conflict: acquire lease
+  inMemorySales[cleanKey] = {
+    idempotencyKey: cleanKey,
+    unitId: opts.unitId,
+    quantity: opts.quantity,
+    status: "PENDING",
+    chainId,
+    contractAddress,
+    tenantId,
+    payloadHash,
+    leaseExpiresAt: nowMs + leaseSeconds * 1000,
+    createdAt: Math.floor(nowMs / 1000),
+  };
+  return { outcome: "ACQUIRED" };
+}
+
 /**
  * SEC-P2-001: Atomically reserve an idempotency key prior to simulation/submission.
- * Prevents TOCTOU race conditions where concurrent requests simulate against identical inventory.
+ * Backwards-compatible wrapper delegating to reserveSaleConcurrencySafe.
  */
 export async function reserveSaleIdempotencyKey(
   key: string,
   unitId: number,
   quantity: number
 ): Promise<{ acquired: boolean; existingRecord?: DbSaleRecord }> {
-  const cleanKey = key.trim();
+  const result = await reserveSaleConcurrencySafe({
+    key,
+    unitId,
+    quantity,
+    chainId: Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111"),
+    contractAddress: (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase(),
+    tenantId: "default",
+    payloadHash: "",
+  });
+
+  if (result.outcome === "ACQUIRED") {
+    return { acquired: true };
+  }
+  if (result.outcome === "REPLAY") {
+    return { acquired: false, existingRecord: result.existingRecord };
+  }
+  return {
+    acquired: false,
+    existingRecord: (result as any).existingRecord || {
+      idempotencyKey: key,
+      unitId,
+      quantity,
+      status: "PENDING",
+      createdAt: Math.floor(Date.now() / 1000),
+    },
+  };
+}
+
+export const UNIT_SOLD_TOPIC = "0xb8daedd8d8dd0484ed87158d972b26f7c77587ae180a436fd120692cf409d5c1";
+
+/**
+ * Lazy reconciliation reconciler running on the next request.
+ * User Condition 4: Confirms MINED from expected event, and frees a unit only after
+ * the relayer nonce has advanced with no receipt.
+ */
+export async function reconcileExpiredSalesDb(
+  chainId: number,
+  contractAddress: string,
+  relayerAddress?: string,
+  provider?: any
+): Promise<{ reconciledCount: number; freedCount: number }> {
+  let reconciledCount = 0;
+  let freedCount = 0;
 
   if (neonPool) {
     await initDbSchema();
     try {
-      const res = await neonPool.query(
-        `INSERT INTO sales (idempotency_key, unit_id, quantity, status, created_at, updated_at)
-         VALUES ($1, $2, $3, 'PENDING', NOW(), NOW())
-         ON CONFLICT (idempotency_key) DO NOTHING
-         RETURNING idempotency_key, unit_id, quantity, status;`,
-        [cleanKey, String(unitId), quantity]
+      const expiredRows = await neonPool.query(
+        `SELECT id, idempotency_key, tx_hash, unit_id, relayer_nonce, status, lease_expires_at
+         FROM sales
+         WHERE chain_id = $1 AND LOWER(contract_address) = $2 AND status IN ('PENDING', 'SUBMITTED') AND lease_expires_at < NOW();`,
+        [chainId, contractAddress.toLowerCase()]
       );
 
-      if (res.rows.length > 0) {
-        return { acquired: true };
-      }
-
-      // Conflict occurred: check existing record
-      const existing = await getSaleByIdempotencyKey(cleanKey);
-      if (existing) {
-        // If previous attempt failed, allow retry by resetting status to PENDING
-        if (existing.status === "FAILED") {
+      for (const row of expiredRows.rows) {
+        reconciledCount++;
+        // Pre-broadcast failure (no txHash) -> free immediately
+        if (!row.tx_hash) {
           await neonPool.query(
-            `UPDATE sales SET unit_id = $2, quantity = $3, status = 'PENDING', error_message = NULL, updated_at = NOW()
-             WHERE idempotency_key = $1;`,
-            [cleanKey, String(unitId), quantity]
+            `UPDATE sales SET status = 'FAILED', error_message = 'LEASE_EXPIRED_PRE_BROADCAST', updated_at = NOW() WHERE id = $1;`,
+            [row.id]
           );
-          return { acquired: true };
+          freedCount++;
+          continue;
         }
-        return { acquired: false, existingRecord: existing };
+
+        // Broadcasted with txHash: check receipt or advanced nonce
+        if (provider) {
+          try {
+            const receipt = await provider.getTransactionReceipt(row.tx_hash);
+            if (receipt) {
+              // Confirm MINED from receipt status AND UnitSold event
+              const eventFound = receipt.logs && receipt.logs.some((l: any) => {
+                return l.topics && l.topics[0] && l.topics[0].toLowerCase() === UNIT_SOLD_TOPIC.toLowerCase();
+              });
+
+              if (receipt.status === 1 && eventFound) {
+                await neonPool.query(
+                  `UPDATE sales SET status = 'MINED', updated_at = NOW() WHERE id = $1;`,
+                  [row.id]
+                );
+              } else {
+                await neonPool.query(
+                  `UPDATE sales SET status = 'FAILED', error_message = 'REVERTED_OR_MISSING_EVENT', updated_at = NOW() WHERE id = $1;`,
+                  [row.id]
+                );
+                freedCount++;
+              }
+              continue;
+            }
+
+            // No receipt yet: free unit ONLY if relayer nonce has advanced past this tx's nonce
+            if (relayerAddress && row.relayer_nonce !== null) {
+              const currentNonce = await provider.getTransactionCount(relayerAddress, "latest");
+              if (currentNonce > Number(row.relayer_nonce)) {
+                await neonPool.query(
+                  `UPDATE sales SET status = 'FAILED', error_message = 'NONCE_ADVANCED_NO_RECEIPT', updated_at = NOW() WHERE id = $1;`,
+                  [row.id]
+                );
+                freedCount++;
+                continue;
+              }
+            }
+
+            // Relayer nonce has NOT advanced: transaction may still be in mempool; extend lease by 30s
+            await neonPool.query(
+              `UPDATE sales SET lease_expires_at = NOW() + INTERVAL '30 seconds', updated_at = NOW() WHERE id = $1;`,
+              [row.id]
+            );
+          } catch (pErr) {
+            console.warn("[Database] Reconciliation provider query failed:", pErr);
+          }
+        }
       }
-      return { acquired: true };
     } catch (err) {
-      if (process.env.NODE_ENV === "production") {
-        throw new DurableStoreUnavailable("Durable database unavailable for idempotency reservation in production.");
+      console.warn("[Database] Postgres reconcileExpiredSalesDb failed:", err);
+    }
+  }
+
+  // In-memory reconciliation
+  const now = Date.now();
+  for (const s of Object.values(inMemorySales)) {
+    if ((s.status === "PENDING" || s.status === "SUBMITTED") && s.leaseExpiresAt && s.leaseExpiresAt < now) {
+      reconciledCount++;
+      if (!s.txHash) {
+        s.status = "FAILED";
+        s.errorMessage = "LEASE_EXPIRED_PRE_BROADCAST";
+        freedCount++;
+      } else if (provider) {
+        try {
+          const receipt = await provider.getTransactionReceipt(s.txHash);
+          if (receipt) {
+            const eventFound = receipt.logs && receipt.logs.some((l: any) => {
+              return l.topics && l.topics[0] && l.topics[0].toLowerCase() === UNIT_SOLD_TOPIC.toLowerCase();
+            });
+            if (receipt.status === 1 && eventFound) {
+              s.status = "MINED";
+            } else {
+              s.status = "FAILED";
+              s.errorMessage = "REVERTED_OR_MISSING_EVENT";
+              freedCount++;
+            }
+            continue;
+          }
+
+          if (relayerAddress && s.relayerNonce !== undefined) {
+            const currentNonce = await provider.getTransactionCount(relayerAddress, "latest");
+            if (currentNonce > s.relayerNonce) {
+              s.status = "FAILED";
+              s.errorMessage = "NONCE_ADVANCED_NO_RECEIPT";
+              freedCount++;
+              continue;
+            }
+          }
+
+          s.leaseExpiresAt = now + 30000;
+        } catch {}
       }
-      console.warn("[Database] Postgres reserveSaleIdempotencyKey failed, falling back to memory:", err);
     }
-  } else if (process.env.NODE_ENV === "production") {
-    throw new DurableStoreUnavailable("Durable database required for idempotency reservation in production.");
   }
 
-  // In-memory fallback
-  const existingMem = inMemorySales[cleanKey];
-  if (existingMem) {
-    if (existingMem.status === "FAILED") {
-      existingMem.unitId = unitId;
-      existingMem.quantity = quantity;
-      existingMem.status = "PENDING";
-      existingMem.errorMessage = undefined;
-      return { acquired: true };
-    }
-    return { acquired: false, existingRecord: existingMem };
-  }
-
-  inMemorySales[cleanKey] = {
-    idempotencyKey: cleanKey,
-    unitId,
-    quantity,
-    status: "PENDING",
-    createdAt: Math.floor(Date.now() / 1000),
-  };
-  return { acquired: true };
+  return { reconciledCount, freedCount };
 }
 
 /**
@@ -883,7 +1244,8 @@ export async function recordSaleSubmitted(
   key: string,
   unitId: number,
   quantity: number,
-  txHash?: string
+  txHash?: string,
+  relayerNonce?: number
 ): Promise<void> {
   const cleanKey = key.trim();
   const record: DbSaleRecord = {
@@ -892,21 +1254,30 @@ export async function recordSaleSubmitted(
     quantity,
     status: "SUBMITTED",
     txHash,
+    relayerNonce,
     createdAt: Math.floor(Date.now() / 1000),
   };
-  inMemorySales[cleanKey] = record;
+  if (inMemorySales[cleanKey]) {
+    inMemorySales[cleanKey].status = "SUBMITTED";
+    inMemorySales[cleanKey].txHash = txHash;
+    inMemorySales[cleanKey].relayerNonce = relayerNonce;
+    inMemorySales[cleanKey].updatedAt = Math.floor(Date.now() / 1000);
+  } else {
+    inMemorySales[cleanKey] = record;
+  }
 
   if (neonPool) {
     await initDbSchema();
     try {
       await neonPool.query(
-        `INSERT INTO sales (idempotency_key, unit_id, quantity, tx_hash, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'SUBMITTED', NOW(), NOW())
+        `INSERT INTO sales (idempotency_key, unit_id, quantity, tx_hash, relayer_nonce, status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, 'SUBMITTED', NOW(), NOW())
          ON CONFLICT (idempotency_key) DO UPDATE SET
            status = 'SUBMITTED',
            tx_hash = EXCLUDED.tx_hash,
+           relayer_nonce = EXCLUDED.relayer_nonce,
            updated_at = NOW();`,
-        [cleanKey, String(unitId), quantity, txHash || null]
+        [cleanKey, String(unitId), quantity, txHash || null, relayerNonce !== undefined ? relayerNonce : null]
       );
     } catch (err) {
       console.warn("[Database] Postgres recordSaleSubmitted failed:", err);

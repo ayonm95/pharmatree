@@ -143,13 +143,27 @@ describe("Step 1.9: Correct Quota Accounting (SEC-P2-012)", () => {
       quantity: BigInt(10),
       status: 0,
     };
+    const unitSoldTopic = ethers.id("UnitSold(uint256,address)");
     mockTx = {
       hash: "0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff",
       wait: vi.fn().mockImplementation(() => {
         if (mockTxRevertsOnChain) {
           return Promise.resolve({ status: 0, blockNumber: 123456 });
         }
-        return Promise.resolve({ status: 1, blockNumber: 123456, logs: [] });
+        return Promise.resolve({
+          status: 1,
+          blockNumber: 123456,
+          logs: [
+            {
+              topics: [
+                unitSoldTopic,
+                ethers.zeroPadValue(ethers.toBeHex(1), 32),
+                ethers.zeroPadValue(RELAYER_ADDR, 32),
+              ],
+              data: "0x",
+            },
+          ],
+        });
       }),
     };
   });
