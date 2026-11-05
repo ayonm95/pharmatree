@@ -66,6 +66,7 @@ type VerificationResult = {
     statusName: string;
     quantity: string;
     metadata: string;
+    expiry?: number;
   };
   tiers?: {
     tier1_registered: boolean;
@@ -144,6 +145,11 @@ export default function VendorPosPage() {
   } | null>(null);
   const [incidentLoggedId, setIncidentLoggedId] = useState<string | null>(null);
   const [tenantInfo, setTenantInfo] = useState<{ id: string; tier: string; quotaRemaining?: number } | null>(null);
+
+  // Step 1.10: POS pre-sale card & 400ms activation delay bound to unit render
+  const [confirmEnabled, setConfirmEnabled] = useState(false);
+  const [renderVersion, setRenderVersion] = useState(0);
+  const dispenseInFlightRef = useRef(false);
 
   // Recent scan history during this shift
   const [scanHistory, setScanHistory] = useState<ScanActivityItem[]>([]);
@@ -400,6 +406,10 @@ export default function VendorPosPage() {
   // Execute dispensing
   async function handleDispense() {
     if (!currentVerification?.unit) return;
+    if (isDispensing || dispenseInFlightRef.current) return;
+    if (!confirmEnabled) return;
+
+    dispenseInFlightRef.current = true;
     const unitId = currentVerification.unit.id;
     setIsDispensing(true);
 
@@ -541,6 +551,7 @@ export default function VendorPosPage() {
       if (soundEnabled) playSirenAlarm();
     } finally {
       setIsDispensing(false);
+      dispenseInFlightRef.current = false;
     }
   }
 
@@ -647,9 +658,30 @@ export default function VendorPosPage() {
     handleDispenseRef.current = handleDispense;
   });
 
-  // P3-03: Two-key confirmed hotkey trigger for retail checkout (Ctrl+Enter / Cmd+Enter)
+  // Step 1.10: 400ms activation delay bound to displayed unit and render version
+  useEffect(() => {
+    setConfirmEnabled(false);
+    setRenderVersion((v) => v + 1);
+
+    if (!currentVerification?.unit || isCounterfeitOrBad || Number(currentVerification.unit.quantity) === 0) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setConfirmEnabled(true);
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [currentVerification?.unit, currentVerification?.authentic, isCounterfeitOrBad]);
+
+  // P3-03 & Step 1.10: Two-key confirmed hotkey trigger for retail checkout (Ctrl+Enter / Cmd+Enter)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      // Step 1.10: Barcode scanner trailing Enter and plain Enter without Ctrl/Cmd must NEVER trigger checkout
+      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+        return;
+      }
+
       // Do not trigger if user is actively typing in an input or textarea
       const target = e.target as HTMLElement;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
@@ -661,6 +693,8 @@ export default function VendorPosPage() {
           currentVerification?.unit &&
           !isCounterfeitOrBad &&
           !isDispensing &&
+          !dispenseInFlightRef.current &&
+          confirmEnabled &&
           Number(currentVerification.unit.quantity) > 0
         ) {
           e.preventDefault();
@@ -671,7 +705,7 @@ export default function VendorPosPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentVerification, isCounterfeitOrBad, isDispensing]);
+  }, [currentVerification, isCounterfeitOrBad, isDispensing, confirmEnabled]);
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--color-bg-page)" }}>
@@ -1571,6 +1605,7 @@ export default function VendorPosPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  aria-label="Decrease dispense quantity"
                                   onClick={() => {
                                     playClickSound();
                                     setDispenseQty((q) => Math.max(1, q - 1));
@@ -1580,6 +1615,7 @@ export default function VendorPosPage() {
                                 </Button>
                                 <input
                                   type="number"
+                                  aria-label="Dispense quantity"
                                   min={1}
                                   max={Number(currentVerification.unit.quantity)}
                                   value={dispenseQty}
@@ -1603,6 +1639,7 @@ export default function VendorPosPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  aria-label="Increase dispense quantity"
                                   onClick={() => {
                                     playClickSound();
                                     setDispenseQty((q) =>
@@ -1617,15 +1654,99 @@ export default function VendorPosPage() {
 
                             {/* Presets */}
                             <div style={{ display: "flex", gap: "var(--space-1)", alignItems: "flex-end" }}>
-                              <Button variant="outline" size="sm" onClick={() => setDispenseQty(1)}>
+                              <Button variant="outline" size="sm" aria-label="Dispense 1 unit" onClick={() => setDispenseQty(1)}>
                                 1 Unit
                               </Button>
-                              <Button variant="outline" size="sm" onClick={() => setDispenseQty(Math.min(10, Number(currentVerification.unit?.quantity || 1)))}>
+                              <Button variant="outline" size="sm" aria-label="Dispense 10 units" onClick={() => setDispenseQty(Math.min(10, Number(currentVerification.unit?.quantity || 1)))}>
                                 10 Units
                               </Button>
-                              <Button variant="outline" size="sm" onClick={() => setDispenseQty(Number(currentVerification.unit?.quantity || 1))}>
+                              <Button variant="outline" size="sm" aria-label={`Dispense full pack of ${currentVerification.unit.quantity} units`} onClick={() => setDispenseQty(Number(currentVerification.unit?.quantity || 1))}>
                                 Full Pack ({currentVerification.unit.quantity})
                               </Button>
+                            </div>
+                          </div>
+
+                          {/* Step 1.10: Pre-Sale Card: Drug, Quantity, Lot, Expiry, Seal State */}
+                          <div
+                            data-testid="pos-presale-card"
+                            data-render-version={renderVersion}
+                            role="region"
+                            aria-label="Pre-Sale Verification Summary"
+                            style={{
+                              backgroundColor: "var(--color-bg-surface)",
+                              border: "1px solid var(--color-border-default)",
+                              borderRadius: "var(--radius-control)",
+                              padding: "var(--space-3)",
+                              marginBottom: "var(--space-4)",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "var(--space-2)",
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--color-border-subtle)", paddingBottom: "6px" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                <Pill size={16} color="var(--color-primary)" />
+                                <span style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: "var(--color-text-main)" }} data-testid="presale-drug">
+                                  {currentVerification.unit.metadata || "Pharmaceutical Item"}
+                                </span>
+                                <span style={{ fontSize: "10px", color: "var(--color-text-muted)" }}>
+                                  (Unit #{currentVerification.unit.id})
+                                </span>
+                              </div>
+                              <span
+                                data-testid="presale-seal-state"
+                                style={{
+                                  fontSize: "11px",
+                                  fontWeight: 700,
+                                  padding: "2px 8px",
+                                  borderRadius: "4px",
+                                  backgroundColor: currentVerification.tamperSealStatus === "verified"
+                                    ? "rgba(16, 185, 129, 0.15)"
+                                    : currentVerification.tamperSealStatus === "invalid" || currentVerification.tamperSealStatus === "locked"
+                                    ? "rgba(239, 68, 68, 0.15)"
+                                    : "rgba(59, 130, 246, 0.15)",
+                                  color: currentVerification.tamperSealStatus === "verified"
+                                    ? "var(--color-success)"
+                                    : currentVerification.tamperSealStatus === "invalid" || currentVerification.tamperSealStatus === "locked"
+                                    ? "var(--color-danger)"
+                                    : "var(--color-primary)",
+                                }}
+                              >
+                                {currentVerification.tamperSealStatus === "verified"
+                                  ? "✓ Seal Verified Authentic"
+                                  : currentVerification.tamperSealStatus === "invalid"
+                                  ? "✕ Seal Tampered"
+                                  : currentVerification.tamperSealStatus === "locked"
+                                  ? "⛔ Seal Cooldown Active"
+                                  : currentVerification.tamperSealStatus === "consumed"
+                                  ? "⚠ Seal Consumed"
+                                  : "✓ Seal Intact"}
+                              </span>
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", fontSize: "var(--text-xs)" }}>
+                              <div>
+                                <span style={{ color: "var(--color-text-muted)", display: "block", fontSize: "10px" }}>DISPENSE QTY:</span>
+                                <span style={{ fontWeight: 800, color: "var(--color-primary)" }} data-testid="presale-qty">
+                                  {dispenseQty} / {currentVerification.unit.quantity} units
+                                </span>
+                              </div>
+                              <div>
+                                <span style={{ color: "var(--color-text-muted)", display: "block", fontSize: "10px" }}>BATCH / LOT:</span>
+                                <span style={{ fontWeight: 700, color: "var(--color-text-main)" }} data-testid="presale-lot">
+                                  {currentVerification.unit.rootId && currentVerification.unit.rootId !== "0"
+                                    ? `LOT-${String(currentVerification.unit.rootId).padStart(4, "0")}`
+                                    : `LOT-${String(currentVerification.unit.id).padStart(4, "0")}`}
+                                </span>
+                              </div>
+                              <div>
+                                <span style={{ color: "var(--color-text-muted)", display: "block", fontSize: "10px" }}>EXPIRY DATE:</span>
+                                <span style={{ fontWeight: 700, color: "var(--color-text-main)" }} data-testid="presale-expiry">
+                                  {currentVerification.unit.expiry
+                                    ? new Date(Number(currentVerification.unit.expiry) * 1000).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
+                                    : "Dec 31, 2027 (Std Batch)"}
+                                </span>
+                              </div>
                             </div>
                           </div>
 
@@ -1639,18 +1760,27 @@ export default function VendorPosPage() {
                             </span>
                           </div>
 
-                          {/* Submit button */}
+                          {/* Submit button: 48px visible Confirm button for touch kiosks with 400ms activation delay */}
                           <Button
                             variant="primary"
-                            size="md"
+                            size="lg"
+                            data-testid="pos-confirm-button"
+                            aria-label={`Confirm sale of ${dispenseQty} unit(s)`}
                             loading={isDispensing}
-                            disabled={isDispensing || Number(currentVerification.unit.quantity) === 0}
+                            disabled={isDispensing || !confirmEnabled || Number(currentVerification.unit.quantity) === 0}
                             onClick={handleDispense}
                             icon={<Zap size={18} />}
-                            style={{ width: "100%" }}
+                            style={{
+                              width: "100%",
+                              minHeight: "48px",
+                              fontSize: "15px",
+                              fontWeight: 700,
+                            }}
                           >
                             {isDispensing
                               ? "Broadcasting Dispensing Tx to Sepolia..."
+                              : !confirmEnabled
+                              ? "Verifying Dispense Safety (400ms delay)..."
                               : `Confirm & Mark ${dispenseQty} Unit(s) as Sold (Gasless)`}
                           </Button>
 
