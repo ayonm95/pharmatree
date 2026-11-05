@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
+import nodeCrypto from "crypto";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
@@ -20,7 +21,8 @@ import {
 } from "@/lib/rateLimit";
 import {
   withRelayerLock,
-  reserveSaleIdempotencyKey,
+  reserveSaleConcurrencySafe,
+  reconcileExpiredSalesDb,
   releaseSaleReservation,
   recordSaleSubmitted,
   recordSaleCompleted,
@@ -69,18 +71,21 @@ async function executeWithNonceRetry<T>(
   throw new Error("Relayer transaction failed after maximum retries");
 }
 
-function extractSoldUnitId(receipt: any, fallbackId: number): number {
-  if (!receipt || !receipt.logs) return fallbackId;
+function verifyAndExtractSoldUnit(
+  receipt: any,
+  fallbackId: number
+): { confirmed: boolean; soldUnitId: number } {
+  if (!receipt || !receipt.logs) return { confirmed: false, soldUnitId: fallbackId };
   const iface = new ethers.Interface(PHARMA_TREE_ABI);
   for (const log of receipt.logs) {
     try {
       const parsed = iface.parseLog(log);
       if (parsed && parsed.name === "UnitSold") {
-        return Number(parsed.args[0]);
+        return { confirmed: true, soldUnitId: Number(parsed.args[0]) };
       }
     } catch {}
   }
-  return fallbackId;
+  return { confirmed: false, soldUnitId: fallbackId };
 }
 
 export async function POST(req: NextRequest) {
@@ -135,6 +140,7 @@ export async function POST(req: NextRequest) {
     req.headers.get("idempotency-key") || req.headers.get("x-idempotency-key");
   const idempotencyKey = rawIdempotencyKey ? `${tenant.id}:${rawIdempotencyKey.trim()}` : null;
 
+  let activeReservationKey = "";
   let tenantQuotaConsumed = false;
   let vendorQuotaConsumed = false;
   let txBroadcasted = false;
@@ -173,93 +179,155 @@ export async function POST(req: NextRequest) {
     const provider = getReadonlyProvider();
     const readContract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, provider);
 
-    // SEC-P2-001: Atomic idempotency reservation to eliminate TOCTOU checkout race conditions
-    if (idempotencyKey) {
-      const reservation = await reserveSaleIdempotencyKey(
-        idempotencyKey,
-        unitId,
-        requestedQty !== null && requestedQty > 0 ? requestedQty : 1
+    const chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+
+    // Relayer address for lazy reconciliation
+    const relayerKey = process.env.RELAYER_PRIVATE_KEY?.trim();
+    let relayerAddress: string | undefined;
+    if (relayerKey) {
+      try {
+        const cleanKey = relayerKey.startsWith("0x") ? relayerKey : `0x${relayerKey}`;
+        relayerAddress = new ethers.Wallet(cleanKey).address;
+      } catch {}
+    }
+
+    // Step 1.4 User Condition 4: Reconcile lazily on the next request
+    try {
+      await reconcileExpiredSalesDb(
+        chainId,
+        PHARMA_TREE_CONTRACT.toLowerCase(),
+        relayerAddress,
+        provider
       );
+    } catch (recErr) {
+      console.warn("Lazy reconciliation warning:", recErr);
+    }
 
-      if (!reservation.acquired && reservation.existingRecord) {
-        const existing = reservation.existingRecord;
-        if (
-          existing.unitId !== unitId ||
-          (requestedQty !== null && existing.quantity !== requestedQty)
-        ) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
-              message:
-                "Idempotency key was previously submitted with a different unitId or quantity payload.",
-            },
-            { status: 422, headers: rateHeaders }
-          );
-        }
+    // Step 1.4: Sales Concurrency Safety (SEC-P2-001 Redone)
+    const effectiveIdempotencyKey =
+      idempotencyKey ||
+      `${tenant.id}:${nodeCrypto
+        .createHash("sha256")
+        .update(
+          `${tenant.id}:${unitId}:${requestedQty || 1}:${
+            req.headers.get("x-scan-event-id") || Date.now()
+          }`
+        )
+        .digest("hex")}`;
 
-        if (existing.status === "MINED" && existing.responsePayload) {
-          return NextResponse.json(existing.responsePayload, {
-            headers: {
-              ...rateHeaders,
-              "X-Idempotency-Replay": "true",
-            },
-          });
-        }
+    const payloadHash = nodeCrypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          unitId,
+          quantity: requestedQty !== null && requestedQty > 0 ? requestedQty : 1,
+          vendorAddress: body.vendorAddress?.toLowerCase(),
+          forwardRequest: body.forwardRequest
+            ? { from: body.forwardRequest.from?.toLowerCase(), nonce: body.forwardRequest.nonce }
+            : undefined,
+        })
+      )
+      .digest("hex");
 
-        if (existing.status === "SUBMITTED" || existing.status === "PENDING") {
-          if (existing.status === "SUBMITTED" && existing.txHash) {
-            try {
-              const receipt = await provider.getTransactionReceipt(existing.txHash);
-              if (receipt) {
-                if (receipt.status === 1) {
-                  const minedPayload = existing.responsePayload || {
-                    success: true,
-                    txHash: existing.txHash,
-                    blockNumber: receipt.blockNumber,
-                    unitId: existing.unitId,
-                    soldUnitId: existing.unitId,
-                    dispensedQuantity: existing.quantity,
-                    tenant: { id: tenant.id, name: tenant.name, tier: tenant.tier },
-                    timestamp: Math.floor(Date.now() / 1000),
-                  };
-                  await recordSaleCompleted(idempotencyKey, existing.txHash, minedPayload);
-                  return NextResponse.json(minedPayload, {
-                    headers: {
-                      ...rateHeaders,
-                      "X-Idempotency-Replay": "true",
-                    },
-                  });
-                } else if (receipt.status === 0) {
-                  await recordSaleFailed(idempotencyKey, "Transaction reverted on-chain");
-                  return NextResponse.json(
-                    {
-                      success: false,
-                      error: "TRANSACTION_REVERTED",
-                      txHash: existing.txHash,
-                      message: "The on-chain transaction for this idempotency key reverted.",
-                    },
-                    { status: 500, headers: rateHeaders }
-                  );
-                }
-              }
-            } catch (rErr) {
-              console.warn("Could not query transaction receipt for idempotency key:", rErr);
+    const reservation = await reserveSaleConcurrencySafe({
+      key: effectiveIdempotencyKey,
+      unitId,
+      quantity: requestedQty !== null && requestedQty > 0 ? requestedQty : 1,
+      chainId,
+      contractAddress: PHARMA_TREE_CONTRACT.toLowerCase(),
+      tenantId: tenant.id,
+      payloadHash,
+    });
+
+    if (reservation.outcome === "ACQUIRED") {
+      activeReservationKey = effectiveIdempotencyKey;
+    }
+
+    if (reservation.outcome === "IDEMPOTENCY_MISMATCH") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+          message: reservation.message,
+        },
+        { status: 422, headers: rateHeaders }
+      );
+    }
+
+    if (reservation.outcome === "IN_FLIGHT_CONFLICT") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "UNIT_SALE_IN_PROGRESS",
+          message: reservation.message,
+          retryAfterSeconds: 2,
+        },
+        { status: 409, headers: { ...rateHeaders, "Retry-After": "2" } }
+      );
+    }
+
+    if (reservation.outcome === "REPLAY") {
+      const existing = reservation.existingRecord;
+      if (existing.status === "MINED" && existing.responsePayload) {
+        return NextResponse.json(existing.responsePayload, {
+          headers: {
+            ...rateHeaders,
+            "X-Idempotency-Replay": "true",
+          },
+        });
+      }
+
+      if (existing.status === "SUBMITTED" && existing.txHash) {
+        try {
+          const receipt = await provider.getTransactionReceipt(existing.txHash);
+          if (receipt) {
+            const eventCheck = verifyAndExtractSoldUnit(receipt, unitId);
+            if (receipt.status === 1 && eventCheck.confirmed) {
+              const minedPayload = existing.responsePayload || {
+                success: true,
+                txHash: existing.txHash,
+                blockNumber: receipt.blockNumber,
+                unitId: existing.unitId,
+                soldUnitId: eventCheck.soldUnitId,
+                dispensedQuantity: existing.quantity,
+                tenant: { id: tenant.id, name: tenant.name, tier: tenant.tier },
+                timestamp: Math.floor(Date.now() / 1000),
+              };
+              await recordSaleCompleted(effectiveIdempotencyKey, existing.txHash, minedPayload);
+              return NextResponse.json(minedPayload, {
+                headers: {
+                  ...rateHeaders,
+                  "X-Idempotency-Replay": "true",
+                },
+              });
+            } else if (receipt.status === 0 || !eventCheck.confirmed) {
+              await recordSaleFailed(effectiveIdempotencyKey, "Transaction reverted on-chain");
+              return NextResponse.json(
+                {
+                  success: false,
+                  error: "TRANSACTION_REVERTED",
+                  txHash: existing.txHash,
+                  message: "The on-chain transaction for this idempotency key reverted or lacked UnitSold event.",
+                },
+                { status: 500, headers: rateHeaders }
+              );
             }
           }
-
-          return NextResponse.json(
-            {
-              success: false,
-              error: "TRANSACTION_IN_PROGRESS",
-              txHash: existing.txHash,
-              message:
-                "A dispensing transaction with this Idempotency-Key is currently in progress or awaiting confirmation.",
-            },
-            { status: 409, headers: rateHeaders }
-          );
+        } catch (rErr) {
+          console.warn("Could not query transaction receipt for idempotency key:", rErr);
         }
       }
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: "TRANSACTION_IN_PROGRESS",
+          txHash: existing.txHash,
+          message:
+            "A dispensing transaction with this Idempotency-Key is currently in progress or awaiting confirmation.",
+        },
+        { status: 409, headers: { ...rateHeaders, "Retry-After": "2" } }
+      );
     }
 
     // 2. Verify on-chain state atomically before attempting any sale
@@ -269,6 +337,7 @@ export async function POST(req: NextRequest) {
     const currentOwner = unit.currentOwner;
 
     if (currentStatus !== 0) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       const statusNames = ["Active", "PendingTransfer", "Sold", "Rejected"];
       return NextResponse.json(
         {
@@ -282,6 +351,7 @@ export async function POST(req: NextRequest) {
 
     const dispenseQty = requestedQty && requestedQty > 0 ? requestedQty : unitQuantity;
     if (dispenseQty > unitQuantity) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       return NextResponse.json(
         {
           success: false,
@@ -294,6 +364,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Multi-Tenant Vendor Whitelist & Tenant Gas Quota
     if (!isVendorAllowedForTenant(tenant, currentOwner)) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       return NextResponse.json(
         {
           success: false,
@@ -306,6 +377,7 @@ export async function POST(req: NextRequest) {
 
     const effectiveTierLimit = getQuotaForTier(tenant.tier);
     if (effectiveTierLimit === null) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       return NextResponse.json(
         {
           success: false,
@@ -322,6 +394,7 @@ export async function POST(req: NextRequest) {
     rateHeaders["X-Tenant-Quota-Remaining"] = String(tenantQuota.remaining);
 
     if (!tenantQuota.allowed) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenant.tier === "sandbox") {
         return NextResponse.json(
           {
@@ -346,8 +419,8 @@ export async function POST(req: NextRequest) {
     targetVendor = currentOwner.toLowerCase();
 
     // 4. Check Relayer Key Configuration
-    const relayerKey = process.env.RELAYER_PRIVATE_KEY?.trim();
     if (!relayerKey) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenantQuotaConsumed) {
         await refundTenantQuota(tenant.id, clientIp);
         tenantQuotaConsumed = false;
@@ -378,6 +451,7 @@ export async function POST(req: NextRequest) {
 
     // Hard cutoff: < 0.001 ETH
     if (relayerBalance > BigInt(0) && relayerBalance < ethers.parseEther("0.001")) {
+      await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenantQuotaConsumed) {
         await refundTenantQuota(tenant.id, clientIp);
         tenantQuotaConsumed = false;
@@ -401,6 +475,7 @@ export async function POST(req: NextRequest) {
     if (body.forwardRequest && PHARMA_TREE_FORWARDER_CONTRACT) {
       const fwd = body.forwardRequest;
       if (fwd.from?.toLowerCase() !== targetVendor) {
+        await releaseSaleReservation(effectiveIdempotencyKey);
         if (tenantQuotaConsumed) {
           await refundTenantQuota(tenant.id, clientIp);
           tenantQuotaConsumed = false;
@@ -418,6 +493,7 @@ export async function POST(req: NextRequest) {
       // Check daily quota per vendor
       const quota = await checkVendorDailyQuota(targetVendor, 50);
       if (!quota.allowed) {
+        await releaseSaleReservation(effectiveIdempotencyKey);
         if (tenantQuotaConsumed) {
           await refundTenantQuota(tenant.id, clientIp);
           tenantQuotaConsumed = false;
@@ -440,6 +516,7 @@ export async function POST(req: NextRequest) {
 
       const isValid = await forwarder.verify(fwd);
       if (!isValid) {
+        await releaseSaleReservation(effectiveIdempotencyKey);
         if (vendorQuotaConsumed) {
           await refundVendorDailyQuota(targetVendor);
           vendorQuotaConsumed = false;
@@ -463,7 +540,7 @@ export async function POST(req: NextRequest) {
       try {
         await forwarder.execute.staticCall(fwd);
       } catch (simErr: any) {
-        if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+        await releaseSaleReservation(effectiveIdempotencyKey);
         if (vendorQuotaConsumed) {
           await refundVendorDailyQuota(targetVendor);
           vendorQuotaConsumed = false;
@@ -484,10 +561,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (idempotencyKey) {
-        await recordSaleSubmitted(idempotencyKey, unitId, dispenseQty);
-      }
-
       let tx: any;
       try {
         tx = await withRelayerLock(() =>
@@ -495,7 +568,7 @@ export async function POST(req: NextRequest) {
         );
         txBroadcasted = true;
       } catch (broadcastErr) {
-        if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+        await releaseSaleReservation(effectiveIdempotencyKey);
         if (vendorQuotaConsumed) {
           await refundVendorDailyQuota(targetVendor);
           vendorQuotaConsumed = false;
@@ -507,19 +580,30 @@ export async function POST(req: NextRequest) {
         throw broadcastErr;
       }
 
+      await recordSaleSubmitted(effectiveIdempotencyKey, unitId, dispenseQty, tx.hash, tx.nonce);
+
       const receipt = await tx.wait(1);
       if (!receipt || receipt.status === 0) {
+        await recordSaleFailed(effectiveIdempotencyKey, `Transaction reverted on-chain (txHash: ${tx.hash})`);
         throw new Error(`Transaction reverted on-chain (txHash: ${tx.hash})`);
       }
 
-      const soldUnitId = extractSoldUnitId(receipt, unitId);
+      const eventCheck = verifyAndExtractSoldUnit(receipt, unitId);
+      if (!eventCheck.confirmed) {
+        await recordSaleFailed(
+          effectiveIdempotencyKey,
+          `Transaction confirmed on-chain but UnitSold event was not emitted (txHash: ${tx.hash})`
+        );
+        throw new Error(`Transaction mined without UnitSold event (txHash: ${tx.hash})`);
+      }
+
       const responsePayload = {
         success: true,
         relayed: true,
         txHash: tx.hash,
         blockNumber: receipt?.blockNumber,
         unitId,
-        soldUnitId,
+        soldUnitId: eventCheck.soldUnitId,
         childSerial: body.childSerial ? normalizeSerial(body.childSerial) : undefined,
         dispensedQuantity: dispenseQty,
         remainingQuantity: unitQuantity - dispenseQty,
@@ -534,9 +618,7 @@ export async function POST(req: NextRequest) {
         timestamp: Math.floor(Date.now() / 1000),
       };
 
-      if (idempotencyKey) {
-        await recordSaleCompleted(idempotencyKey, tx.hash, responsePayload);
-      }
+      await recordSaleCompleted(effectiveIdempotencyKey, tx.hash, responsePayload);
 
       return NextResponse.json(responsePayload, { headers: rateHeaders });
     }
@@ -588,8 +670,11 @@ export async function POST(req: NextRequest) {
             },
           };
 
+          await recordSaleCompleted(effectiveIdempotencyKey, "0x_sandbox_simulated", responsePayload);
+
           return NextResponse.json(responsePayload, { headers: rateHeaders });
         } catch (simErr: any) {
+          await releaseSaleReservation(effectiveIdempotencyKey);
           if (tenantQuotaConsumed) {
             await refundTenantQuota(tenant.id, clientIp);
             tenantQuotaConsumed = false;
@@ -606,6 +691,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenantQuotaConsumed) {
         await refundTenantQuota(tenant.id, clientIp);
         tenantQuotaConsumed = false;
@@ -642,7 +728,7 @@ export async function POST(req: NextRequest) {
         await writeContract.sellQuantityWithSerialHash.staticCall(unitId, dispenseQty, childSerialHash);
       }
     } catch (simErr: any) {
-      if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+      await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenantQuotaConsumed) {
         await refundTenantQuota(tenant.id, clientIp);
         tenantQuotaConsumed = false;
@@ -659,10 +745,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (idempotencyKey) {
-      await recordSaleSubmitted(idempotencyKey, unitId, dispenseQty);
-    }
-
     let tx: any;
     try {
       tx = await withRelayerLock(() =>
@@ -676,7 +758,7 @@ export async function POST(req: NextRequest) {
       );
       txBroadcasted = true;
     } catch (broadcastErr) {
-      if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+      await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenantQuotaConsumed) {
         await refundTenantQuota(tenant.id, clientIp);
         tenantQuotaConsumed = false;
@@ -684,18 +766,29 @@ export async function POST(req: NextRequest) {
       throw broadcastErr;
     }
 
+    await recordSaleSubmitted(effectiveIdempotencyKey, unitId, dispenseQty, tx.hash, tx.nonce);
+
     const receipt = await tx.wait(1);
     if (!receipt || receipt.status === 0) {
+      await recordSaleFailed(effectiveIdempotencyKey, `Transaction reverted on-chain (txHash: ${tx.hash})`);
       throw new Error(`Transaction reverted on-chain (txHash: ${tx.hash})`);
     }
 
-    const soldUnitId = extractSoldUnitId(receipt, unitId);
+    const eventCheck = verifyAndExtractSoldUnit(receipt, unitId);
+    if (!eventCheck.confirmed) {
+      await recordSaleFailed(
+        effectiveIdempotencyKey,
+        `Transaction confirmed on-chain but UnitSold event was not emitted (txHash: ${tx.hash})`
+      );
+      throw new Error(`Transaction mined without UnitSold event (txHash: ${tx.hash})`);
+    }
+
     const responsePayload = {
       success: true,
       txHash: tx.hash,
       blockNumber: receipt?.blockNumber,
       unitId,
-      soldUnitId,
+      soldUnitId: eventCheck.soldUnitId,
       childSerial: dispenseQty < unitQuantity ? childSerial : undefined,
       dispensedQuantity: dispenseQty,
       remainingQuantity: unitQuantity - dispenseQty,
@@ -709,15 +802,17 @@ export async function POST(req: NextRequest) {
       timestamp: Math.floor(Date.now() / 1000),
     };
 
-    if (idempotencyKey) {
-      await recordSaleCompleted(idempotencyKey, tx.hash, responsePayload);
-    }
+    await recordSaleCompleted(effectiveIdempotencyKey, tx.hash, responsePayload);
 
     return NextResponse.json(responsePayload, { headers: rateHeaders });
   } catch (err: any) {
-    if (idempotencyKey) {
+    if (activeReservationKey) {
       try {
-        await recordSaleFailed(idempotencyKey, err.message || "Dispense transaction failed");
+        if (!txBroadcasted) {
+          await releaseSaleReservation(activeReservationKey);
+        } else {
+          await recordSaleFailed(activeReservationKey, err.message || "Dispense transaction failed");
+        }
       } catch {}
     }
     // SEC-P2-012 Quota Policy:
