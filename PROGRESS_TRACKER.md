@@ -1,10 +1,112 @@
-# PharmaTree Project Progress Tracker & Daily Audit Log
+# PharmaTree Project Progress Tracker & Verification Master
 
-> **Protocol Notice**: This document tracks the daily work completed and the remaining roadmap tasks for the PharmaTree platform. It is continuously updated upon every git commit and remote push.
+> **Protocol Notice**: This document tracks the implementation, CI testing, deployment, and live on-chain verification state for the PharmaTree platform across both public repositories (`ayonm95/Pharma` and `ayonm95/pharmatree`). It strictly adheres to the 5-Gate Hardening Architecture and 4-column verification rubric.
 
 ---
 
-## 1. Daily Work Completed Log
+## 1. Tracking Protocol & Status Rubric
+
+To ensure complete transparency and eliminate claims drift between repository source code and deployed production infrastructure, every task is tracked using four unambiguous verification states:
+
+| Column | Definition & Evidence Requirement |
+| :--- | :--- |
+| **Item** | Standardized hardening title and identifier (no raw exploit steps committed to public repos). |
+| **Implemented** | Git commit SHA where the code changes are committed in the repository. |
+| **CI-tested** | GitHub Actions CI run ID confirming all automated test suites passed. |
+| **Deployed** | Production deployment identifier: Vercel commit SHA or Ethereum Sepolia contract address. |
+| **Verified live** | Date and concrete verification evidence (API response, transaction hash, or Etherscan proof). |
+
+> [!IMPORTANT]
+> **Immutability Principle**: Solidity fixes committed in `511e9eb` (`SEC-P1-01`, `02`, `03`, `05`) cannot be live on-chain until **Contract v3** is deployed, as Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) was deployed to Sepolia on Nov 1, 2026. Never mark an on-chain item "Verified live" without a deployed contract address and on-chain transaction receipt.
+
+---
+
+## 2. Hardening Roadmap & Verification Matrix
+
+### 🔍 Gate 0: Reality Check (Read-Only Verification)
+*Objective: Establish ground truth across production Vercel deployment, Sepolia bytecode, forwarder contract, access control roles, and repository hygiene.*
+
+| Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Step 0.1: Confirm Live Site SHA & Health** | Pending | — | Vercel `063d1aa` (needs redeploy) | Pending live SHA verification via `/api/health` |
+| **Step 0.2: Chain Bytecode & Forwarder Diff** | Pending | — | Sepolia `0x3f8E...07Cc` | Pending Etherscan bytecode comparison |
+| **Step 0.3: Roles, Environment & Database Audit**| Pending | — | Sepolia `0x3f8E...07Cc` | Pending `hasRole` audit & DB scheme review |
+| **Step 0.4: Public Repository Hygiene Scan** | Completed (`aa7bd72`, `.gitignore`) | `41810341444` | Both public remotes | Nov 5, 2026: `.agents/` untracked, no absolute paths |
+
+---
+
+### 🛡️ Gate 1: Close Live Exposure (No Contract Changes Required)
+*Objective: Fix high-priority application-layer exposures, authenticate endpoints, enforce fail-closed security, and isolate concurrency locks.*
+
+| Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Step 1.1: Authenticate Incident Reads (SEC-P2-008)**<br>• Enforce tenant auth on `GET /api/pos/incident` (401 on missing)<br>• Omit GPS/notes; purge historical `lat`/`lng`/`notes` | Pending | — | Pending | Pending |
+| **Step 1.2: GS1 Digital Link Resolver (P3-07/08)**<br>• Clean design tokens (`--color-brand-primary`, `--color-bg-surface-elevated`)<br>• Domain-separated serialHash; unified 404s | Pending | — | Pending | Pending |
+| **Step 1.3: Rate Limits & Trusted Proxy IP (SEC-P2-005/006)**<br>• Pin `getClientIp()` to `x-vercel-forwarded-for`<br>• Upstash sliding window (30/min IP, 120/min tenant)<br>• Fail-closed 503 on Redis error in production | Pending | — | Pending | Pending |
+| **Step 1.4: Sales Concurrency Safety (SEC-P2-001 Redone)**<br>• `sales` table with unique index `one_inflight_sale_per_unit`<br>• Keyed on `(chain_id, contract_address, unit_id)` for pending sales<br>• 90-second lease with automated reconciler | `511e9eb` (Prelim) | `41810341444` | Pending DB Migration | Pending 10-parallel-request stress test |
+| **Step 1.5: Atomic Seal Guess Lockout (SEC-P1-06)**<br>• Atomic `INSERT ... ON CONFLICT DO UPDATE` in PostgreSQL<br>• Threshold locks (3 fails: 30s, 4 fails: 2m, 5 fails: 24h)<br>• Timing-safe HMAC comparison; non-existence oracle defense | Pending | — | Pending | Pending 20-parallel-guess stress test |
+| **Step 1.6: Fail-Closed Security State (SEC-P2-003/007)**<br>• Disallow in-memory / `.data/` fallbacks in production<br>• Return 503 `STORE_UNAVAILABLE` if Neon is unreachable<br>• Configure strict serverless pool parameters (`max: 1-2`) | Pending | — | Pending | Pending Neon outage mock test |
+| **Step 1.7: Remove Downgrade Paths & Bind Reset Signatures**<br>• Disallow `v1:` verifiers for non-demo units<br>• EIP-712 `ResetSeal(uint256 unitId, bytes32 nonce, uint256 deadline)`<br>• Validate signer is root manufacturer on same contract | `511e9eb` (Strict HMAC) | `41810341444` | Pending | Pending cross-contract signature replay test |
+| **Step 1.8: Key & Secret Rotation**<br>• Sepolia Safe 2-of-3 configured as Admin<br>• Regenerate demo seal secrets with unbiased Crockford Base32<br>• Clean Vercel production environment variables | Pending | — | Pending | Pending `hasRole` verification |
+| **Step 1.9: Correct Quota Accounting (SEC-P2-012)**<br>• Refund quota only on pre-broadcast infrastructure failure<br>• No refund if transaction was broadcast and reverted (gas burned)<br>• Static revert treated as client error | Pending | — | Pending | Pending failure-mode test matrix |
+| **Step 1.10: POS Confirmation & Pre-Sale Card (P3-01/03)**<br>• Visible 48px Confirm button alongside `Ctrl/Cmd + Enter`<br>• Pre-sale modal with 400ms activation delay bound to unit<br>• Prevent barcode scanner Enter from triggering checkout | `511e9eb` (Hotkey/Debounce) | `41810341444` | Pending | Pending Playwright scanner burst test |
+
+---
+
+### ⛓️ Gate 2: Contract v3 (Scope Freeze, Verification & Cutover)
+*Objective: Deploy hardened PharmaTree v3 to Sepolia with active role checks, administrative custody reassignment, AccessControlDefaultAdminRules, and full test matrix.*
+
+| Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Step 2.1: Scope Freeze & Forwarder Decision**<br>• Bundle `SEC-P1-01`, `02`, `03`, `05` + v3 specifications<br>• Upgrade forwarder to `ERC2771Forwarder` (with deadline) | In Progress | — | Pending | Pending architectural sign-off |
+| **Step 2.2: Implement v3 Smart Contract**<br>• Active caller role required on all custody mutations<br>• Reassignment lifecycle (`propose`, `execute`, `cancel`, `expire`)<br>• `AccessControlDefaultAdminRules` with Safe multisig Admin<br>• Universal QA/Admin batch recall & unrecall hierarchy<br>• Batch child packing constraints ($\le 25$, strict $\Sigma Q \le parentQty$) | `511e9eb` (P1 source) | `41810341444` | Pending Deploy | Pending contract compilation & size check |
+| **Step 2.3: Table-Driven Negative Test Matrix**<br>• Mutating function $\times$ caller state $\times$ unit state<br>• Invariant testing: $\Sigma Q$ conservation, Sold terminality | `511e9eb` (4 P1 tests) | `41810341444` | Local Hardhat | Pending comprehensive matrix expansion |
+| **Step 2.4: Static Analysis & Gas Profiling**<br>• Slither automated vulnerability scanning (zero high/med)<br>• Gas reporter & contract bytecode size $< 24,576$ bytes | Pending | — | Local | Pending Slither audit report |
+| **Step 2.5: Deploy & Seed Sepolia v3**<br>• Deploy from clean EOA with Safe as Admin<br>• Seed demo units with domain-separated hashes (`PT1`)<br>• Verify contract on Sepolia Etherscan with standard JSON | Pending | — | Pending Sepolia Address | Pending Etherscan verification |
+| **Step 2.6: Production Cutover**<br>• Update contract/forwarder addresses in Vercel & repo<br>• Execute live smoke test on units #1, #8, #10 and POS | Pending | — | Pending | Pending live verification report |
+
+---
+
+### 🎨 Gate 3: UI and Accessibility
+*Objective: Eliminate WCAG accessibility violations, prevent layout shift, and provide resilient visual/audio feedback.*
+
+| Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Step 3.1: Safety-Critical UI & A11y Remediation**<br>• "Enable alerts" audio banner unlocking AudioContext<br>• Contrast fix: `--color-text-subtle` $\ge 4.5:1$ (WCAG AA)<br>• Fixed camera `aspect-ratio` and reserved height (CLS $\le 0.1$)<br>• Live `role="timer"` lockout countdown display | Pending | — | Pending | Pending Playwright `@axe-core` & Lighthouse CI |
+
+---
+
+### 📚 Gate 4: Documentation, Tracker & CI Protection
+*Objective: Eliminate all documentation drift, automate doc generation, protect branches, and calibrate public claims.*
+
+| Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Step 4.1: Synchronize Documentation Drift**<br>• Remove deprecated terms (`UNREGISTERED_ID`, `ALLOW_LEGACY`)<br>• Align packaging level enum (Pallet, Case, Pack)<br>• Script `scripts/gen-docs.ts` and `npm run docs:check` | Pending | — | Both remotes | Pending automated drift check |
+| **Step 4.2: Continuous Tracker Maintenance**<br>• Adopt 4-column rubric across all items<br>• Untrack machine-local files (`.agents/`, `scratch/`, `.codebase-memory/`) | Completed (`aa7bd72`, Nov 5) | `41810341444` | Both remotes | Nov 5, 2026: Untracked and verified |
+| **Step 4.3: GitHub Branch Protection & Automated CI Gates**<br>• Require PRs on `main` across both public repositories<br>• Mandate checks: Hardhat, Vitest, Lint, Build, Gitleaks, Slither, Axe | Pending | — | GitHub Settings | Pending GitHub repo ruleset activation |
+| **Step 4.4: Public Claims Calibration**<br>• Accurately claim "Security Review" and exact test metrics<br>• Deprecation notice on v2 pointing to v3<br>• Synchronize resumes/CVs upon project completion | Pending | — | Public Repos | Pending final project delivery |
+
+---
+
+## 3. Appendix: Definition of Done Checklist
+
+- [ ] **Gate 0**: Production Vercel commit SHA contains `511e9eb`; Sepolia bytecode and forwarder comparison notes recorded; live roles, environment, and DB schema audited; repository scan clean.
+- [ ] **Gate 1**: `GET /api/pos/incident` returns 401 unauthenticated; historical GPS purged; GS1 resolver passes Axe contrast checks; Redis rate limits active; unique index on in-flight unit sales verified with 10-thread concurrency test; PostgreSQL atomic lockout active; fail-closed on DB errors; EIP-712 seal reset implemented; Safe Admin initialized; POS pre-sale card verified.
+- [ ] **Gate 2**: Contract v3 scope frozen; full negative test matrix and invariant suite green; Slither returns zero high/medium issues; contract size $< 24\text{ KB}$; deployed and verified on Sepolia; production cutover complete.
+- [ ] **Gate 3**: `@axe-core/playwright` reports zero critical accessibility violations; Lighthouse CI reports accessibility $\ge 0.9$ and $\text{CLS} \le 0.1$; keyboard navigation functional on all POS and consumer flows.
+- [ ] **Gate 4**: Documentation drift eliminated; `npm run docs:check` runs on CI; branch protection active on both remotes; public resume updated upon verified project completion.
+
+---
+
+## 4. Chronological Work Completed Log
+
+### 📅 November 5, 2026
+- **Tracking Architecture Alignment & Machine-Local Cleanup**:
+  - Incorporated *PharmaTree Hardening Guide: Step-by-Step Implementation, Security Checks and Verification* into canonical `PROGRESS_TRACKER.md`.
+  - Adopted 4-column verification rubric (`Item | Implemented | CI-tested | Deployed | Verified live`).
+  - Untracked 26 machine-local files across `.agents/` and `backend/.agents/` via `git rm -r --cached`.
+  - Updated `.gitignore` to strictly ignore `.agents/`, `scratch/`, and `.codebase-memory/`.
+  - Confirmed zero absolute paths in `AGENTS.md` and `CLAUDE.md`.
 
 ### 📅 November 4, 2026
 - **Phase 1 Remediation Execution [COMPLETED & VERIFIED]**:
@@ -33,10 +135,6 @@
   - Validated live Vercel deployment `https://pharmatree.vercel.app` (Deployment ID: `dpl_AngfswNMzKVXwsDQMGa5F3Wtqkyj`, Commit: `063d1aa`).
   - Executed end-to-end automated audit suite `scratch/full_app_audit.ts`: 19/19 checks passed (100% success rate).
   - Verified gasless meta-transaction relaying, EIP-712 forwarder signatures, Crockford Base32 HMAC physical seals, GS1 Digital Link resolvers, and incident reporting.
-- **Multi-Agent Comprehensive Security & UI/UX Audit**:
-  - Deployed `teamwork` orchestration swarm across 3 exploration pillars (Pillar 1: Smart Contracts/Crypto, Pillar 2: Backend API/Infra, Pillar 3: Frontend UI/UX).
-  - Compiled Master Audit Report (`.agents/teamwork/orchestrator/MASTER_AUDIT_REPORT.md`): identified 44 total findings (4 Critical, 14 High, 12 Medium, 14 Usability/Polish).
-  - Formulated 3-Phase Prioritized Remediation Roadmap.
 
 ### 📅 November 1, 2026
 - **Smart Contract v2 Deployment & Sepolia Verification**:
@@ -62,64 +160,3 @@
   - Built EIP-2771 meta-transaction forwarder for gasless retail dispensing.
   - Created POS kiosk UI (`frontend/src/app/pos/page.tsx`) and consumer verification interface (`frontend/src/app/verify/page.tsx`).
   - Integrated GS1-128 barcode parsing and GS1 Digital Link standard routing (`/01/{gtin}/10/{lot}/21/{serial}`).
-
----
-
-## 2. Tasks Remaining to Be Accomplished (Roadmap)
-
-### 🟢 Phase 1: Immediate Critical Security & Ergonomic Patches (COMPLETED)
-- [x] **SEC-P1-01 [Smart Contract]**: Add `isAdministrativeReassignment` guard in `PharmaTree.sol` to prevent revoked custodians from canceling timelocked recovery via `cancelTransfer`.
-- [x] **SEC-P1-02 & SEC-P1-03 [Smart Contract]**: Add caller role checks, non-recalled batch validation, and unexpired unit assertions to `createChildUnitsBatch`.
-- [x] **SEC-P1-05 [Smart Contract]**: Reorder role checks in `recallRoot` so Admin/QA can recall competitor/third-party batches without `Manufacturer can only recall own batches` revert.
-- [x] **SEC-P2-002 [Crypto/Verification]**: Remove insecure `cleanSecret.length >= 8` bypass heuristic in `frontend/src/lib/tierEvaluator.ts`; strictly enforce HMAC Crockford Base32 verification.
-- [x] **SEC-P2-001 [Backend API]**: Implement atomic `reserveSaleIdempotencyKey` in `frontend/src/lib/db.ts` and acquire lock upfront in `frontend/src/app/api/pos/sell/route.ts` to eliminate TOCTOU checkout race conditions.
-- [x] **P3-01 & P3-02 [Frontend POS]**: Eliminate 1,500ms hard scanner throttle in `frontend/src/app/pos/page.tsx`, isolate barcode keystroke listener from text inputs, and only debounce identical payloads.
-- [x] **P3-03 [Frontend POS]**: Replace bare unconfirmed `Spacebar` checkout trigger with `Ctrl + Enter` (or `Cmd + Enter`) hotkey and explicit confirmation guard.
-- [x] **Test & Verification**: Run complete Hardhat (`npm test`) and Vitest (`npm run test:frontend`) suites to verify zero regressions (162/162 tests passing).
-- [x] **Documentation & Push**: Update `README.md`, `PROJECT_DOCUMENTATION.md`, commit with conventional commit message, and push to Git remotes (`origin` and `public-repo`).
-
----
-
-### 🟡 Phase 2: High-Priority Security & Edge Infrastructure Hardening (NEXT UP)
-- [ ] **SEC-P2-003 & SEC-P2-007 [Database & Fallbacks]**:
-  - File: `frontend/src/lib/db.ts`
-  - Action: Configure strict Neon connection pool parameters (`max: 10`, `connectionTimeoutMillis: 5000`, `idleTimeoutMillis: 30000`).
-  - Action: Enforce fail-closed semantics on critical security functions (`consumeResetNonceDb`, `withRelayerLock`). Disallow silent fallbacks to local memory for administrative nonce replays.
-- [ ] **SEC-P1-06 [Database/Rate-Limiting]**:
-  - File: `frontend/src/lib/db.ts`
-  - Action: Implement atomic PostgreSQL `UPDATE ... SET failed_attempts = failed_attempts + 1` upsert on seal guess attempts to eliminate read-modify-write race conditions in brute-force lockouts.
-- [ ] **SEC-P2-005 & SEC-P2-006 [Edge & Rate Limiting]**:
-  - File: `frontend/src/lib/rateLimit.ts` & `frontend/src/app/api/pos/sell/route.ts`
-  - Action: Enforce proxy-pinned IP extraction using `x-vercel-forwarded-for` or the rightmost trusted proxy hop from `x-forwarded-for` to prevent header spoofing.
-  - Action: Connect `/api/pos/sell` to distributed Upstash Redis rate limiting when configured.
-- [ ] **SEC-P1-04 [Smart Contract Access Control]**:
-  - File: `backend/contracts/PharmaTree.sol`
-  - Action: Override OpenZeppelin `grantRole` and `revokeRole` to mandate two-step administrative timelocks for role modifications, preventing instantaneous rogue role escalation.
-- [ ] **SEC-P2-008 [API Endpoint Protection]**:
-  - File: `frontend/src/app/api/pos/incident/route.ts`
-  - Action: Require valid tenant API key (`X-Tenant-Key`) on `GET /api/pos/incident` to stop unauthenticated public harvesting of dispensary GPS locations and forensic notes.
-- [ ] **SEC-P2-012 [Tenant Quota Integrity]**:
-  - File: `frontend/src/app/api/pos/sell/route.ts`
-  - Action: Implement atomic quota refund/rollback if an on-chain transaction reverts during execution.
-
----
-
-### 🔵 Phase 3: UI/UX, Design Tokens & Motion Engineering (QUEUED)
-- [ ] **P3-04 [Sensory Audio Feedback]**:
-  - File: `frontend/src/app/pos/page.tsx`, `frontend/src/lib/audio-alerts.ts`
-  - Action: Handle browser autoplay policy restrictions with an explicit "Enable Audio Alerts" action banner to unlock the Web AudioContext cleanly.
-- [ ] **P3-05 & P3-06 [Consumer Trust Stepper & Interactive Seal]**:
-  - File: `frontend/src/app/verify/page.tsx`
-  - Action: Redesign verification flow into a 4-stage consumer trust stepper (Scan GS1 -> Blockchain Lookup -> 2FA Scratch Seal -> Dispense Verdict).
-  - Action: Replace plain `<input>` with an interactive scratch-reveal canvas component providing tactile haptic and sound feedback. Add live countdown timer during lockout.
-- [ ] **P3-07 & P3-08 [Design Tokens & GS1 Resolver]**:
-  - Files: `frontend/src/app/01/[gtin]/10/[lot]/21/[serial]/page.tsx`, `frontend/src/styles/tokens.css`
-  - Action: Rewrite GS1 Digital Link resolver to use native design tokens instead of unconfigured Tailwind utility classes.
-  - Action: Define `--color-brand-primary` and `--color-bg-surface-elevated` tokens in `tokens.css`.
-- [ ] **P3-09 & P3-10 [Accessibility & Button Micro-Interactions]**:
-  - Files: `frontend/src/styles/tokens.css`, `frontend/src/components/ui/Button.tsx`
-  - Action: Raise `--color-text-subtle` contrast from 2.6:1 to >= 4.5:1 (WCAG AA). Implement CSS hover/active transition states.
-- [ ] **P3-11 & P3-14 [Motion & Performance]**:
-  - Files: `frontend/src/app/pos/page.tsx`, `frontend/src/app/verify/page.tsx`
-  - Action: Add layout-preserving skeleton placeholders to eliminate Cumulative Layout Shift (CLS > 0.25).
-  - Action: Build scrollytelling provenance journey animation on the consumer portal.
