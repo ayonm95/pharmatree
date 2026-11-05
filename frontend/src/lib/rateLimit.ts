@@ -10,10 +10,6 @@ interface RateLimitRecord {
 // In-memory sliding-window store
 const rateLimitStore = new Map<string, RateLimitRecord>();
 
-export function resetRateLimitStore(): void {
-  rateLimitStore.clear();
-}
-
 // Periodic garbage collection every 2 minutes
 const CLEANUP_INTERVAL_MS = 2 * 60 * 1000;
 let lastCleanup = Date.now();
