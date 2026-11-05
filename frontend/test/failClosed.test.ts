@@ -29,6 +29,27 @@ registerTenantInMemory({
   status: "active",
 });
 
+// Mock getPharmaTreeContract to satisfy role checks in failClosed tests
+let mockContractSignerAddress = "";
+vi.mock("@/lib/pharmaTree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pharmaTree")>();
+  return {
+    ...actual,
+    getPharmaTreeContract: (target: string, runner?: any) => {
+      return {
+        target,
+        runner,
+        hasRole: () => Promise.resolve(true),
+        getUnitDetails: () => Promise.resolve({
+          manufacturer: mockContractSignerAddress || "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          status: 0,
+        }),
+        admin: () => Promise.resolve(mockContractSignerAddress || "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"),
+      } as unknown as ethers.Contract;
+    },
+  };
+});
+
 // Mock Neon Pool that throws connectivity errors
 const failingNeonPool: any = {
   query: vi.fn().mockRejectedValue(new Error("Neon connection failed: simulated database outage")),
@@ -76,9 +97,10 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
       setMockNeonPool(failingNeonPool);
 
       const wallet = ethers.Wallet.createRandom();
+      mockContractSignerAddress = wallet.address;
       const unitId = 101;
-      const nonce = "unique-failclosed-nonce-" + Date.now();
-      const timestamp = Date.now();
+      const nonce = ethers.hexlify(ethers.randomBytes(32));
+      const deadline = Math.floor(Date.now() / 1000) + 300;
 
       const domain = {
         name: "PharmaTree",
@@ -87,18 +109,16 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
         verifyingContract: "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc",
       };
       const types = {
-        ResetSealLockout: [
+        ResetSeal: [
           { name: "unitId", type: "uint256" },
-          { name: "callerAddress", type: "address" },
-          { name: "nonce", type: "string" },
-          { name: "timestamp", type: "uint256" },
+          { name: "nonce", type: "bytes32" },
+          { name: "deadline", type: "uint256" },
         ],
       };
       const value = {
         unitId,
-        callerAddress: wallet.address,
         nonce,
-        timestamp,
+        deadline,
       };
 
       const signature = await wallet.signTypedData(domain, types, value);
@@ -114,7 +134,7 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
           callerAddress: wallet.address,
           signature,
           nonce,
-          timestamp,
+          deadline,
         }),
       });
 

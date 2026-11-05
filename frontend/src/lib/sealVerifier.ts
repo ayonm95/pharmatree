@@ -267,18 +267,29 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     }
   }
 
-  // 4. Scheme 1: Crockford Base32 HMAC check with timingSafeEqual & version parsing (v1 & v2)
+  // 4. Scheme 1/2: Crockford Base32 HMAC check with timingSafeEqual & version parsing (v1 & v2)
   if (seal?.verifier) {
-    // Restrict legacy v1: HMAC verifiers strictly to DEMO_LEGACY_ALLOWLIST (units 1-10) with DEMO_SANDBOX_ENABLED or explicit opt-in
+    const isDemoUnit = numId >= 1 && numId <= 10;
+    const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
+    const isDemoSandbox = isDemoUnit && isSandbox;
+
+    // Restrict legacy v1: HMAC verifiers strictly to DEMO_LEGACY_ALLOWLIST (units 1-10) with DEMO_SANDBOX_ENABLED
     if (seal.verifier.startsWith("v1:")) {
-      const isDemoUnit = numId >= 1 && numId <= 10;
-      const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
-      const allowLegacy = process.env.ALLOW_LEGACY_SEALS === "true";
-      if (!((isDemoUnit && isSandbox) || allowLegacy)) {
+      if (!isDemoSandbox) {
         return {
           valid: false,
           state: "invalid",
-          message: "Legacy v1 verifier rejected. System requires domain-separated v2 seal verifier.",
+          message: "Legacy v1: verifier rejected for non-demo unit. System requires domain-separated v2: seal verifier.",
+          failedAttempts: 1,
+          scheme: 1,
+        };
+      }
+    } else if (!seal.verifier.startsWith("v2:")) {
+      if (!isDemoSandbox) {
+        return {
+          valid: false,
+          state: "invalid",
+          message: "Legacy unversioned verifier rejected for non-demo unit. System requires domain-separated v2: seal verifier.",
           failedAttempts: 1,
           scheme: 1,
         };
