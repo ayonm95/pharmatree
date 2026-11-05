@@ -615,6 +615,7 @@ function VerifyContent() {
           unitId: Number(activeUnitId),
           scratchSecret: scratchInput.trim(),
           serial: serialParam,
+          audience: "consumer",
         }),
       });
       const data = await res.json();
