@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
-import { checkAndIncrementVendorQuotaDb } from "./db";
+import { checkAndIncrementVendorQuotaDb, refundVendorQuotaDb } from "./db";
 
 interface RateLimitRecord {
   timestamps: number[];
@@ -9,6 +9,10 @@ interface RateLimitRecord {
 
 // In-memory sliding-window store
 const rateLimitStore = new Map<string, RateLimitRecord>();
+
+export function resetRateLimitStore(): void {
+  rateLimitStore.clear();
+}
 
 // Periodic garbage collection every 2 minutes
 const CLEANUP_INTERVAL_MS = 2 * 60 * 1000;
@@ -280,6 +284,13 @@ export async function checkVendorDailyQuota(
 
   // Fallback to durable Postgres database (with in-memory fallback)
   return checkAndIncrementVendorQuotaDb(cleanVendor, limit);
+}
+
+/**
+ * Refunds a daily transaction quota for an authenticated vendor wallet on pre-broadcast failure
+ */
+export async function refundVendorDailyQuota(vendorAddress: string): Promise<void> {
+  return refundVendorQuotaDb(vendorAddress);
 }
 
 /**
