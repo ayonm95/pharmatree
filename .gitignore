@@ -35,6 +35,10 @@ frontend/out/
 *.sln
 *.sw?
 .codebase-memory/
+.agents/
+backend/.agents/
+frontend/.agents/
+scratch/
 
 # Logs
 logs/
