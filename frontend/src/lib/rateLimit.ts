@@ -44,27 +44,80 @@ export interface RateLimitResult {
 }
 
 /**
- * Normalizes an IP address. IPv4 addresses are returned trimmed.
+ * Normalizes an IP address. IPv4 addresses are returned trimmed with ports stripped.
  * IPv6 addresses are bucketed into their /64 network CIDR prefix to prevent
  * attackers rotating through 2^64 host addresses within the same subnet to bypass rate limits.
  */
 export function normalizeIp(rawIp: string): string {
-  const ip = rawIp.trim();
-  if (!ip.includes(":")) {
-    return ip;
+  if (!rawIp || typeof rawIp !== "string") return "127.0.0.1";
+  let ip = rawIp.trim();
+  if (!ip) return "127.0.0.1";
+
+  // Check IPv4-mapped IPv6, e.g. ::ffff:198.51.100.55
+  if (ip.toLowerCase().startsWith("::ffff:")) {
+    ip = ip.slice(7);
   }
-  const cleanIp = ip.replace(/^\[|\](:\d+)?$/g, "");
+
+  // Strip enclosing brackets and trailing port from IPv6, e.g. [2001:db8::1]:8080
+  if (ip.startsWith("[")) {
+    ip = ip.replace(/^\[(.*?)\](:\d+)?$/, "$1");
+  }
+
+  // Check IPv4 (with optional port, e.g. 198.51.100.55:44321)
+  const ipv4WithPortMatch = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::\d+)?$/);
+  if (ipv4WithPortMatch) {
+    const octets = [
+      Number(ipv4WithPortMatch[1]),
+      Number(ipv4WithPortMatch[2]),
+      Number(ipv4WithPortMatch[3]),
+      Number(ipv4WithPortMatch[4]),
+    ];
+    const allValid = octets.every((o) => o >= 0 && o <= 255);
+    if (!allValid) {
+      return "127.0.0.1";
+    }
+    return `${octets[0]}.${octets[1]}.${octets[2]}.${octets[3]}`;
+  }
+
+  // If it doesn't contain colon, it's not IPv6 either
+  if (!ip.includes(":")) {
+    return "127.0.0.1";
+  }
+
+  // IPv6 validation & bucketing to /64
+  const cleanIp = ip;
+  // Check if valid hex/colons
+  if (!/^[0-9a-fA-F:]+$/.test(cleanIp)) {
+    return "127.0.0.1";
+  }
+
   const parts = cleanIp.split("::");
+  if (parts.length > 2) {
+    return "127.0.0.1";
+  }
+
   let segments: string[] = [];
   if (parts.length === 1) {
     segments = cleanIp.split(":");
+    if (segments.length !== 8) {
+      return "127.0.0.1";
+    }
   } else {
     const left = parts[0] ? parts[0].split(":") : [];
     const right = parts[1] ? parts[1].split(":") : [];
     const missing = 8 - (left.length + right.length);
-    const middle = Array(Math.max(0, missing)).fill("0");
+    if (missing < 0) return "127.0.0.1";
+    const middle = Array(missing).fill("0");
     segments = [...left, ...middle, ...right];
   }
+
+  // Verify all segments are valid 1-4 hex characters
+  for (const seg of segments) {
+    if (!/^[0-9a-fA-F]{1,4}$/.test(seg)) {
+      return "127.0.0.1";
+    }
+  }
+
   const prefix64 = segments
     .slice(0, 4)
     .map((s) => s.padStart(4, "0").toLowerCase())
@@ -113,7 +166,8 @@ export function getClientIp(req: NextRequest): string {
       req.headers.get("x-forwarded-for");
   }
 
-  const selected = rawIp ? rawIp.split(",")[0].trim() : "127.0.0.1";
+  const firstToken = rawIp ? rawIp.split(",")[0].trim() : "";
+  const selected = firstToken || "127.0.0.1";
   return normalizeIp(selected);
 }
 
@@ -189,6 +243,19 @@ export async function checkRateLimitAsync(
       }
 
       const res = await limiter.limit(identifier);
+
+      // Anti-Fail-Open Trap: A timeout must NOT be treated as allowed when failClosed or on protected routes
+      if ((res as any).reason === "timeout" && (process.env.NODE_ENV === "production" || failClosed || prefix.startsWith("pos-sell"))) {
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          reset: Math.ceil(Date.now() / 1000) + 60,
+          retryAfter: 60,
+          redisError: true,
+        };
+      }
+
       const resetSeconds = Math.ceil(res.reset / 1000);
       const retryAfter = Math.max(1, Math.ceil((res.reset - Date.now()) / 1000));
 
