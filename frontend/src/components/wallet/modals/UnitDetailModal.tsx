@@ -8,6 +8,7 @@ import { CopyableHash } from "@/components/ui/CopyableHash";
 import { UnitRecord } from "@/types/pharmatree";
 import { unitLevelToName } from "@/lib/pharmaTree";
 import { formatDate } from "@/lib/format";
+import { getTransferBadgeState } from "@/lib/statusFormatters";
 import { QrCode, CheckCircle, XCircle, RotateCcw } from "lucide-react";
 
 interface UnitDetailModalProps {
@@ -90,7 +91,11 @@ export function UnitDetailModal({
           <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-muted)" }}>
             Current State
           </span>
-          <StatusBadge status={unit.status} />
+          <StatusBadge
+            status={unit.status}
+            label={getTransferBadgeState(unit, account).label}
+            variant={getTransferBadgeState(unit, account).variant}
+          />
         </div>
 
         {/* Details List */}

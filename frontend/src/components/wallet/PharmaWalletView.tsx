@@ -113,13 +113,42 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
           </section>
 
           {pendingIncoming.length > 0 && (
-            <div style={{ padding: "var(--space-3) var(--space-4)", borderRadius: "var(--radius-control)", backgroundColor: "var(--color-warning-subtle)", border: "1px solid var(--color-warning-border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--space-3)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-warning)", fontSize: "var(--text-sm)" }}>
-                <AlertTriangle size={18} />
-                <strong>Action Required:</strong>
-                <span>{pendingIncoming.length} transfer{pendingIncoming.length === 1 ? "" : "s"} awaiting your confirmation.</span>
+            <div
+              role="alert"
+              style={{
+                padding: "var(--space-3) var(--space-4)",
+                borderRadius: "var(--radius-control)",
+                backgroundColor: "var(--color-warning-subtle)",
+                border: "1px solid var(--color-warning-border)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--space-3)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "var(--space-2)",
+                  color: "var(--color-warning-fg)",
+                  fontSize: "var(--text-sm)",
+                }}
+              >
+                <AlertTriangle size={18} style={{ color: "var(--color-warning)", flexShrink: 0 }} aria-hidden="true" />
+                <strong style={{ color: "var(--color-warning-fg)" }}>Action Required:</strong>
+                <span style={{ color: "var(--color-warning-fg)" }}>
+                  {pendingIncoming.length} transfer{pendingIncoming.length === 1 ? "" : "s"} awaiting your confirmation.
+                </span>
               </div>
-              <Button variant="secondary" size="sm" onClick={() => setNotifOpen(true)}>Review Batches</Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setNotifOpen(true)}
+                style={{ borderColor: "var(--color-warning-border)" }}
+              >
+                Review Batches
+              </Button>
             </div>
           )}
 

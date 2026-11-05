@@ -22,7 +22,7 @@
 - **Role-Based Access Control (RBAC)**: On-chain authorization for **Admin**, **Manufacturer**, **Handler** (Distributor, Wholesaler), **Dispenser** (Hospital, Pharmacy), and **QA Auditor** roles. Compromised entities can be revoked immediately, freezing their on-chain custody and dispensing privileges. To prevent administrative seizure, orphaned stock can only be reassigned through a strict multi-party workflow: an independent **QA Auditor** proposes (`proposeReassignment`), the **Admin** executes (`executeReassignment`) after a 1-hour timelock, and the target **Handler** must explicitly accept (`acceptTransfer`). Neither Admin nor QA can assign stock to themselves.
 - **Hierarchical Lineage Tracking**: Models pharmaceutical packaging hierarchy:
   $$\text{Container} \longrightarrow \text{Shipment} \longrightarrow \text{Batch} \longrightarrow \text{Box} \longrightarrow \text{Individual Item}$$
-- **Two-Party Custody Handshake & Audit Trail**: Inbound shipments require mutual acceptance by the authorized recipient. Receivers can reject damaged or compromised shipments, recording an immutable audit trail (`TransferRejected`). Quarantined stock can only be cleared back to active status through verifiable QA audit clearance (`clearRejected(unitId, evidenceHash)`).
+- **Two-Party Custody Handshake & Audit Trail**: Inbound shipments require mutual acceptance by the authorized recipient. In-transit custody handshakes display role-adaptive status indicators: designated recipients view **Awaiting Transfer Acceptance**, while senders and general handlers view **Pending Transfer Acceptance**, preventing premature or misleading "Transferred" state indicators while shipments await confirmation. Receivers can reject damaged or compromised shipments, recording an immutable audit trail (`TransferRejected`). Quarantined stock can only be cleared back to active status through verifiable QA audit clearance (`clearRejected(unitId, evidenceHash)`).
 - **Inventory Partitioning**: Supports fractional custody transfers (`initiatePartialTransfer`) and partial retail dispensing (`sellQuantityWithSerialHash`), preserving sender remainders while detaching new child units with unique off-chain serial hashes and on-chain collision checks.
 - **Vendor POS Scanner Terminal (`/pos`)**: High-throughput kiosk scanner for retail dispensaries. Features confirmed checkout (`Ctrl + Enter` / `Cmd + Enter`), intelligent payload-aware debouncing (1200ms identical scan debounce, 250ms optical bounce guard), collapsible tamper-seal inspection, dual camera/USB-wedge barcode listeners, atomic idempotency locking, gasless relayer execution, Web Audio feedback, child unit QR label emission for partial sales, and quarantine incident telemetry.
 - **Role-Adaptive Verification Portal (`/verify`)**: 4-Stage visual supply chain journey stepper (`Genesis` -> `Handshakes` -> `POS` -> `Patient Verification`). Connected handlers can accept/reject shipments in 1 click; consumers receive clear guidance driven by physical scratch-off tamper seal verification, distinguishing legitimate prescription rescans from potential cloning.
@@ -183,10 +183,11 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (208 Automated Tests Passing)
+## 🧪 Testing & Validation (265 Automated Tests Passing)
 
-The monorepo maintains **208 automated tests passing** (47 Hardhat smart contract & invariant tests + 161 Vitest frontend API security, concurrency & evaluator tests):
+The monorepo maintains **265 automated tests passing** (93 Hardhat smart contract & invariant tests + 172 Vitest frontend API security, concurrency, evaluator & UI/UX tests):
 
+- **Transfer Status Semantics & Dark Alert Contrast (`statusBadgeAndAlert.test.ts`)**: Role-adaptive status badge state machine ("Awaiting Transfer Acceptance" for pending receiver vs "Pending Transfer Acceptance" for sender), elimination of premature "Transferred" displays, dark-mode semantic warning tokens in `tokens.css`, non-glare container luminance ($L \le 0.15$), and WCAG 2.1 AA text contrast validation ($\ge 4.5:1$).
 - **Smart Contract & Invariant Suite (Hardhat)**: Mass conservation ($\Sigma Q \le parentQty$), EIP-712 meta-transactions, ERC-2771 trusted forwarder isolation, custody transfer two-party handshakes, QA audit rejected state clearances, and GS1 Digital Link parsing.
 - **Sales Concurrency & Event-Driven MINED (`salesConcurrency.test.ts`)**: PostgreSQL partial unique index `one_inflight_sale_per_unit`, 10-concurrent-request mutex, 90s lease lazy reconciliation, event-driven confirmation on `UnitSold` topic `0xb8da...d5c1`, relayer nonce advancement invariant before freeing units, and POS 409 exponential backoff retries.
 - **POS Kiosk Confirmation & Scanner Protection (`posConfirmation.test.ts`)**: Hardware barcode scanner trailing Enter key suppression, pre-sale verification card (`data-testid="pos-presale-card"`), 400ms activation safety delay, and accessible 48px touch kiosk buttons.
@@ -196,13 +197,13 @@ The monorepo maintains **208 automated tests passing** (47 Hardhat smart contrac
 - **GS1 Digital Link & Incident Telemetry (`gs1Resolver.test.ts`, `incidentApi.test.ts`)**: GS1 resolver URI parsing, domain-separated serial hashing, unified 404 responses, authenticated incident reads, and GPS redaction.
 
 ```bash
-# Run all smart contract and invariant tests
+# Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run frontend API security, concurrency, and evaluator tests (161 tests)
+# Run frontend API security, concurrency, evaluator, and UI/UX tests (172 tests)
 npm run test:frontend
 
-# Run full monorepo test suite (208 tests)
+# Run full monorepo test suite (265 tests)
 npm run test:all
 
 # Run linter and type-checking

@@ -10,6 +10,7 @@ import { UnitRecord, HistoryEntry } from "@/types/pharmatree";
 import { unitLevelToName } from "@/lib/pharmaTree";
 import { formatDate } from "@/lib/format";
 import { getPartitionBranchStats } from "@/lib/lineage";
+import { getTransferBadgeState } from "@/lib/statusFormatters";
 import { Package, ChevronDown, ChevronRight, QrCode, FileText } from "lucide-react";
 
 interface InventoryTabProps {
@@ -148,17 +149,30 @@ export function InventoryTab({
                   .filter((c) => (c.status === 0 || c.status === 3) && c.currentOwner.toLowerCase() === mfrAddress)
                   .reduce((sum, c) => sum + Number(c.quantity), 0);
                 const hasSoldPortion = lineage.some((c) => c.status === 2);
-                const hasTransferredPortion = lineage.some((c) => c.currentOwner.toLowerCase() !== mfrAddress);
+                const hasPendingPortion = lineage.some((c) => c.status === 1);
+                const hasTransferredPortion = lineage.some(
+                  (c) => c.status === 0 && c.currentOwner.toLowerCase() !== mfrAddress
+                );
 
-                batchStatusText = currentQuantity === totalQuantity
-                  ? "In stock"
-                  : currentQuantity > 0
-                  ? "Partially transferred"
-                  : hasSoldPortion
-                  ? "Sold"
-                  : hasTransferredPortion
-                  ? "Transferred"
-                  : "Active";
+                if (unit.status === 1) {
+                  batchStatusText = getTransferBadgeState(unit, account).label;
+                } else if (currentQuantity === totalQuantity) {
+                  batchStatusText = "In stock";
+                } else if (currentQuantity > 0) {
+                  batchStatusText = hasPendingPortion
+                    ? "Partially transferred"
+                    : hasTransferredPortion
+                    ? "Partially transferred"
+                    : "In stock";
+                } else if (hasSoldPortion && !hasTransferredPortion) {
+                  batchStatusText = "Sold";
+                } else if (hasPendingPortion && !hasTransferredPortion) {
+                  batchStatusText = getTransferBadgeState(unit, account).label;
+                } else if (hasTransferredPortion) {
+                  batchStatusText = "Transferred";
+                } else {
+                  batchStatusText = "Active";
+                }
               } else {
                 // Connected user is Handler / Custody Holder
                 const ownedQuantity = lineage
@@ -167,14 +181,19 @@ export function InventoryTab({
                 currentQuantity = ownedQuantity;
 
                 const hasSoldPortion = lineage.some((c) => c.status === 2);
+                const hasPendingPortion = lineage.some((c) => c.status === 1);
                 const hasTransferredPortion = lineage.some(
-                  (c) => c.currentOwner.toLowerCase() !== lowerAccount && c.status !== 3
+                  (c) => c.status === 0 && c.currentOwner.toLowerCase() !== lowerAccount
                 );
 
-                if (ownedQuantity === totalQuantity && unit.status === 0) {
+                if (unit.status === 1) {
+                  batchStatusText = getTransferBadgeState(unit, account).label;
+                } else if (ownedQuantity === totalQuantity && unit.status === 0) {
                   batchStatusText = "In stock";
                 } else if (ownedQuantity > 0) {
-                  batchStatusText = hasTransferredPortion
+                  batchStatusText = hasPendingPortion
+                    ? "Partially in transit"
+                    : hasTransferredPortion
                     ? "Partially transferred"
                     : hasSoldPortion
                     ? "Partially sold"
@@ -183,8 +202,8 @@ export function InventoryTab({
                   batchStatusText = "Sold";
                 } else if (hasTransferredPortion) {
                   batchStatusText = "Transferred";
-                } else if (unit.status === 1) {
-                  batchStatusText = "Pending transfer";
+                } else if (hasPendingPortion) {
+                  batchStatusText = getTransferBadgeState(unit, account).label;
                 } else if (unit.status === 3) {
                   batchStatusText = "Rejected";
                 } else {

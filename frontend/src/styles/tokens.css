@@ -149,6 +149,13 @@
     --color-brand-primary: #2dd4bf;
     --color-primary: #2dd4bf;
     --color-primary-fg: #0f172a;
+
+    /* Semantic Status Tokens (Dark Mode) */
+    --color-warning: #fbbf24;
+    --color-warning-bg: #1f1a10;
+    --color-warning-subtle: #1c1917;
+    --color-warning-fg: #fde68a;
+    --color-warning-border: #78350f;
   }
 }
 
@@ -170,4 +177,11 @@
   --color-brand-primary: #2dd4bf;
   --color-primary: #2dd4bf;
   --color-primary-fg: #0f172a;
+
+  /* Semantic Status Tokens (Dark Mode) */
+  --color-warning: #fbbf24;
+  --color-warning-bg: #1f1a10;
+  --color-warning-subtle: #1c1917;
+  --color-warning-fg: #fde68a;
+  --color-warning-border: #78350f;
 }

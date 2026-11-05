@@ -30,7 +30,7 @@ export function StatusBadge({
     IconComponent = CheckCircle2;
   } else if (status === 1 || status === "pending") {
     resolvedVariant = "warning";
-    displayLabel = label || "Pending Transfer";
+    displayLabel = label || "Pending Transfer Acceptance";
     IconComponent = Clock;
   } else if (status === 2 || status === "sold") {
     resolvedVariant = "info";

@@ -1,4 +1,5 @@
 import { UnitRecord } from "@/types/pharmatree";
+import { getTransferBadgeState } from "@/lib/statusFormatters";
 
 export function getPartitionBranchStats(partitionUnit: UnitRecord, allUnits: UnitRecord[], account: string) {
   const branchUnits: UnitRecord[] = [partitionUnit];
@@ -31,14 +32,23 @@ export function getPartitionBranchStats(partitionUnit: UnitRecord, allUnits: Uni
   let variant: "success" | "warning" | "danger" | "info" = "info";
   let displayQty = partitionQty;
 
-  const lowerAccount = account.toLowerCase();
+  const lowerAccount = (account || "").toLowerCase();
+  const isIncomingPending =
+    partitionUnit.status === 1 &&
+    Boolean(partitionUnit.pendingReceiver) &&
+    partitionUnit.pendingReceiver.toLowerCase() === lowerAccount;
 
   if (isDirectlyRejected || (rejectedQty === totalBranchQty && totalBranchQty > 0)) {
     statusText = "Rejected";
     variant = "danger";
     displayQty = partitionQty;
-  } else if (isDirectlyPending || (pendingQty === totalBranchQty && totalBranchQty > 0)) {
-    statusText = "Pending transfer";
+  } else if (isDirectlyPending) {
+    const badge = getTransferBadgeState(partitionUnit, account);
+    statusText = badge.label;
+    variant = badge.variant;
+    displayQty = partitionQty;
+  } else if (pendingQty === totalBranchQty && totalBranchQty > 0) {
+    statusText = isIncomingPending ? "Awaiting Transfer Acceptance" : "Pending Transfer Acceptance";
     variant = "warning";
     displayQty = partitionQty;
   } else if (isDirectlySold || (soldQty === totalBranchQty && totalBranchQty > 0)) {
@@ -49,6 +59,10 @@ export function getPartitionBranchStats(partitionUnit: UnitRecord, allUnits: Uni
     statusText = "Partially sold";
     variant = "warning";
     displayQty = activeQty;
+  } else if (pendingQty > 0 && partitionUnit.currentOwner.toLowerCase() === lowerAccount) {
+    statusText = "Pending Transfer Acceptance";
+    variant = "warning";
+    displayQty = partitionQty;
   } else if (partitionUnit.currentOwner.toLowerCase() === lowerAccount && partitionUnit.status === 0) {
     statusText = "In stock";
     variant = "success";
