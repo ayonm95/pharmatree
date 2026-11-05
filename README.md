@@ -183,24 +183,32 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (162 Automated Tests Passing)
+## 🧪 Testing & Validation (208 Automated Tests Passing)
 
-The monorepo maintains **162 automated tests passing** (93 Hardhat contract & invariant tests + 69 Vitest frontend API security & evaluator tests):
+The monorepo maintains **208 automated tests passing** (47 Hardhat smart contract & invariant tests + 161 Vitest frontend API security, concurrency & evaluator tests):
+
+- **Smart Contract & Invariant Suite (Hardhat)**: Mass conservation ($\Sigma Q \le parentQty$), EIP-712 meta-transactions, ERC-2771 trusted forwarder isolation, custody transfer two-party handshakes, QA audit rejected state clearances, and GS1 Digital Link parsing.
+- **Sales Concurrency & Event-Driven MINED (`salesConcurrency.test.ts`)**: PostgreSQL partial unique index `one_inflight_sale_per_unit`, 10-concurrent-request mutex, 90s lease lazy reconciliation, event-driven confirmation on `UnitSold` topic `0xb8da...d5c1`, relayer nonce advancement invariant before freeing units, and POS 409 exponential backoff retries.
+- **POS Kiosk Confirmation & Scanner Protection (`posConfirmation.test.ts`)**: Hardware barcode scanner trailing Enter key suppression, pre-sale verification card (`data-testid="pos-presale-card"`), 400ms activation safety delay, and accessible 48px touch kiosk buttons.
+- **Fail-Closed Security & Sandbox Gating (`failClosed.test.ts`)**: Production database fail-closed 503 `STORE_UNAVAILABLE` enforcement on `/api/pos/sell`, `/api/pos/verify`, `/api/pos/seal/reset`, and strict multi-condition `isDemoSandboxUnit()` gating.
+- **Atomic Seal Guess Lockout (`sealSecurity.test.ts`)**: Atomic `INSERT ... ON CONFLICT DO UPDATE` UPSERT, tiered threshold lockout (3 fails: 30s, 4 fails: 2m, 5 fails: 24h), and non-existence oracle defense.
+- **Quota Accounting (`quotaAccounting.test.ts`)**: Strict refund only on pre-broadcast RPC failure; gas-burned on-chain reverts retain quotas; static simulation reverts treated as client errors.
+- **GS1 Digital Link & Incident Telemetry (`gs1Resolver.test.ts`, `incidentApi.test.ts`)**: GS1 resolver URI parsing, domain-separated serial hashing, unified 404 responses, authenticated incident reads, and GPS redaction.
 
 ```bash
-# Run all smart contract, invariant, and GS1 tests (93 tests)
+# Run all smart contract and invariant tests
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (69 tests)
+# Run frontend API security, concurrency, and evaluator tests (161 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (162 tests)
+# Run full monorepo test suite (208 tests)
 npm run test:all
 
 # Run linter and type-checking
 npm run lint
 
-# Run production Turbopack build
+# Run production Turbopack build (17/17 routes)
 npm run build
 ```
 
