@@ -4,16 +4,36 @@ import crypto from "crypto";
 import { Pool } from "@neondatabase/serverless";
 import sepoliaUnits from "../fixtures/sepolia-units.json";
 
+export class DurableStoreUnavailable extends Error {
+  readonly code = "STORE_UNAVAILABLE";
+  constructor(message = "Durable backing store is unavailable. Operations are halted to prevent security state divergence.") {
+    super(message);
+    this.name = "DurableStoreUnavailable";
+  }
+}
+
 // Try loading neon serverless driver if DATABASE_URL is set
 let neonPool: Pool | null = null;
 const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 
 if (DATABASE_URL) {
   try {
-    neonPool = new Pool({ connectionString: DATABASE_URL });
+    neonPool = new Pool({
+      connectionString: DATABASE_URL,
+      max: 2,
+      connectionTimeoutMillis: 3000,
+      idleTimeoutMillis: 10000,
+    });
   } catch (err) {
-    console.warn("[Database] Neon driver not available, falling back to local file storage:", err);
+    console.warn("[Database] Neon driver initialization failed:", err);
+    if (process.env.NODE_ENV === "production") {
+      throw new DurableStoreUnavailable("Failed to initialize Neon connection pool in production.");
+    }
   }
+}
+
+export function setMockNeonPool(mock: Pool | null): void {
+  neonPool = mock;
 }
 
 export interface DbIncidentReport {
@@ -754,8 +774,13 @@ export async function getSaleByIdempotencyKey(key: string): Promise<DbSaleRecord
       }
       return null;
     } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for idempotency lookup in production.");
+      }
       console.warn("[Database] Postgres getSaleByIdempotencyKey failed, falling back:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for idempotency lookup in production.");
   }
   return inMemorySales[cleanKey] || null;
 }
@@ -802,8 +827,13 @@ export async function reserveSaleIdempotencyKey(
       }
       return { acquired: true };
     } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for idempotency reservation in production.");
+      }
       console.warn("[Database] Postgres reserveSaleIdempotencyKey failed, falling back to memory:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for idempotency reservation in production.");
   }
 
   // In-memory fallback
@@ -1325,13 +1355,18 @@ export async function withRelayerLock<T>(action: () => Promise<T>): Promise<T> {
         client.release();
       }
     } catch (err) {
-      console.warn("[RelayerLock] Advisory lock failed, falling back to in-process mutex:", err);
       if (client) {
         try {
           client.release();
         } catch {}
       }
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database relayer concurrency lock unavailable in production.");
+      }
+      console.warn("[RelayerLock] Advisory lock failed, falling back to in-process mutex:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for relayer concurrency locks in production.");
   }
   return inProcessRelayerQueue(action);
 }
@@ -1347,6 +1382,30 @@ export interface DbSealRecord {
   chainId?: number;
   contractAddress?: string;
   serialHash?: string;
+}
+
+export const DEMO_ALLOWLIST_IDS = new Set(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+
+export function isDemoSandboxUnit(
+  unitId: string | number,
+  contractAddress?: string,
+  chainId?: number
+): boolean {
+  const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
+  if (!isSandbox) return false;
+
+  const idStr = String(unitId);
+  if (!DEMO_ALLOWLIST_IDS.has(idStr)) return false;
+
+  const expectedChain = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+  const effectiveChain = chainId !== undefined ? Number(chainId) : expectedChain;
+  if (effectiveChain !== expectedChain) return false;
+
+  const expectedContract = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase();
+  const effectiveContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase().trim();
+  if (effectiveContract !== expectedContract) return false;
+
+  return true;
 }
 
 /**
@@ -1391,8 +1450,18 @@ export async function getSealRecord(
       }
       // Row not found in DB - fall through to in-memory fixtures fallback
     } catch (err) {
+      if (process.env.NODE_ENV === "production" && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+        throw new DurableStoreUnavailable(`Durable database unavailable to retrieve seal for unit #${unitId}.`);
+      }
       console.warn("[Database] Postgres getSealRecord failed, falling back to disk/memory:", err);
     }
+  } else if (process.env.NODE_ENV === "production" && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+    throw new DurableStoreUnavailable(`Durable database required for unit #${unitId} seal in production.`);
+  }
+
+  // Disallow memory and disk fallbacks in production for non-demo units
+  if (process.env.NODE_ENV === "production" && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+    throw new DurableStoreUnavailable(`Durable database required for non-demo unit #${unitId} seal in production.`);
   }
 
   // Fallback to in-memory / fixture / disk cache
@@ -1531,11 +1600,13 @@ export async function recordFailedSealAttemptAtomic(
         return { failed, lockedUntil, locked };
       }
     } catch (err) {
-      console.warn("[Database] Postgres recordFailedSealAttemptAtomic failed:", err);
       if (process.env.NODE_ENV === "production") {
-        throw err;
+        throw new DurableStoreUnavailable("Durable database unavailable for seal attempt lockout recording in production.");
       }
+      console.warn("[Database] Postgres recordFailedSealAttemptAtomic failed:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for seal attempt lockout recording in production.");
   }
 
   // Atomic in-memory fallback
@@ -1594,11 +1665,13 @@ export async function getSealAttemptLock(
       }
       return { failed: 0, lockedUntil: null, locked: false };
     } catch (err) {
-      console.warn("[Database] Postgres getSealAttemptLock failed:", err);
       if (process.env.NODE_ENV === "production") {
-        throw err;
+        throw new DurableStoreUnavailable("Durable database unavailable for seal lockout check in production.");
       }
+      console.warn("[Database] Postgres getSealAttemptLock failed:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for seal lockout check in production.");
   }
 
   const key = `${chainId}:${cleanContract}:${unitIdStr}:${cleanHash}`;
@@ -1641,11 +1714,13 @@ export async function resetSealAttemptLock(
       }
       return;
     } catch (err) {
-      console.warn("[Database] Postgres resetSealAttemptLock failed:", err);
       if (process.env.NODE_ENV === "production") {
-        throw err;
+        throw new DurableStoreUnavailable("Durable database unavailable for seal lockout reset in production.");
       }
+      console.warn("[Database] Postgres resetSealAttemptLock failed:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for seal lockout reset in production.");
   }
 
   if (clientHash) {
@@ -1798,8 +1873,13 @@ export async function checkAndIncrementVendorQuotaDb(
         remaining: Math.max(0, limit - count),
       };
     } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for vendor quota tracking in production.");
+      }
       console.warn("[Database] Postgres checkAndIncrementVendorQuotaDb failed, falling back:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for vendor quota tracking in production.");
   }
 
   const count = (inMemoryVendorDailyQuotas[dayKey] || 0) + 1;
@@ -1846,8 +1926,13 @@ export async function checkAndIncrementTenantQuotaDb(
         remaining: Math.max(0, limit - count),
       };
     } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for tenant quota tracking in production.");
+      }
       console.warn("[Database] Postgres checkAndIncrementTenantQuotaDb failed, falling back:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for tenant quota tracking in production.");
   }
 
   const count = (inMemoryTenantDailyQuotas[dayKey] || 0) + 1;
@@ -1893,8 +1978,13 @@ export async function consumeResetNonceDb(
       inMemoryUsedResetNonces.add(memoryKey);
       return { success: true };
     } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for nonce consumption in production.");
+      }
       console.warn("[Database] Postgres consumeResetNonceDb failed, falling back to memory:", err);
     }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for nonce consumption in production.");
   }
 
   if (inMemoryUsedResetNonces.has(memoryKey)) {

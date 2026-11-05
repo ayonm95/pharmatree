@@ -222,7 +222,17 @@ export async function POST(req: NextRequest) {
         });
         sealRecord = await getSealRecord(String(unitId), PHARMA_TREE_CONTRACT, Number(PHARMA_TREE_CHAIN_ID));
       }
-    } catch (sealErr) {
+    } catch (sealErr: any) {
+      if (sealErr?.name === "DurableStoreUnavailable" || sealErr?.code === "STORE_UNAVAILABLE") {
+        return NextResponse.json(
+          {
+            authentic: false,
+            error: "STORE_UNAVAILABLE",
+            message: sealErr.message || "Durable store is unavailable to verify seal state.",
+          },
+          { status: 503, headers: rateHeaders }
+        );
+      }
       console.warn("Seal retrieval non-fatal error:", sealErr);
     }
 
@@ -303,6 +313,16 @@ export async function POST(req: NextRequest) {
       { headers: rateHeaders }
     );
   } catch (err: any) {
+    if (err?.name === "DurableStoreUnavailable" || err?.code === "STORE_UNAVAILABLE") {
+      return NextResponse.json(
+        {
+          authentic: false,
+          error: "STORE_UNAVAILABLE",
+          message: err.message || "Durable backing store is unavailable.",
+        },
+        { status: 503, headers: rateHeaders }
+      );
+    }
     console.error("Error in /api/pos/verify:", err);
     return NextResponse.json(
       {
