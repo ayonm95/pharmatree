@@ -59,7 +59,7 @@ If you discover a security vulnerability or design gap in PharmaTree:
 
 1. **Do Not File a Public GitHub Issue**.
 2. **Email the Security Contact**: Send details, proof-of-concept steps, and affected contract or route references to:
-   - Email: **security@pharmatree.internal** (or contact repository maintainers privately via GitHub Security Advisories).
+   - Email: **ayonmoitra57@gmail.com** (or contact repository maintainers privately via GitHub Security Advisories).
 3. **Response Timeline**:
    - Initial acknowledgement: within 24 hours.
    - Assessment and mitigation plan: within 72 hours.
