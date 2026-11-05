@@ -29,7 +29,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 | Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Step 0.1: Confirm Live Site SHA & Health** | Pending | — | Vercel `063d1aa` (needs redeploy) | Pending live SHA verification via `/api/health` |
-| **Step 0.2: Chain Bytecode & Forwarder Diff** | Pending | — | Sepolia `0x3f8E...07Cc` | Pending Etherscan bytecode comparison |
+| **Step 0.2: Chain Bytecode & Forwarder Diff** | Completed (`PharmaTreeForwarder.sol`) | `41810341444` | Sepolia `0x2d24...6c8c` & `0x3f8E...07Cc` | Nov 5, 2026: Etherscan confirmed `PharmaTreeForwarder` is `ERC2771Forwarder` with `uint48 deadline` |
 | **Step 0.3: Roles, Environment & Database Audit**| Pending | — | Sepolia `0x3f8E...07Cc` | Pending `hasRole` audit & DB scheme review |
 | **Step 0.4: Public Repository Hygiene Scan** | Completed (`aa7bd72`, `.gitignore`) | `41810341444` | Both public remotes | Nov 5, 2026: `.agents/` untracked, no absolute paths |
 
@@ -40,7 +40,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 
 | Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Step 1.1: Authenticate Incident Reads (SEC-P2-008)**<br>• Enforce tenant auth on `GET /api/pos/incident` (401 on missing)<br>• Omit GPS/notes; purge historical `lat`/`lng`/`notes` | Pending | — | Pending | Pending |
+| **Step 1.1: Authenticate Incident Reads (SEC-P2-008)**<br>• Enforce tenant auth on `GET /api/pos/incident` (401 on missing)<br>• Omit GPS/notes; purge historical `lat`/`lng`/`notes` | `856fd7f` (PR #2) | `41984...` (running) | Pending PR merge | Vitest: 6/6 tests passing in `incidentApi.test.ts` |
 | **Step 1.2: GS1 Digital Link Resolver (P3-07/08)**<br>• Clean design tokens (`--color-brand-primary`, `--color-bg-surface-elevated`)<br>• Domain-separated serialHash; unified 404s | Pending | — | Pending | Pending |
 | **Step 1.3: Rate Limits & Trusted Proxy IP (SEC-P2-005/006)**<br>• Pin `getClientIp()` to `x-vercel-forwarded-for`<br>• Upstash sliding window (30/min IP, 120/min tenant)<br>• Fail-closed 503 on Redis error in production | Pending | — | Pending | Pending |
 | **Step 1.4: Sales Concurrency Safety (SEC-P2-001 Redone)**<br>• `sales` table with unique index `one_inflight_sale_per_unit`<br>• Keyed on `(chain_id, contract_address, unit_id)` for pending sales<br>• 90-second lease with automated reconciler | `511e9eb` (Prelim) | `41810341444` | Pending DB Migration | Pending 10-parallel-request stress test |
