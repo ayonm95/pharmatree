@@ -3,8 +3,9 @@ import { ethers } from "ethers";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
-  PHARMA_TREE_FORWARDER_ABI,
   PHARMA_TREE_FORWARDER_CONTRACT,
+  getPharmaTreeContract,
+  getPharmaTreeForwarderContract,
 } from "@/lib/pharmaTree";
 import { normalizeSerial, generateSecureSerial } from "@/lib/sealVerifier";
 import { computeSerialHash } from "@/lib/serial";
@@ -12,6 +13,7 @@ import { getReadonlyProvider } from "@/lib/rpc";
 import {
   checkRateLimitAsync,
   checkVendorDailyQuota,
+  refundVendorDailyQuota,
   getClientIp,
   getRateLimitHeaders,
   parseSafePositiveInt,
@@ -28,6 +30,7 @@ import {
   resolveTenantFromHeadersAsync,
   isVendorAllowedForTenant,
   checkTenantDailyQuota,
+  refundTenantQuota,
   getQuotaForTier,
 } from "@/lib/tenantAuth";
 
@@ -203,6 +206,12 @@ export async function POST(req: NextRequest) {
     req.headers.get("idempotency-key") || req.headers.get("x-idempotency-key");
   const idempotencyKey = rawIdempotencyKey ? `${tenant.id}:${rawIdempotencyKey.trim()}` : null;
 
+  let tenantQuotaConsumed = false;
+  let vendorQuotaConsumed = false;
+  let txBroadcasted = false;
+  let targetVendor = "";
+  let clientIp = "";
+
   try {
     const body = await req.json();
     const unitId = parseSafePositiveInt(body.unitId);
@@ -233,7 +242,7 @@ export async function POST(req: NextRequest) {
     }
 
     const provider = getReadonlyProvider();
-    const readContract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, provider);
+    const readContract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, provider);
 
     // SEC-P2-001: Atomic idempotency reservation to eliminate TOCTOU checkout race conditions
     if (idempotencyKey) {
@@ -379,7 +388,7 @@ export async function POST(req: NextRequest) {
     }
     const tenantDailyLimit =
       tenant.dailyQuota > 0 ? Math.min(tenant.dailyQuota, effectiveTierLimit) : effectiveTierLimit;
-    const clientIp = getClientIp(req);
+    clientIp = getClientIp(req);
     const tenantQuota = await checkTenantDailyQuota(tenant.id, tenantDailyLimit, clientIp);
     rateHeaders["X-Tenant-Quota-Remaining"] = String(tenantQuota.remaining);
 
@@ -404,9 +413,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    tenantQuotaConsumed = true;
+    targetVendor = currentOwner.toLowerCase();
+
     // 4. Check Relayer Key Configuration
     const relayerKey = process.env.RELAYER_PRIVATE_KEY?.trim();
     if (!relayerKey) {
+      if (tenantQuotaConsumed) {
+        await refundTenantQuota(tenant.id, clientIp);
+        tenantQuotaConsumed = false;
+      }
       return NextResponse.json(
         {
           success: false,
@@ -433,6 +449,10 @@ export async function POST(req: NextRequest) {
 
     // Hard cutoff: < 0.001 ETH
     if (relayerBalance > BigInt(0) && relayerBalance < ethers.parseEther("0.001")) {
+      if (tenantQuotaConsumed) {
+        await refundTenantQuota(tenant.id, clientIp);
+        tenantQuotaConsumed = false;
+      }
       return NextResponse.json(
         {
           success: false,
@@ -448,12 +468,14 @@ export async function POST(req: NextRequest) {
       rateHeaders["X-Relayer-Gas-Low"] = "true";
     }
 
-    const targetVendor = currentOwner.toLowerCase();
-
     // 5. Authenticated Forwarding: EIP-712 Forward Request Execution
     if (body.forwardRequest && PHARMA_TREE_FORWARDER_CONTRACT) {
       const fwd = body.forwardRequest;
       if (fwd.from?.toLowerCase() !== targetVendor) {
+        if (tenantQuotaConsumed) {
+          await refundTenantQuota(tenant.id, clientIp);
+          tenantQuotaConsumed = false;
+        }
         return NextResponse.json(
           {
             success: false,
@@ -467,6 +489,10 @@ export async function POST(req: NextRequest) {
       // Check daily quota per vendor
       const quota = await checkVendorDailyQuota(targetVendor, 50);
       if (!quota.allowed) {
+        if (tenantQuotaConsumed) {
+          await refundTenantQuota(tenant.id, clientIp);
+          tenantQuotaConsumed = false;
+        }
         return NextResponse.json(
           {
             success: false,
@@ -476,15 +502,23 @@ export async function POST(req: NextRequest) {
           { status: 429, headers: rateHeaders }
         );
       }
+      vendorQuotaConsumed = true;
 
-      const forwarder = new ethers.Contract(
+      const forwarder = getPharmaTreeForwarderContract(
         PHARMA_TREE_FORWARDER_CONTRACT,
-        PHARMA_TREE_FORWARDER_ABI,
         relayerWallet
       );
 
       const isValid = await forwarder.verify(fwd);
       if (!isValid) {
+        if (vendorQuotaConsumed) {
+          await refundVendorDailyQuota(targetVendor);
+          vendorQuotaConsumed = false;
+        }
+        if (tenantQuotaConsumed) {
+          await refundTenantQuota(tenant.id, clientIp);
+          tenantQuotaConsumed = false;
+        }
         return NextResponse.json(
           {
             success: false,
@@ -496,10 +530,19 @@ export async function POST(req: NextRequest) {
       }
 
       // staticCall simulation pre-check before submitting on-chain transaction
+      // SEC-P2-012: Static revert is a client error; no quota is consumed
       try {
         await forwarder.execute.staticCall(fwd);
       } catch (simErr: any) {
         if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+        if (vendorQuotaConsumed) {
+          await refundVendorDailyQuota(targetVendor);
+          vendorQuotaConsumed = false;
+        }
+        if (tenantQuotaConsumed) {
+          await refundTenantQuota(tenant.id, clientIp);
+          tenantQuotaConsumed = false;
+        }
         const revertReason =
           simErr?.reason || simErr?.shortMessage || simErr?.message || "Execution simulation reverted";
         return NextResponse.json(
@@ -516,10 +559,29 @@ export async function POST(req: NextRequest) {
         await recordSaleSubmitted(idempotencyKey, unitId, dispenseQty);
       }
 
-      const tx = await withRelayerLock(() =>
-        executeWithNonceRetry(relayerWallet, (nonce) => forwarder.execute(fwd, { nonce }))
-      );
+      let tx: any;
+      try {
+        tx = await withRelayerLock(() =>
+          executeWithNonceRetry(relayerWallet, (nonce) => forwarder.execute(fwd, { nonce }))
+        );
+        txBroadcasted = true;
+      } catch (broadcastErr) {
+        if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+        if (vendorQuotaConsumed) {
+          await refundVendorDailyQuota(targetVendor);
+          vendorQuotaConsumed = false;
+        }
+        if (tenantQuotaConsumed) {
+          await refundTenantQuota(tenant.id, clientIp);
+          tenantQuotaConsumed = false;
+        }
+        throw broadcastErr;
+      }
+
       const receipt = await tx.wait(1);
+      if (!receipt || receipt.status === 0) {
+        throw new Error(`Transaction reverted on-chain (txHash: ${tx.hash})`);
+      }
 
       const soldUnitId = extractSoldUnitId(receipt, unitId);
       const responsePayload = {
@@ -599,6 +661,10 @@ export async function POST(req: NextRequest) {
 
           return NextResponse.json(responsePayload, { headers: rateHeaders });
         } catch (simErr: any) {
+          if (tenantQuotaConsumed) {
+            await refundTenantQuota(tenant.id, clientIp);
+            tenantQuotaConsumed = false;
+          }
           console.warn("[Demo Sandbox] eth_call simulation failed:", simErr?.message || simErr);
           return NextResponse.json(
             {
@@ -611,6 +677,10 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (tenantQuotaConsumed) {
+        await refundTenantQuota(tenant.id, clientIp);
+        tenantQuotaConsumed = false;
+      }
       return NextResponse.json(
         {
           success: false,
@@ -625,7 +695,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 7. Execute on-chain dispense via relayer wallet (only for self-owned units)
-    const writeContract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, relayerWallet);
+    const writeContract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, relayerWallet);
 
     const childSerial = body.childSerial
       ? normalizeSerial(body.childSerial)
@@ -635,6 +705,7 @@ export async function POST(req: NextRequest) {
       : ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(childSerial)));
 
     // staticCall simulation pre-check
+    // SEC-P2-012: Static revert is a client error; no quota is consumed
     try {
       if (dispenseQty === unitQuantity) {
         await writeContract.markAsSold.staticCall(unitId);
@@ -642,6 +713,11 @@ export async function POST(req: NextRequest) {
         await writeContract.sellQuantityWithSerialHash.staticCall(unitId, dispenseQty, childSerialHash);
       }
     } catch (simErr: any) {
+      if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+      if (tenantQuotaConsumed) {
+        await refundTenantQuota(tenant.id, clientIp);
+        tenantQuotaConsumed = false;
+      }
       const revertReason =
         simErr?.reason || simErr?.shortMessage || simErr?.message || "Simulation reverted";
       return NextResponse.json(
@@ -658,17 +734,31 @@ export async function POST(req: NextRequest) {
       await recordSaleSubmitted(idempotencyKey, unitId, dispenseQty);
     }
 
-    const tx = await withRelayerLock(() =>
-      executeWithNonceRetry(relayerWallet, (nonce) => {
-        if (dispenseQty === unitQuantity) {
-          return writeContract.markAsSold(unitId, { nonce });
-        } else {
-          return writeContract.sellQuantityWithSerialHash(unitId, dispenseQty, childSerialHash, { nonce });
-        }
-      })
-    );
+    let tx: any;
+    try {
+      tx = await withRelayerLock(() =>
+        executeWithNonceRetry(relayerWallet, (nonce) => {
+          if (dispenseQty === unitQuantity) {
+            return writeContract.markAsSold(unitId, { nonce });
+          } else {
+            return writeContract.sellQuantityWithSerialHash(unitId, dispenseQty, childSerialHash, { nonce });
+          }
+        })
+      );
+      txBroadcasted = true;
+    } catch (broadcastErr) {
+      if (idempotencyKey) await releaseSaleReservation(idempotencyKey);
+      if (tenantQuotaConsumed) {
+        await refundTenantQuota(tenant.id, clientIp);
+        tenantQuotaConsumed = false;
+      }
+      throw broadcastErr;
+    }
 
     const receipt = await tx.wait(1);
+    if (!receipt || receipt.status === 0) {
+      throw new Error(`Transaction reverted on-chain (txHash: ${tx.hash})`);
+    }
 
     const soldUnitId = extractSoldUnitId(receipt, unitId);
     const responsePayload = {
@@ -701,6 +791,17 @@ export async function POST(req: NextRequest) {
         await recordSaleFailed(idempotencyKey, err.message || "Dispense transaction failed");
       } catch {}
     }
+    // SEC-P2-012 Quota Policy:
+    // Refund quota only on pre-broadcast infrastructure failure.
+    // If the transaction was already broadcast on-chain, DO NOT refund (gas was burned by relayer).
+    if (!txBroadcasted) {
+      if (vendorQuotaConsumed) {
+        try { await refundVendorDailyQuota(targetVendor); } catch {}
+      }
+      if (tenantQuotaConsumed && tenant) {
+        try { await refundTenantQuota(tenant.id, clientIp); } catch {}
+      }
+    }
     if (err?.name === "DurableStoreUnavailable" || err?.code === "STORE_UNAVAILABLE") {
       return NextResponse.json(
         {
@@ -715,7 +816,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: "TRANSACTION_FAILED",
+        error: txBroadcasted ? "ON_CHAIN_REVERT" : "TRANSACTION_FAILED",
         message: err.reason || err.message || "Failed to broadcast dispensing transaction to Sepolia.",
       },
       { status: 500, headers: rateHeaders }
