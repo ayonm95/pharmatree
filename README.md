@@ -183,10 +183,11 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (278 Automated Tests Passing)
+## 🧪 Testing & Validation (289 Automated Tests Passing)
 
-The monorepo maintains **278 automated tests passing** (93 Hardhat smart contract & invariant tests + 185 Vitest frontend API security, concurrency, evaluator, demo fixtures & UI/UX tests):
+The monorepo maintains **289 automated tests passing** (93 Hardhat smart contract & invariant tests + 196 Vitest frontend API security, concurrency, evaluator, demo fixtures & UI/UX tests):
 
+- **In-Transit & Quarantine Handling at POS Scanner (`posStatusGating.test.ts`)**: Status gating for in-transit (`status == 1`) and rejected (`status == 3`) units at POS scanner; dual audience support (`audience: "pos"` locks dispensing while `audience: "consumer"` renders clear custody notice); anti-probing defense in `/api/pos/sell` with uniform 404 for wrong serials and 403 for unauthorized callers before disclosing unit status; non-retryable HTTP 400 error codes (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); frees unit-scoped index via `recordSaleFailed`; zero quota burn on client validation rejections; elimination of false counterfeit sirens, incident rows, and replay warnings on legitimate in-transit units.
 - **Demo Selector from Fixtures & Secret Rotation (`demoSelectorAndRotation.test.ts`)**: Dynamic demo selector built from `demo-fixtures.json` (all 10 units including #7 Azithromycin with zero client secrets), server-only route `GET /api/demo/seal-code` sourcing from `DEMO_SEAL_CODES` environment variable, immediate CSPRNG seal rotation, `v2:` verifiers updated in `sepolia-units.json`, old seal codes invalidated, sandbox-gated auto-fill with uniform 404 anti-enumeration defense preserved when sandbox is inactive, and `id`/`unitId` query aliases.
 - **Transfer Status Semantics & Dark Alert Contrast (`statusBadgeAndAlert.test.ts`)**: Role-adaptive status badge state machine ("Awaiting Transfer Acceptance" for pending receiver vs "Pending Transfer Acceptance" for sender), elimination of premature "Transferred" displays, dark-mode semantic warning tokens in `tokens.css`, non-glare container luminance ($L \le 0.15$), and WCAG 2.1 AA text contrast validation ($\ge 4.5:1$).
 - **Smart Contract & Invariant Suite (Hardhat)**: Mass conservation ($\Sigma Q \le parentQty$), EIP-712 meta-transactions, ERC-2771 trusted forwarder isolation, custody transfer two-party handshakes, QA audit rejected state clearances, and GS1 Digital Link parsing.
@@ -201,10 +202,10 @@ The monorepo maintains **278 automated tests passing** (93 Hardhat smart contrac
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run frontend API security, concurrency, evaluator, and UI/UX tests (185 tests)
+# Run frontend API security, concurrency, evaluator, and UI/UX tests (196 tests)
 npm run test:frontend
 
-# Run full monorepo test suite (278 tests)
+# Run full monorepo test suite (289 tests)
 npm run test:all
 
 # Run linter and type-checking

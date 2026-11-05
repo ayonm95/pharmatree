@@ -46,10 +46,15 @@ import {
   Plus,
   AlertOctagon,
   RotateCcw,
+  Lock,
+  Clock,
 } from "lucide-react";
 
 type VerificationResult = {
   authentic: boolean;
+  canDispense?: boolean;
+  dispensable?: boolean;
+  blockReason?: string | null;
   tierFailed?: number;
   reason?: string;
   message?: string;
@@ -90,7 +95,7 @@ type VerificationResult = {
 type ScanActivityItem = {
   id: string;
   unitId: number;
-  type: "VERIFIED" | "COUNTERFEIT" | "DISPENSED" | "QUARANTINED";
+  type: "VERIFIED" | "COUNTERFEIT" | "DISPENSED" | "QUARANTINED" | "NOTICE" | "QUARANTINE";
   title: string;
   timestamp: number;
   details: string;
@@ -253,6 +258,7 @@ export default function VendorPosPage() {
             serial: activeSerial,
             scratchSecret: activeSecret || undefined,
             vendorAddress: activeVendorAddress,
+            audience: "pos",
           }),
         });
 
@@ -283,7 +289,7 @@ export default function VendorPosPage() {
             },
             ...prev.slice(0, 19),
           ]);
-        } else if (data.authentic && data.tiers?.tier2_unsold && !data.diversionDetected) {
+        } else if (data.authentic && (data.canDispense ?? data.dispensable)) {
           if (soundEnabled) playBeepSuccess();
           triggerHaptic(60);
 
@@ -301,11 +307,43 @@ export default function VendorPosPage() {
             },
             ...prev.slice(0, 19),
           ]);
+        } else if (data.blockReason === "IN_TRANSIT_PENDING_ACCEPTANCE" || data.unit?.status === 1) {
+          // In-transit unit: authentic, dispensing locked until accepted, zero false counterfeit alarms
+          if (soundEnabled) playClickSound();
+          triggerHaptic(40);
+
+          setScanHistory((prev) => [
+            {
+              id: `${now}-${numId}`,
+              unitId: numId,
+              type: "NOTICE",
+              title: "IN-TRANSIT: Awaiting Delivery Acceptance",
+              timestamp: now,
+              details: data.message || `Unit #${numId} is in transit awaiting recipient acceptance.`,
+            },
+            ...prev.slice(0, 19),
+          ]);
+        } else if (data.blockReason === "REJECTED_QUARANTINE" || data.reason === "REJECTED_TRANSIT" || data.unit?.status === 3) {
+          // Quarantined unit: quality failure, not counterfeit
+          if (soundEnabled) playClickSound();
+          triggerHaptic([100, 100]);
+
+          setScanHistory((prev) => [
+            {
+              id: `${now}-${numId}`,
+              unitId: numId,
+              type: "QUARANTINE",
+              title: "QUARANTINE: Batch Rejected in Transit",
+              timestamp: now,
+              details: data.message || `Unit #${numId} was rejected during transit and is held in quarantine.`,
+            },
+            ...prev.slice(0, 19),
+          ]);
         } else {
           if (soundEnabled) playSirenAlarm();
           triggerHaptic([200, 100, 200, 100, 300]);
 
-          const reasonLabel = data.reason || "COUNTERFEIT_DETECTED";
+          const reasonLabel = data.reason || data.blockReason || "COUNTERFEIT_DETECTED";
           setScanHistory((prev) => [
             {
               id: `${now}-${numId}`,
@@ -407,7 +445,7 @@ export default function VendorPosPage() {
 
   // Execute dispensing
   async function handleDispense() {
-    if (!currentVerification?.unit) return;
+    if (!currentVerification?.unit || !canDispense) return;
     if (isDispensing || dispenseInFlightRef.current) return;
     if (!confirmEnabled) return;
 
@@ -559,10 +597,14 @@ export default function VendorPosPage() {
       } else {
         if (data.error === "DEMO_QUOTA_EXCEEDED") {
           alert(`ℹ️ Demo Dispensing Allowance Reached\n\n${data.message}`);
+        } else if (data.error === "IN_TRANSIT_PENDING_ACCEPTANCE") {
+          alert(`ℹ️ Unit In Transit\n\n${data.message}`);
+        } else if (data.error === "REJECTED_QUARANTINE") {
+          alert(`⚠️ Unit Quarantined\n\n${data.message}`);
         } else {
           alert(data.message || "Failed to dispense unit.");
+          if (soundEnabled) playSirenAlarm();
         }
-        if (soundEnabled) playSirenAlarm();
       }
     } catch (err: any) {
       console.error("Dispensing error:", err);
@@ -633,6 +675,7 @@ export default function VendorPosPage() {
           unitId: currentVerification.unit.id,
           scratchSecret: scratchSecret.trim(),
           vendorAddress: activeVendorAddress,
+          audience: "pos",
         }),
       });
       const data = await res.json();
@@ -662,13 +705,33 @@ export default function VendorPosPage() {
     }
   }
 
+  const isInTransit =
+    Boolean(currentVerification?.unit) &&
+    (currentVerification?.blockReason === "IN_TRANSIT_PENDING_ACCEPTANCE" ||
+      currentVerification?.unit?.status === 1);
+
+  const isQuarantined =
+    Boolean(currentVerification?.unit) &&
+    (currentVerification?.blockReason === "REJECTED_QUARANTINE" ||
+      currentVerification?.reason === "REJECTED_TRANSIT" ||
+      currentVerification?.unit?.status === 3);
+
   const isCounterfeitOrBad =
     Boolean(currentVerification) &&
     !currentVerification?.error &&
+    !isInTransit &&
+    !isQuarantined &&
     (!currentVerification?.authentic ||
       !currentVerification?.tiers?.tier2_unsold ||
       currentVerification?.diversionDetected ||
       currentVerification?.tiers?.tier4_integrity === false);
+
+  const canDispense =
+    Boolean(currentVerification?.canDispense ?? currentVerification?.dispensable) &&
+    !isCounterfeitOrBad &&
+    !isInTransit &&
+    !isQuarantined &&
+    Number(currentVerification?.unit?.status ?? 0) === 0;
 
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
 
@@ -682,7 +745,7 @@ export default function VendorPosPage() {
     setConfirmEnabled(false);
     setRenderVersion((v) => v + 1);
 
-    if (!currentVerification?.unit || isCounterfeitOrBad || Number(currentVerification.unit.quantity) === 0) {
+    if (!currentVerification?.unit || !canDispense || Number(currentVerification.unit.quantity) === 0) {
       return;
     }
 
@@ -691,7 +754,7 @@ export default function VendorPosPage() {
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [currentVerification?.unit, currentVerification?.authentic, isCounterfeitOrBad]);
+  }, [currentVerification?.unit, canDispense]);
 
   // P3-03 & Step 1.10: Two-key confirmed hotkey trigger for retail checkout (Ctrl+Enter / Cmd+Enter)
   useEffect(() => {
@@ -710,7 +773,7 @@ export default function VendorPosPage() {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         if (
           currentVerification?.unit &&
-          !isCounterfeitOrBad &&
+          canDispense &&
           !isDispensing &&
           !dispenseInFlightRef.current &&
           confirmEnabled &&
@@ -724,7 +787,7 @@ export default function VendorPosPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentVerification, isCounterfeitOrBad, isDispensing, confirmEnabled]);
+  }, [currentVerification, canDispense, isDispensing, confirmEnabled]);
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--color-bg-page)" }}>
@@ -1281,6 +1344,145 @@ export default function VendorPosPage() {
                     </div>
                   )}
 
+                  {/* IN-TRANSIT / AWAITING DELIVERY ACCEPTANCE CARD */}
+                  {isInTransit && (
+                    <div
+                      style={{
+                        backgroundColor: "var(--color-warning-bg)",
+                        border: "2px solid var(--color-warning-border)",
+                        borderRadius: "var(--radius-surface)",
+                        padding: "var(--space-6)",
+                        boxShadow: "var(--shadow-md)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-4)" }}>
+                        <div
+                          style={{
+                            width: "44px",
+                            height: "44px",
+                            borderRadius: "var(--radius-control)",
+                            backgroundColor: "var(--color-warning)",
+                            color: "#fff",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Clock size={26} />
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                            <span
+                              style={{
+                                backgroundColor: "var(--color-warning)",
+                                color: "#fff",
+                                fontSize: "var(--text-xs)",
+                                fontWeight: 800,
+                                padding: "2px 8px",
+                                borderRadius: "var(--radius-pill)",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.05em",
+                              }}
+                            >
+                              IN TRANSIT: DISPENSING LOCKED
+                            </span>
+                            <span style={{ fontSize: "var(--text-xs)", color: "var(--color-warning-fg)", fontWeight: 700 }}>
+                              Custody Handshake Pending
+                            </span>
+                          </div>
+                          <h3 style={{ margin: "var(--space-2) 0 var(--space-1)", fontSize: "var(--text-lg)", fontWeight: 700, color: "var(--color-warning-fg)" }}>
+                            Shipment Awaiting Delivery Confirmation
+                          </h3>
+                          <p style={{ margin: "0 0 var(--space-4)", fontSize: "var(--text-sm)", color: "var(--color-text-main)", lineHeight: 1.5 }}>
+                            {currentVerification.message || "This unit is currently in transit and cannot be dispensed until the custody transfer is accepted on-chain."}
+                          </p>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flexWrap: "wrap" }}>
+                            {account && currentVerification.unit?.pendingReceiver && account.toLowerCase() === currentVerification.unit.pendingReceiver.toLowerCase() ? (
+                              <Link href="/transfers" style={{ textDecoration: "none" }}>
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  icon={<CheckCircle2 size={16} />}
+                                >
+                                  Review &amp; Accept Transfer in Transfers
+                                </Button>
+                              </Link>
+                            ) : account && currentVerification.unit?.currentOwner && account.toLowerCase() === currentVerification.unit.currentOwner.toLowerCase() ? (
+                              <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                                Pending recipient confirmation by{" "}
+                                <CopyableHash hash={currentVerification.unit.pendingReceiver || ""} />. Cannot dispense while transfer is in flight.
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                                Accept on the Transfers page with the designated pharmacy wallet ({formatAddress(currentVerification.unit?.pendingReceiver || "")}).
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* QUARANTINED BATCH ISOLATION CARD */}
+                  {isQuarantined && (
+                    <div
+                      style={{
+                        backgroundColor: "var(--color-warning-bg)",
+                        border: "2px solid var(--color-danger)",
+                        borderRadius: "var(--radius-surface)",
+                        padding: "var(--space-6)",
+                        boxShadow: "var(--shadow-md)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-4)" }}>
+                        <div
+                          style={{
+                            width: "44px",
+                            height: "44px",
+                            borderRadius: "var(--radius-control)",
+                            backgroundColor: "var(--color-danger)",
+                            color: "#fff",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <ShieldAlert size={26} />
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                            <span
+                              style={{
+                                backgroundColor: "var(--color-danger)",
+                                color: "#fff",
+                                fontSize: "var(--text-xs)",
+                                fontWeight: 800,
+                                padding: "2px 8px",
+                                borderRadius: "var(--radius-pill)",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.05em",
+                              }}
+                            >
+                              QUARANTINE ISOLATION
+                            </span>
+                            <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)", fontWeight: 700 }}>
+                              Tier 4 Quality Rejection
+                            </span>
+                          </div>
+                          <h3 style={{ margin: "var(--space-2) 0 var(--space-1)", fontSize: "var(--text-lg)", fontWeight: 700, color: "var(--color-danger-hover)" }}>
+                            Transit Inspection Failure (Quarantined)
+                          </h3>
+                          <p style={{ margin: "0 0 var(--space-4)", fontSize: "var(--text-sm)", color: "var(--color-danger-fg)", lineHeight: 1.5 }}>
+                            Quarantined. Contact the QA auditor. Dispensing stays blocked until QA clears it on-chain.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* CRITICAL COUNTERFEIT EMERGENCY ALERT */}
                   {isCounterfeitOrBad && (
                     <div
@@ -1371,6 +1573,8 @@ export default function VendorPosPage() {
                           ? "var(--color-warning-bg)"
                           : isCounterfeitOrBad
                           ? "var(--color-danger-bg)"
+                          : isInTransit || isQuarantined
+                          ? "var(--color-warning-bg)"
                           : "var(--color-success-bg)",
                         display: "flex",
                         alignItems: "center",
@@ -1384,6 +1588,10 @@ export default function VendorPosPage() {
                           <AlertTriangle size={22} color="var(--color-warning)" />
                         ) : isCounterfeitOrBad ? (
                           <XCircle size={22} color="var(--color-danger)" />
+                        ) : isInTransit ? (
+                          <Clock size={22} color="var(--color-warning)" />
+                        ) : isQuarantined ? (
+                          <ShieldAlert size={22} color="var(--color-danger)" />
                         ) : (
                           <CheckCircle2 size={22} color="var(--color-success)" />
                         )}
@@ -1398,6 +1606,8 @@ export default function VendorPosPage() {
                                 ? "var(--color-warning-fg)"
                                 : isCounterfeitOrBad
                                 ? "var(--color-danger-fg)"
+                                : isInTransit || isQuarantined
+                                ? "var(--color-warning-fg)"
                                 : "var(--color-success-fg)",
                               fontWeight: 600,
                             }}
@@ -1406,6 +1616,10 @@ export default function VendorPosPage() {
                               ? "Verification Status Incomplete"
                               : isCounterfeitOrBad
                               ? "Integrity Audit Failed"
+                              : isInTransit
+                              ? "In Transit (Awaiting Acceptance)"
+                              : isQuarantined
+                              ? "Quarantine (Transit Rejected)"
                               : "Authentic & Verified on Sepolia"}
                           </span>
                         </div>
@@ -1499,8 +1713,12 @@ export default function VendorPosPage() {
 
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: "var(--radius-control)", backgroundColor: "var(--color-bg-subtle)", border: "1px solid var(--color-border-default)", fontSize: "var(--text-xs)" }}>
                               <span style={{ color: "var(--color-text-main)" }}>Tier 2: Anti-Replay &amp; Double-Dispensing Lock</span>
-                              <span style={{ color: currentVerification.tiers.tier2_unsold ? "var(--color-success)" : "var(--color-danger)", fontWeight: 700 }}>
-                                {currentVerification.tiers.tier2_unsold ? "✓ Unsold & Active" : "✕ Already Sold (Replay Attack)"}
+                              <span style={{ color: isInTransit ? "var(--color-warning)" : currentVerification.tiers.tier2_unsold ? "var(--color-success)" : "var(--color-danger)", fontWeight: 700 }}>
+                                {isInTransit
+                                  ? "✓ Unsold (In-Transit)"
+                                  : currentVerification.tiers.tier2_unsold
+                                  ? "✓ Unsold & Active"
+                                  : "✕ Already Sold (Replay Attack)"}
                               </span>
                             </div>
 
@@ -1513,8 +1731,12 @@ export default function VendorPosPage() {
 
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: "var(--radius-control)", backgroundColor: "var(--color-bg-subtle)", border: "1px solid var(--color-border-default)", fontSize: "var(--text-xs)" }}>
                               <span style={{ color: "var(--color-text-main)" }}>Tier 4: Transit Integrity &amp; Contamination</span>
-                              <span style={{ color: currentVerification.tiers.tier4_integrity ? "var(--color-success)" : "var(--color-danger)", fontWeight: 700 }}>
-                                {currentVerification.tiers.tier4_integrity ? "✓ Verified Transit Handshake" : "✕ Rejected / Recalled Stock"}
+                              <span style={{ color: isQuarantined ? "var(--color-danger)" : currentVerification.tiers.tier4_integrity ? "var(--color-success)" : "var(--color-danger)", fontWeight: 700 }}>
+                                {isQuarantined
+                                  ? "✕ Quarantined (Transit Rejected)"
+                                  : currentVerification.tiers.tier4_integrity
+                                  ? "✓ Verified Transit Handshake"
+                                  : "✕ Rejected / Recalled Stock"}
                               </span>
                             </div>
 
@@ -1625,7 +1847,7 @@ export default function VendorPosPage() {
                       )}
 
                       {/* DISPENSING / SALE SECTION (Active Only) */}
-                      {!isCounterfeitOrBad && currentVerification.unit && (
+                      {canDispense && currentVerification.unit && (
                         <div
                           style={{
                             backgroundColor: "var(--color-primary-subtle)",
@@ -1809,7 +2031,7 @@ export default function VendorPosPage() {
                             data-testid="pos-confirm-button"
                             aria-label={`Confirm sale of ${dispenseQty} unit(s)`}
                             loading={isDispensing}
-                            disabled={isDispensing || !confirmEnabled || Number(currentVerification.unit.quantity) === 0}
+                            disabled={isDispensing || !canDispense || !confirmEnabled || Number(currentVerification.unit.quantity) === 0}
                             onClick={handleDispense}
                             icon={<Zap size={18} />}
                             style={{
@@ -1821,6 +2043,12 @@ export default function VendorPosPage() {
                           >
                             {isDispensing
                               ? "Broadcasting Dispensing Tx to Sepolia..."
+                              : !canDispense
+                              ? isInTransit
+                                ? "Dispensing Locked: Unit In-Transit"
+                                : isQuarantined
+                                ? "Dispensing Locked: Unit Quarantined"
+                                : "Dispensing Locked"
                               : !confirmEnabled
                               ? "Verifying Dispense Safety (400ms delay)..."
                               : `Confirm & Mark ${dispenseQty} Unit(s) as Sold (Gasless)`}
@@ -1912,6 +2140,70 @@ export default function VendorPosPage() {
                           )}
                         </div>
                       )}
+
+                      {/* LOCKED DISPENSING NOTICES */}
+                      {!canDispense && currentVerification.unit && (
+                        <div style={{ marginTop: "var(--space-4)" }}>
+                          {isInTransit ? (
+                            <div
+                              style={{
+                                backgroundColor: "var(--color-warning-bg)",
+                                border: "1px solid var(--color-warning-border)",
+                                borderRadius: "var(--radius-control)",
+                                padding: "var(--space-4)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "var(--space-2)",
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-warning-fg)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                                <Lock size={16} /> Dispensing Locked: Unit In-Transit (Awaiting Acceptance)
+                              </div>
+                              <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                                This unit is currently in transit awaiting delivery acceptance by the receiving pharmacy. Confirm receipt on the Transfers page before dispensing to patients.
+                              </p>
+                            </div>
+                          ) : isQuarantined ? (
+                            <div
+                              style={{
+                                backgroundColor: "var(--color-danger-bg)",
+                                border: "1px solid var(--color-danger-border)",
+                                borderRadius: "var(--radius-control)",
+                                padding: "var(--space-4)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "var(--space-2)",
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-danger-fg)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                                <ShieldAlert size={16} /> Dispensing Blocked: Unit Quarantined (Transit Rejected)
+                              </div>
+                              <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                                This unit was rejected during transit or flagged for quality defects. Dispensing remains locked until cleared by an authorized QA auditor.
+                              </p>
+                            </div>
+                          ) : (
+                            <div
+                              style={{
+                                backgroundColor: "var(--color-bg-muted)",
+                                border: "1px solid var(--color-border-default)",
+                                borderRadius: "var(--radius-control)",
+                                padding: "var(--space-4)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "var(--space-2)",
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-text-main)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                                <Lock size={16} /> Dispensing Unavailable
+                              </div>
+                              <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                                {currentVerification.message || "This unit cannot be dispensed at this time."}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </Card>
                 </div>
@@ -1984,7 +2276,8 @@ export default function VendorPosPage() {
                           {item.type === "VERIFIED" && <CheckCircle2 size={16} color="var(--color-success)" />}
                           {item.type === "COUNTERFEIT" && <AlertTriangle size={16} color="var(--color-danger)" />}
                           {item.type === "DISPENSED" && <Zap size={16} color="var(--color-primary)" />}
-                          {item.type === "QUARANTINED" && <ShieldAlert size={16} color="var(--color-danger)" />}
+                          {(item.type === "QUARANTINED" || item.type === "QUARANTINE") && <ShieldAlert size={16} color="var(--color-danger)" />}
+                          {item.type === "NOTICE" && <Clock size={16} color="var(--color-warning)" />}
                           <div>
                             <div style={{ fontWeight: 600, color: "var(--color-text-main)" }}>{item.title}</div>
                             <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>{item.details}</div>
