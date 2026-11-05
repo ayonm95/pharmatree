@@ -904,6 +904,12 @@ export async function recordSaleFailed(key: string, errorMessage: string): Promi
   }
 }
 
+export function resetInMemorySales(): void {
+  for (const k of Object.keys(inMemorySales)) {
+    delete inMemorySales[k];
+  }
+}
+
 export interface DbUnitRecord {
   unitId: string;
   parentId: string;
@@ -1836,6 +1842,39 @@ export async function checkAndIncrementVendorQuotaDb(
   };
 }
 
+/**
+ * Refunds a single transaction quota for an authenticated vendor wallet.
+ * Used on pre-broadcast infrastructure failure or staticCall simulation revert.
+ */
+export async function refundVendorQuotaDb(vendorAddress: string): Promise<void> {
+  const cleanVendor = vendorAddress.toLowerCase();
+  const dayKey = `vendor-daily:${cleanVendor}:${new Date().toISOString().slice(0, 10)}`;
+
+  if (neonPool) {
+    try {
+      await neonPool.query(
+        `UPDATE vendor_daily_quotas
+         SET tx_count = GREATEST(0, tx_count - 1),
+             updated_at = NOW()
+         WHERE quota_key = $1;`,
+        [dayKey]
+      );
+      return;
+    } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for vendor quota refund in production.");
+      }
+      console.warn("[Database] Postgres refundVendorQuotaDb failed, falling back:", err);
+    }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for vendor quota refund in production.");
+  }
+
+  if (inMemoryVendorDailyQuotas[dayKey] && inMemoryVendorDailyQuotas[dayKey] > 0) {
+    inMemoryVendorDailyQuotas[dayKey]--;
+  }
+}
+
 const inMemoryUsedResetNonces = new Set<string>();
 
 /**
@@ -1887,6 +1926,40 @@ export async function checkAndIncrementTenantQuotaDb(
     count,
     remaining: Math.max(0, limit - count),
   };
+}
+
+/**
+ * Refunds a single transaction quota for an authenticated SaaS tenant.
+ * Used on pre-broadcast infrastructure failure or staticCall simulation revert.
+ */
+export async function refundTenantQuotaDb(tenantId: string, clientIp?: string): Promise<void> {
+  const cleanTenant = tenantId.toLowerCase().trim();
+  const ipSuffix = clientIp ? `:${hashClientIp(clientIp).slice(0, 16)}` : "";
+  const dayKey = `tenant-daily:${cleanTenant}${ipSuffix}:${new Date().toISOString().slice(0, 10)}`;
+
+  if (neonPool) {
+    try {
+      await neonPool.query(
+        `UPDATE tenant_daily_quotas
+         SET tx_count = GREATEST(0, tx_count - 1),
+             updated_at = NOW()
+         WHERE quota_key = $1;`,
+        [dayKey]
+      );
+      return;
+    } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        throw new DurableStoreUnavailable("Durable database unavailable for tenant quota refund in production.");
+      }
+      console.warn("[Database] Postgres refundTenantQuotaDb failed, falling back:", err);
+    }
+  } else if (process.env.NODE_ENV === "production") {
+    throw new DurableStoreUnavailable("Durable database required for tenant quota refund in production.");
+  }
+
+  if (inMemoryTenantDailyQuotas[dayKey] && inMemoryTenantDailyQuotas[dayKey] > 0) {
+    inMemoryTenantDailyQuotas[dayKey]--;
+  }
 }
 
 /**

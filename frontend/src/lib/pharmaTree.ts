@@ -107,3 +107,10 @@ export function getPharmaTreeContract(
 ): ethers.Contract {
   return new ethers.Contract(contractAddress, PHARMA_TREE_ABI, runner || readonlyProvider);
 }
+
+export function getPharmaTreeForwarderContract(
+  contractAddress: string = PHARMA_TREE_FORWARDER_CONTRACT,
+  runner?: ethers.ContractRunner
+): ethers.Contract {
+  return new ethers.Contract(contractAddress, PHARMA_TREE_FORWARDER_ABI, runner || readonlyProvider);
+}

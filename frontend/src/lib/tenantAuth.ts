@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import {
   checkAndIncrementTenantQuotaDb,
+  refundTenantQuotaDb,
   resetInMemoryTenantQuotas,
   consumeResetNonceDb,
   resetInMemoryResetNonces,
@@ -302,6 +303,13 @@ export async function checkTenantDailyQuota(
     return { allowed: false, count: 0, remaining: 0 };
   }
   return checkAndIncrementTenantQuotaDb(tenantId, limit, clientIp);
+}
+
+/**
+ * Refunds a single transaction quota for an authenticated tenant on pre-broadcast failure
+ */
+export async function refundTenantQuota(tenantId: string, clientIp?: string): Promise<void> {
+  return refundTenantQuotaDb(tenantId, clientIp);
 }
 
 /**
