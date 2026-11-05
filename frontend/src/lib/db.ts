@@ -296,6 +296,18 @@ export async function initDbSchema(): Promise<void> {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS seal_attempts (
+        chain_id BIGINT NOT NULL,
+        contract_address VARCHAR(42) NOT NULL,
+        unit_id VARCHAR(64) NOT NULL,
+        client_hash VARCHAR(64) NOT NULL,
+        failed INTEGER NOT NULL DEFAULT 1,
+        locked_until TIMESTAMP WITH TIME ZONE,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        PRIMARY KEY (chain_id, contract_address, unit_id, client_hash)
+      );
+      CREATE INDEX IF NOT EXISTS idx_seal_attempts_lookup ON seal_attempts (chain_id, contract_address, unit_id, client_hash);
+
       CREATE TABLE IF NOT EXISTS vendor_daily_quotas (
         quota_key VARCHAR(128) PRIMARY KEY,
         vendor_address VARCHAR(42) NOT NULL,
@@ -1458,141 +1470,232 @@ const inMemoryTenantDailyQuotas: Record<string, number> = {};
 
 export function calculateSealBackoffMs(attempts: number): number {
   if (attempts < 3) return 0;
-  if (attempts === 3) return 60 * 1000; // 1 min backoff
-  if (attempts === 4) return 5 * 60 * 1000; // 5 min backoff
-  return 60 * 60 * 1000; // 1 hour backoff (or 24h for >=5)
+  if (attempts === 3) return 30 * 1000; // 30 sec backoff
+  if (attempts === 4) return 2 * 60 * 1000; // 2 min backoff
+  return 24 * 60 * 60 * 1000; // 24 hour backoff for >=5
+}
+
+export interface SealAttemptLockResult {
+  failed: number;
+  lockedUntil: string | null;
+  locked: boolean;
+}
+
+interface InMemorySealAttempt {
+  failed: number;
+  lockedUntil: string | null;
+  updatedAt: number;
+}
+const inMemorySealAttempts = new Map<string, InMemorySealAttempt>();
+
+export function resetInMemorySealAttempts(): void {
+  inMemorySealAttempts.clear();
 }
 
 /**
- * Check if a client or unit is currently locked out (Durable Postgres + In-memory fallback)
+ * Atomically records a failed seal attempt scoped by chain_id, contract_address, unit_id, and client_hash (SEC-P1-06)
+ * Single-statement atomic UPSERT with CASE-based tier locks.
+ */
+export async function recordFailedSealAttemptAtomic(
+  chainId: number,
+  contractAddress: string,
+  unitId: string | number,
+  clientHash: string
+): Promise<SealAttemptLockResult> {
+  const cleanContract = contractAddress.toLowerCase().trim();
+  const unitIdStr = String(unitId);
+  const cleanHash = clientHash.toLowerCase().trim();
+
+  if (neonPool) {
+    await initDbSchema();
+    try {
+      const res = await neonPool.query(
+        `INSERT INTO seal_attempts (chain_id, contract_address, unit_id, client_hash, failed, locked_until)
+         VALUES ($1, $2, $3, $4, 1, NULL)
+         ON CONFLICT (chain_id, contract_address, unit_id, client_hash) DO UPDATE
+         SET failed = seal_attempts.failed + 1,
+             locked_until = CASE
+               WHEN seal_attempts.failed + 1 >= 5 THEN now() + interval '24 hours'
+               WHEN seal_attempts.failed + 1 = 4 THEN now() + interval '2 minutes'
+               WHEN seal_attempts.failed + 1 = 3 THEN now() + interval '30 seconds'
+               ELSE seal_attempts.locked_until END,
+             updated_at = NOW()
+         RETURNING failed, locked_until::TEXT;`,
+        [chainId, cleanContract, unitIdStr, cleanHash]
+      );
+      if (res.rows.length > 0) {
+        const row = res.rows[0];
+        const failed = Number(row.failed);
+        const lockedUntil = row.locked_until || null;
+        const locked = lockedUntil !== null && Date.now() < new Date(lockedUntil).getTime();
+        return { failed, lockedUntil, locked };
+      }
+    } catch (err) {
+      console.warn("[Database] Postgres recordFailedSealAttemptAtomic failed:", err);
+      if (process.env.NODE_ENV === "production") {
+        throw err;
+      }
+    }
+  }
+
+  // Atomic in-memory fallback
+  const key = `${chainId}:${cleanContract}:${unitIdStr}:${cleanHash}`;
+  const now = Date.now();
+  const existing = inMemorySealAttempts.get(key);
+  const nextFailed = (existing ? existing.failed : 0) + 1;
+  let lockedUntil: string | null = null;
+  if (nextFailed >= 5) {
+    lockedUntil = new Date(now + 24 * 60 * 60 * 1000).toISOString();
+  } else if (nextFailed === 4) {
+    lockedUntil = new Date(now + 2 * 60 * 1000).toISOString();
+  } else if (nextFailed === 3) {
+    lockedUntil = new Date(now + 30 * 1000).toISOString();
+  } else {
+    lockedUntil = existing?.lockedUntil || null;
+  }
+
+  inMemorySealAttempts.set(key, {
+    failed: nextFailed,
+    lockedUntil,
+    updatedAt: now,
+  });
+
+  const locked = lockedUntil !== null && now < new Date(lockedUntil).getTime();
+  return { failed: nextFailed, lockedUntil, locked };
+}
+
+/**
+ * Checks lockout state before verifying a seal secret (SEC-P1-06)
+ */
+export async function getSealAttemptLock(
+  chainId: number,
+  contractAddress: string,
+  unitId: string | number,
+  clientHash: string
+): Promise<SealAttemptLockResult> {
+  const cleanContract = contractAddress.toLowerCase().trim();
+  const unitIdStr = String(unitId);
+  const cleanHash = clientHash.toLowerCase().trim();
+
+  if (neonPool) {
+    await initDbSchema();
+    try {
+      const res = await neonPool.query(
+        `SELECT failed, locked_until::TEXT FROM seal_attempts
+         WHERE chain_id = $1 AND contract_address = $2 AND unit_id = $3 AND client_hash = $4;`,
+        [chainId, cleanContract, unitIdStr, cleanHash]
+      );
+      if (res.rows.length > 0) {
+        const row = res.rows[0];
+        const failed = Number(row.failed);
+        const lockedUntil = row.locked_until || null;
+        const locked = lockedUntil !== null && Date.now() < new Date(lockedUntil).getTime();
+        return { failed, lockedUntil, locked };
+      }
+      return { failed: 0, lockedUntil: null, locked: false };
+    } catch (err) {
+      console.warn("[Database] Postgres getSealAttemptLock failed:", err);
+      if (process.env.NODE_ENV === "production") {
+        throw err;
+      }
+    }
+  }
+
+  const key = `${chainId}:${cleanContract}:${unitIdStr}:${cleanHash}`;
+  const existing = inMemorySealAttempts.get(key);
+  if (!existing) {
+    return { failed: 0, lockedUntil: null, locked: false };
+  }
+  const locked = existing.lockedUntil !== null && Date.now() < new Date(existing.lockedUntil).getTime();
+  return { failed: existing.failed, lockedUntil: existing.lockedUntil, locked };
+}
+
+/**
+ * Resets lockout row on verification success or authorized reset (SEC-P1-06)
+ */
+export async function resetSealAttemptLock(
+  chainId: number,
+  contractAddress: string,
+  unitId: string | number,
+  clientHash?: string
+): Promise<void> {
+  const cleanContract = contractAddress.toLowerCase().trim();
+  const unitIdStr = String(unitId);
+
+  if (neonPool) {
+    await initDbSchema();
+    try {
+      if (clientHash) {
+        const cleanHash = clientHash.toLowerCase().trim();
+        await neonPool.query(
+          `DELETE FROM seal_attempts
+           WHERE chain_id = $1 AND contract_address = $2 AND unit_id = $3 AND client_hash = $4;`,
+          [chainId, cleanContract, unitIdStr, cleanHash]
+        );
+      } else {
+        await neonPool.query(
+          `DELETE FROM seal_attempts
+           WHERE chain_id = $1 AND contract_address = $2 AND unit_id = $3;`,
+          [chainId, cleanContract, unitIdStr]
+        );
+      }
+      return;
+    } catch (err) {
+      console.warn("[Database] Postgres resetSealAttemptLock failed:", err);
+      if (process.env.NODE_ENV === "production") {
+        throw err;
+      }
+    }
+  }
+
+  if (clientHash) {
+    const cleanHash = clientHash.toLowerCase().trim();
+    const key = `${chainId}:${cleanContract}:${unitIdStr}:${cleanHash}`;
+    inMemorySealAttempts.delete(key);
+  } else {
+    const prefix = `${chainId}:${cleanContract}:${unitIdStr}:`;
+    for (const key of inMemorySealAttempts.keys()) {
+      if (key.startsWith(prefix)) {
+        inMemorySealAttempts.delete(key);
+      }
+    }
+  }
+}
+
+/**
+ * Check if a client or unit is currently locked out (Scoped & backward-compatible)
  */
 export async function getClientSealLock(
   unitId: string,
-  clientIdentifier?: string
+  clientIdentifier?: string,
+  chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111"),
+  contractAddress = process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc"
 ): Promise<{ locked: boolean; failedAttempts: number; lockedUntil?: string }> {
-  if (clientIdentifier) {
-    const key = `${unitId}:${clientIdentifier}`;
-
-    if (neonPool) {
-      await initDbSchema();
-      try {
-        const res = await neonPool.query(
-          `SELECT failed_attempts, locked_until::TEXT FROM client_seal_locks WHERE lock_key = $1;`,
-          [key]
-        );
-        if (res.rows.length > 0) {
-          const row = res.rows[0];
-          const lockedUntil = row.locked_until;
-          if (lockedUntil && Date.now() < new Date(lockedUntil).getTime()) {
-            return { locked: true, failedAttempts: Number(row.failed_attempts), lockedUntil };
-          }
-          return { locked: false, failedAttempts: Number(row.failed_attempts) };
-        }
-      } catch (err) {
-        console.warn("[Database] Postgres getClientSealLock failed, using memory:", err);
-      }
-    }
-
-    const rec = inMemoryClientLocks[key];
-    if (rec && rec.lockedUntil) {
-      const lockExpiry = new Date(rec.lockedUntil).getTime();
-      if (Date.now() < lockExpiry) {
-        return { locked: true, failedAttempts: rec.failedAttempts, lockedUntil: rec.lockedUntil };
-      }
-    }
-    return { locked: false, failedAttempts: rec?.failedAttempts || 0 };
-  }
-
-  const seal = await getSealRecord(unitId);
-  if (seal?.state === "LOCKED_REVIEW" && seal?.lockedUntil) {
-    const lockExpiry = new Date(seal.lockedUntil).getTime();
-    if (Date.now() < lockExpiry) {
-      return { locked: true, failedAttempts: seal.failedAttempts, lockedUntil: seal.lockedUntil };
-    }
-  }
-  return { locked: false, failedAttempts: seal?.failedAttempts || 0 };
+  const clientHash = clientIdentifier ? hashClientIp(clientIdentifier) : "global";
+  const res = await getSealAttemptLock(chainId, contractAddress, unitId, clientHash);
+  return {
+    locked: res.locked,
+    failedAttempts: res.failed,
+    lockedUntil: res.lockedUntil || undefined,
+  };
 }
 
 /**
- * Record a failed seal attempt; partitioned on (unitId, clientIdentifier) to prevent public QR DoS
+ * Record a failed seal attempt; partitioned on (chain, contract, unitId, clientHash) (SEC-P1-06)
  */
 export async function recordFailedSealAttempt(
   unitId: string,
-  clientIdentifier?: string
+  clientIdentifier?: string,
+  chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111"),
+  contractAddress = process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc"
 ): Promise<{ locked: boolean; failedAttempts: number; lockedUntil?: string }> {
-  if (clientIdentifier) {
-    const key = `${unitId}:${clientIdentifier}`;
-
-    if (neonPool) {
-      await initDbSchema();
-      try {
-        const cur = await neonPool.query(
-          `SELECT failed_attempts FROM client_seal_locks WHERE lock_key = $1;`,
-          [key]
-        );
-        const prevAttempts = cur.rows.length > 0 ? Number(cur.rows[0].failed_attempts) : 0;
-        const newAttempts = prevAttempts + 1;
-        const backoffMs = calculateSealBackoffMs(newAttempts);
-        const locked = backoffMs > 0;
-        const lockedUntil = locked ? new Date(Date.now() + backoffMs).toISOString() : null;
-
-        await neonPool.query(
-          `INSERT INTO client_seal_locks (lock_key, failed_attempts, locked_until, updated_at)
-           VALUES ($1, $2, $3::TIMESTAMP WITH TIME ZONE, NOW())
-           ON CONFLICT (lock_key) DO UPDATE SET
-             failed_attempts = $2,
-             locked_until = $3::TIMESTAMP WITH TIME ZONE,
-             updated_at = NOW();`,
-          [key, newAttempts, lockedUntil]
-        );
-
-        inMemoryClientLocks[key] = { failedAttempts: newAttempts, lockedUntil };
-        return { locked, failedAttempts: newAttempts, lockedUntil: lockedUntil || undefined };
-      } catch (err) {
-        console.warn("[Database] Postgres recordFailedSealAttempt failed, using memory:", err);
-      }
-    }
-
-    const prev = inMemoryClientLocks[key] || { failedAttempts: 0 };
-    const newAttempts = prev.failedAttempts + 1;
-    const backoffMs = calculateSealBackoffMs(newAttempts);
-    const locked = backoffMs > 0;
-    const lockedUntil = locked ? new Date(Date.now() + backoffMs).toISOString() : undefined;
-
-    inMemoryClientLocks[key] = {
-      failedAttempts: newAttempts,
-      lockedUntil: lockedUntil || null,
-    };
-
-    return { locked, failedAttempts: newAttempts, lockedUntil };
-  }
-
-  let existing = await getSealRecord(unitId);
-  if (!existing) {
-    existing = {
-      unitId,
-      verifier: "",
-      scheme: 1,
-      state: "SEALED",
-      failedAttempts: 0,
-    };
-  }
-
-  const newAttempts = existing.failedAttempts + 1;
-  const locked = newAttempts >= 5;
-  const lockedUntil = locked
-    ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-    : existing.lockedUntil;
-
-  const updated: DbSealRecord = {
-    ...existing,
-    failedAttempts: newAttempts,
-    state: locked ? "LOCKED_REVIEW" : existing.state,
-    lockedUntil,
+  const clientHash = clientIdentifier ? hashClientIp(clientIdentifier) : "global";
+  const res = await recordFailedSealAttemptAtomic(chainId, contractAddress, unitId, clientHash);
+  return {
+    locked: res.locked,
+    failedAttempts: res.failed,
+    lockedUntil: res.lockedUntil || undefined,
   };
-
-  await upsertSealRecord(updated);
-  return { locked, failedAttempts: newAttempts, lockedUntil: lockedUntil || undefined };
 }
 
 /**
@@ -1624,7 +1727,15 @@ export async function markSealVerified(unitId: string): Promise<void> {
 /**
  * Reset seal lockout (authorized manufacturer or admin action)
  */
-export async function resetSealLockDb(unitId: string, clientIdentifier?: string): Promise<void> {
+export async function resetSealLockDb(
+  unitId: string,
+  clientIdentifier?: string,
+  chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111"),
+  contractAddress = process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc"
+): Promise<void> {
+  const clientHash = clientIdentifier ? hashClientIp(clientIdentifier) : undefined;
+  await resetSealAttemptLock(chainId, contractAddress, unitId, clientHash);
+
   if (neonPool) {
     await initDbSchema();
     try {
@@ -1634,17 +1745,15 @@ export async function resetSealLockDb(unitId: string, clientIdentifier?: string)
         await neonPool.query(`DELETE FROM client_seal_locks WHERE lock_key LIKE $1;`, [`${unitId}:%`]);
       }
     } catch (err) {
-      console.warn("[Database] Postgres resetSealLockDb failed, using memory:", err);
+      console.warn("[Database] Postgres resetSealLockDb legacy clean failed:", err);
     }
   }
 
   if (clientIdentifier) {
     delete inMemoryClientLocks[`${unitId}:${clientIdentifier}`];
   } else {
-    for (const key of Object.keys(inMemoryClientLocks)) {
-      if (key.startsWith(`${unitId}:`)) {
-        delete inMemoryClientLocks[key];
-      }
+    for (const k of Object.keys(inMemoryClientLocks)) {
+      if (k.startsWith(`${unitId}:`)) delete inMemoryClientLocks[k];
     }
   }
 

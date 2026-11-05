@@ -210,7 +210,7 @@ describe("Plan E: Dual-Scheme Seal Hardening & Cooldown Lockout", function () {
     const secret = "ABCDEFGHJKMN";
     await registerUnitSeal(unitId, secret, 1);
 
-    // Fail 4 times
+    // Fail 4 times (SEC-P1-06 tiered lockout: 1-2 attempts invalid, 3+ attempts trigger tiered locks)
     for (let i = 0; i < 4; i++) {
       const res = await verifyUnitSeal({
         unitId,
@@ -218,7 +218,11 @@ describe("Plan E: Dual-Scheme Seal Hardening & Cooldown Lockout", function () {
         manufacturerAddress: mfrAddress,
       });
       expect(res.valid).to.be.false;
-      expect(res.state).to.equal("invalid");
+      if (i < 2) {
+        expect(res.state).to.equal("invalid");
+      } else {
+        expect(res.state).to.equal("locked");
+      }
     }
 
     // 5th failure triggers lockout
