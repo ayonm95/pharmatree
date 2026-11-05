@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CopyableHash } from "@/components/ui/CopyableHash";
 import { formatAddress } from "@/lib/format";
+import demoFixtures from "@/fixtures/demo-fixtures.json";
 import {
   Scan,
   ShieldAlert,
@@ -96,20 +97,6 @@ type ScanActivityItem = {
   txHash?: string;
 };
 
-// Pre-configured cryptographic demo fixtures for 1-click test evaluation
-const KNOWN_DEMO_DATA: Record<number, { serial: string; sealCode: string }> = {
-  1: { serial: "CD360DWJZHAXPCNRDVF7", sealCode: "P5NS8WJK6RAK" },
-  2: { serial: "SGGJ9W55VG8HTN8N0NMM", sealCode: "NBHVG59Y348R" },
-  3: { serial: "X9Y4ZDHJHV2ZD567PF1A", sealCode: "63QRMM2XM7EB" },
-  4: { serial: "0XMRF9BQW7B9VVYKXY8F", sealCode: "HNVWG278MFMQ" },
-  5: { serial: "S7NY46QGMKAFTSCK1K0N", sealCode: "JRWNQJ99JMME" },
-  6: { serial: "5X2169CMC620WYKJC7ZN", sealCode: "3YCNHXTV4950" },
-  7: { serial: "Y3S8B9648EN1GYA8NPNB", sealCode: "D5CB3SQGTCM7" },
-  8: { serial: "B8N2XJDCMN47KM60M55A", sealCode: "D3TCM0DS4KG7" },
-  9: { serial: "Y3HJ0SH82SMS3JNW2KXG", sealCode: "XBF837P8DF5V" },
-  10: { serial: "3VWXZ4BDNP3VKYDMZV6P", sealCode: "M71ZJVF2Y8VB" },
-};
-
 export default function VendorPosPage() {
   const { account, connected, role, isAdmin, loading: chainLoading, connectWallet } = useChainData();
 
@@ -118,6 +105,21 @@ export default function VendorPosPage() {
 
   // Sound toggle
   const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // Sandbox state
+  const [sandboxEnabled, setSandboxEnabled] = useState(true);
+  const [fetchingDemoSeal, setFetchingDemoSeal] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/demo/sandbox-status")
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data.sandboxEnabled === "boolean") {
+          setSandboxEnabled(data.sandboxEnabled);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Scanner states
   const [cameraActive, setCameraActive] = useState(false);
@@ -226,10 +228,10 @@ export default function VendorPosPage() {
         return;
       }
 
-      // Known demo data lookup for seamless POS testing
-      const knownDemo = KNOWN_DEMO_DATA[numId];
-      const activeSerial = extractedSerial || knownDemo?.serial;
-      const activeSecret = extractedSecret || knownDemo?.sealCode || "";
+      // Demo fixture lookup for seamless sandbox POS testing (zero client secrets)
+      const fixture = sandboxEnabled ? demoFixtures.find((d) => d.unitId === numId) : null;
+      const activeSerial = extractedSerial || fixture?.serial;
+      const activeSecret = extractedSecret || "";
 
       setScannedUnitId(numId);
       setManualInput(String(numId));
@@ -1589,6 +1591,29 @@ export default function VendorPosPage() {
                                         <Button variant="outline" size="sm" onClick={handleVerifyTamperPin}>
                                           Verify Code
                                         </Button>
+                                        {sandboxEnabled && scannedUnitId && !scratchSecret && (
+                                          <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            loading={fetchingDemoSeal}
+                                            onClick={async () => {
+                                              setFetchingDemoSeal(true);
+                                              try {
+                                                const res = await fetch(`/api/demo/seal-code?unitId=${scannedUnitId}`);
+                                                if (res.ok) {
+                                                  const d = await res.json();
+                                                  if (d.sealCode) setScratchSecret(d.sealCode);
+                                                }
+                                              } catch (e) {
+                                                console.warn("Could not fetch demo seal code:", e);
+                                              } finally {
+                                                setFetchingDemoSeal(false);
+                                              }
+                                            }}
+                                          >
+                                            Demo Seal
+                                          </Button>
+                                        )}
                                       </div>
                                     )}
                                   </>
