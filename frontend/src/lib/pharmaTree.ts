@@ -1,9 +1,12 @@
+import { ethers } from "ethers";
 import sepoliaDeployments from "../deployments/sepolia.json";
+import { readonlyProvider } from "./rpc";
 
 export const PHARMA_TREE_ABI = [
   "function admin() view returns (address)",
   "function pendingAdmin() view returns (address)",
   "function unitCounter() view returns (uint256)",
+  "function hasRole(bytes32 role, address account) view returns (bool)",
   "function isManufacturer(address) view returns (bool)",
   "function isHandler(address) view returns (bool)",
   "function isDispenser(address) view returns (bool)",
@@ -96,4 +99,11 @@ export function unitLevelToName(level: number) {
 
 export function unitStatusToName(status: number) {
   return UNIT_STATUS[status] ?? "Unknown";
+}
+
+export function getPharmaTreeContract(
+  contractAddress: string = PHARMA_TREE_CONTRACT,
+  runner?: ethers.ContractRunner
+): ethers.Contract {
+  return new ethers.Contract(contractAddress, PHARMA_TREE_ABI, runner || readonlyProvider);
 }

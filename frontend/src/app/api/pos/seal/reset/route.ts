@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import {
-  PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
   PHARMA_TREE_CHAIN_ID,
+  getPharmaTreeContract,
 } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 import {
@@ -36,72 +36,98 @@ export async function POST(req: NextRequest) {
     const unitId = parseSafePositiveInt(body.unitId);
     const callerAddress = typeof body.callerAddress === "string" ? body.callerAddress.trim() : "";
     const signature = typeof body.signature === "string" ? body.signature.trim() : "";
-    const nonce = typeof body.nonce === "string" ? body.nonce.trim() : "";
-    const timestamp = body.timestamp ? Number(body.timestamp) : Date.now();
+    const rawNonce = typeof body.nonce === "string" ? body.nonce.trim() : "";
+    const deadline = typeof body.deadline === "number" ? body.deadline : (body.deadline ? Number(body.deadline) : 0);
     const clientIdentifier = typeof body.clientIdentifier === "string" ? body.clientIdentifier.trim() : undefined;
+    const cleanContractAddress = typeof body.contractAddress === "string" && isValidEthAddress(body.contractAddress)
+      ? body.contractAddress.toLowerCase().trim()
+      : PHARMA_TREE_CONTRACT.toLowerCase();
+    const cleanChainId = typeof body.chainId === "number" ? body.chainId : Number(PHARMA_TREE_CHAIN_ID || 11155111);
 
-    if (!unitId || !isValidEthAddress(callerAddress) || !signature || !nonce) {
+    if (!unitId || !isValidEthAddress(callerAddress) || !signature || !rawNonce || !deadline) {
       return NextResponse.json(
         {
           success: false,
           error: "INVALID_PARAMETERS",
-          message: "Unit ID, valid Ethereum caller address, cryptographic signature, and single-use nonce are required.",
+          message: "unitId, valid Ethereum callerAddress, EIP-712 signature, bytes32 nonce, and deadline are required.",
         },
         { status: 400, headers: rateHeaders }
       );
     }
 
-    // Check signature age (10 minutes validity window)
-    const ageMs = Date.now() - timestamp;
-    if (ageMs < -60000 || ageMs > 10 * 60 * 1000) {
+    // Format bytes32 nonce
+    const cleanNonce = rawNonce.startsWith("0x") && rawNonce.length === 66
+      ? rawNonce.toLowerCase()
+      : ethers.keccak256(ethers.toUtf8Bytes(rawNonce)).toLowerCase();
+
+    // Verify deadline (at most 10 minutes from now, and not expired)
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (nowSec > deadline) {
       return NextResponse.json(
         {
           success: false,
           error: "EXPIRED_SIGNATURE",
-          message: "Reset signature has expired. Please sign a fresh challenge.",
+          message: "Reset signature deadline has expired. Please sign a fresh challenge.",
         },
         { status: 401, headers: rateHeaders }
       );
     }
+    if (deadline - nowSec > 10 * 60) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "INVALID_DEADLINE",
+          message: "Signature deadline cannot exceed 10 minutes from creation.",
+        },
+        { status: 400, headers: rateHeaders }
+      );
+    }
 
-    // Verify cryptographic signature binding unitId, explicit action, single-use nonce and timestamp
-    // Support EIP-712 domain-separated typed data verification
+    // EIP-712 domain-separated typed data verification (SEC-P1-07)
+    // Typed data: ResetSeal(uint256 unitId, bytes32 nonce, uint256 deadline)
     const domain = {
       name: "PharmaTree",
       version: "2",
-      chainId: Number(PHARMA_TREE_CHAIN_ID || 11155111),
-      verifyingContract: PHARMA_TREE_CONTRACT,
+      chainId: cleanChainId,
+      verifyingContract: cleanContractAddress,
     };
     const types = {
-      ResetSealLockout: [
+      ResetSeal: [
         { name: "unitId", type: "uint256" },
-        { name: "callerAddress", type: "address" },
-        { name: "nonce", type: "string" },
-        { name: "timestamp", type: "uint256" },
+        { name: "nonce", type: "bytes32" },
+        { name: "deadline", type: "uint256" },
       ],
     };
     const value = {
       unitId,
-      callerAddress,
-      nonce,
-      timestamp,
+      nonce: cleanNonce,
+      deadline,
     };
 
     let recovered = "";
     try {
-      // 1. Try EIP-712 typed data verification first
       recovered = ethers.verifyTypedData(domain, types, value, signature).toLowerCase();
     } catch {
-      // 2. Backward compatibility fallback to plain message challenge
-      try {
-        const challengeMessage = `Reset Seal Lockout for Unit #${unitId} Action: RESET_SEAL Nonce: ${nonce} Timestamp: ${timestamp}`;
-        recovered = ethers.verifyMessage(challengeMessage, signature).toLowerCase();
-      } catch {
-        return NextResponse.json(
-          { success: false, error: "INVALID_SIGNATURE", message: "Malformed signature format." },
-          { status: 400, headers: rateHeaders }
-        );
-      }
+      return NextResponse.json(
+        {
+          success: false,
+          error: "INVALID_SIGNATURE",
+          message: "EIP-712 ResetSeal signature verification failed. Domain, types, or parameters mismatch.",
+        },
+        { status: 400, headers: rateHeaders }
+      );
+    }
+
+    // Reject zero address
+    if (!recovered || recovered === ethers.ZeroAddress.toLowerCase()) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "INVALID_SIGNATURE",
+          message: "Recovered signer is null or zero address.",
+        },
+        { status: 400, headers: rateHeaders }
+      );
     }
 
     if (recovered !== callerAddress.toLowerCase()) {
@@ -115,8 +141,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Atomically consume single-use nonce to prevent replay attacks inside the 10-minute window (scoped by chainId, contract, nonce)
-    const nonceResult = await consumeResetNonce(nonce, unitId, Number(PHARMA_TREE_CHAIN_ID || 11155111), PHARMA_TREE_CONTRACT);
+    // Query roles from the SAME contract named in domain.verifyingContract
+    const contract = getPharmaTreeContract(cleanContractAddress, readonlyProvider);
+    const MANUFACTURER_ROLE = ethers.keccak256(ethers.toUtf8Bytes("MANUFACTURER_ROLE"));
+    const [hasMfrRole, unitData, admin] = await Promise.all([
+      contract.hasRole(MANUFACTURER_ROLE, recovered),
+      contract.getUnitDetails(unitId),
+      contract.admin(),
+    ]);
+
+    const isRootMfr = unitData.manufacturer.toLowerCase() === recovered;
+    const isAdmin = admin.toLowerCase() === recovered;
+
+    if (!isAdmin && (!hasMfrRole || !isRootMfr)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "UNAUTHORIZED",
+          message: "Signer must hold MANUFACTURER_ROLE on this contract and be the root manufacturer of this unit.",
+        },
+        { status: 403, headers: rateHeaders }
+      );
+    }
+
+    // Atomically consume single-use nonce scoped by (chainId, contract, nonce)
+    const nonceResult = await consumeResetNonce(cleanNonce, unitId, cleanChainId, cleanContractAddress);
     if (!nonceResult.success) {
       return NextResponse.json(
         {
@@ -128,18 +177,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Query on-chain manufacturer and admin
-    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
-    const unitData = await contract.getUnitDetails(unitId);
-    const manufacturer = unitData.manufacturer;
-    const admin = await contract.admin();
-
     const resetResult = await resetSealLock(
       unitId,
       callerAddress,
-      manufacturer,
+      unitData.manufacturer,
       admin,
-      clientIdentifier
+      clientIdentifier,
+      cleanChainId,
+      cleanContractAddress
     );
 
     if (!resetResult.success) {
@@ -155,7 +200,7 @@ export async function POST(req: NextRequest) {
         unitId: String(unitId),
         eventName: "SEAL_LOCKOUT_RESET",
         fromAddress: callerAddress,
-        toAddress: manufacturer,
+        toAddress: unitData.manufacturer,
         blockNumber: 0,
         txHash: `auth-reset-${Date.now()}-${callerAddress.slice(0, 10)}`,
         timestamp: Math.floor(Date.now() / 1000),
