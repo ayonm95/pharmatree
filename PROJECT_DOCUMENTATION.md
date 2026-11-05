@@ -320,9 +320,15 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
   - When behind verified proxies, the true client IP is extracted from proxy headers (`x-vercel-forwarded-for` or `cf-connecting-ip`).
   - Direct unverified `x-forwarded-for` header spoofing is rejected.
   - IPv6 client addresses are normalized to their canonical `/64` routing prefix, neutralizing IPv6 rotation attacks against rate limiters.
+- **Sales Concurrency Lock & Partial Unique Index (SEC-P2-001 Redone)**:
+  - Backed by PostgreSQL partial unique index `one_inflight_sale_per_unit ON sales (chain_id, contract_address, unit_id) WHERE status IN ('PENDING', 'SUBMITTED')`.
+  - Atomic insertion with `ON CONFLICT DO NOTHING RETURNING id` guarantees that when concurrent POS checkout terminals attempt to dispense the same unit, exactly one transaction acquires the lease, while competing terminals receive HTTP 409 `UNIT_SALE_IN_PROGRESS` with `Retry-After: 2`.
+  - Re-submitting the exact same idempotency key with matching payload returns HTTP 200 with `X-Idempotency-Replay: true` and the mined response payload. Modifying payload parameters with the same key returns HTTP 422 `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH`.
+  - **Event-Driven MINED Confirmation**: Transactions are confirmed as `MINED` solely upon cryptographic emission of the `UnitSold(uint256 indexed id, address indexed soldBy)` event topic (`0xb8daedd8d8dd0484ed87158d972b26f7c77587ae180a436fd120692cf409d5c1`). Receipts with `status === 1` lacking this event are marked `FAILED`.
+  - **Relayer Nonce Progression Invariant**: Unbroadcast `PENDING` leases with expired 90s TTL are freed immediately. Broadcast `SUBMITTED` transactions without receipts are freed only if the on-chain relayer nonce (`getTransactionCount('latest')`) has advanced strictly past the transaction's nonce; otherwise, the lease is safely extended by 30 seconds to prevent premature double-dispensing while the transaction resides in the mempool.
+  - **Lazy Reconciliation & POS Client 409 Retry**: Reconciliation executes lazily on the subsequent POS request. POS kiosks implement an automated retry loop with exponential backoff (1s, 2s, 4s) upon receiving HTTP 409, automatically resolving the finalized transaction state without cashier interruption.
 - **Tenant-Scoped Idempotency & Partial Sales**:
   - POS dispensing requests scope idempotency keys per tenant: `${tenant.id}:${idempotencyKey}`.
-  - Detects payload collisions: re-submitting an existing idempotency key with conflicting `unitId` or `quantity` returns HTTP 422 `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH`.
   - Transaction receipts are parsed on partial sales to extract `soldUnitId` of newly detached child units, returning it to POS for patient QR label generation.
 - **Demo Sandbox Gating**:
   - Keyless demonstration access in `/api/pos/sell` and `/api/pos/incident` requires `DEMO_SANDBOX_ENABLED=true`.

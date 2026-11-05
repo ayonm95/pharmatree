@@ -426,30 +426,47 @@ export default function VendorPosPage() {
       };
       if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
 
-      const res = await fetch("/api/pos/sell", {
-        method: "POST",
-        headers: reqHeaders,
-        body: JSON.stringify({
-          unitId,
-          quantity: dispenseQty,
-          vendorAddress: activeVendorAddress,
-          scratchSecret,
-          childSerial: clientChildSerial,
-        }),
-      });
+      let res: Response;
+      let data: any;
+      const maxRetries = 3;
+      let attempt = 0;
+      const delays = [1000, 2000, 4000];
 
-      const tId = res.headers.get("x-tenant-id");
-      const tTier = res.headers.get("x-tenant-tier");
-      const tQuota = res.headers.get("x-tenant-quota-remaining");
-      if (tId) {
-        setTenantInfo({
-          id: tId,
-          tier: tTier || "sandbox",
-          quotaRemaining: tQuota !== null ? Number(tQuota) : undefined,
+      while (true) {
+        res = await fetch("/api/pos/sell", {
+          method: "POST",
+          headers: reqHeaders,
+          body: JSON.stringify({
+            unitId,
+            quantity: dispenseQty,
+            vendorAddress: activeVendorAddress,
+            scratchSecret,
+            childSerial: clientChildSerial,
+          }),
         });
-      }
 
-      const data = await res.json();
+        const tId = res.headers.get("x-tenant-id");
+        const tTier = res.headers.get("x-tenant-tier");
+        const tQuota = res.headers.get("x-tenant-quota-remaining");
+        if (tId) {
+          setTenantInfo({
+            id: tId,
+            tier: tTier || "sandbox",
+            quotaRemaining: tQuota !== null ? Number(tQuota) : undefined,
+          });
+        }
+
+        data = await res.json();
+
+        // Step 1.4: Retry on 409 (concurrency lock / in-flight transaction) with exponential backoff
+        if (res.status === 409 && attempt < maxRetries) {
+          const retryAfterSec = Number(res.headers.get("Retry-After")) || delays[attempt] / 1000;
+          await new Promise((resolve) => setTimeout(resolve, retryAfterSec * 1000));
+          attempt++;
+          continue;
+        }
+        break;
+      }
 
       if (data.success) {
         if (soundEnabled) playDispensedSuccess();
