@@ -8,6 +8,7 @@ export interface EvaluateTiersInput {
   gtin?: string;
   lot?: string;
   allowLegacySeals?: boolean;
+  audience?: "pos" | "consumer";
   unit?: {
     parentId: string;
     rootId: string;
@@ -34,6 +35,8 @@ export interface EvaluateTiersInput {
 
 export interface EvaluateTiersResult {
   authentic: boolean;
+  dispensable: boolean;
+  blockReason: string | null;
   tierFailed: number | null;
   reason: string | null;
   message: string;
@@ -58,6 +61,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     totalUnitsOnChain,
     serial,
     allowLegacySeals,
+    audience = "pos",
     unit,
     vendorAddress,
     scratchSecret,
@@ -68,6 +72,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   if (BigInt(unitId) > totalUnitsOnChain || unitId <= 0) {
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "UNREGISTERED_ID",
       tierFailed: 1,
       reason: "UNREGISTERED_ID",
       message: `COUNTERFEIT ALERT: Unit #${unitId} does not exist in the official PharmaTree registry (total registered units: ${totalUnitsOnChain.toString()}).`,
@@ -86,6 +92,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   if (!unit) {
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "UNIT_NOT_FOUND",
       tierFailed: 1,
       reason: "UNIT_NOT_FOUND",
       message: "Unit details could not be retrieved for the specified identifier or serial.",
@@ -105,6 +113,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   if (!unit.manufacturer || unit.manufacturer === ethers.ZeroAddress) {
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "UNREGISTERED_MANUFACTURER",
       tierFailed: 1,
       reason: "UNREGISTERED_MANUFACTURER",
       message: "COUNTERFEIT ALERT: Unit has zero address manufacturer. Invalid genesis state.",
@@ -152,6 +162,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     if (!isSerialValid) {
       return {
         authentic: false,
+        dispensable: false,
+        blockReason: "UNIT_NOT_FOUND",
         tierFailed: 1,
         reason: "UNIT_NOT_FOUND",
         message: "Unit details could not be retrieved for the specified identifier or serial.",
@@ -174,6 +186,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     if (isDispensedChild) {
       return {
         authentic: true,
+        dispensable: false,
+        blockReason: "ALREADY_SOLD_REPLAY",
         tierFailed: null,
         reason: "DISPENSED_PRESCRIPTION",
         message: "Authentic Dispensed Prescription Medication. This individual unit was dispensed to a verified patient under an authorized prescription.",
@@ -191,6 +205,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
 
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "ALREADY_SOLD_REPLAY",
       tierFailed: 2,
       reason: "ALREADY_SOLD_REPLAY",
       message: `CRITICAL REPLAY WARNING: Unit #${unitId} was ALREADY SOLD and dispensed on-chain. This packaging or QR code sticker has been photocopied or reused. DO NOT DISPENSE!`,
@@ -211,9 +227,11 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   if (unit.status === 3) {
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "REJECTED_QUARANTINE",
       tierFailed: 4,
       reason: "REJECTED_TRANSIT",
-      message: `CONTAMINATED / REJECTED BATCH: Unit #${unitId} was explicitly REJECTED in transit by an authorized handler. It must not be sold.`,
+      message: `QUARANTINE ALERT: Unit #${unitId} was REJECTED during transit and placed in quarantine isolation. Contact the QA auditor. Dispensing stays blocked until QA clears it on-chain.`,
       tiers: {
         tier1_registered: true,
         tier2_unsold: true,
@@ -230,6 +248,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   if (unit.isRecalled === true) {
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "RECALLED",
       tierFailed: 4,
       reason: "RECALLED",
       message: `RECALL ALERT: Unit #${unitId} belongs to a batch that has been officially recalled by the manufacturer or QA. DO NOT DISPENSE!`,
@@ -250,6 +270,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     const expiryDate = new Date(Number(unit.expiry) * 1000).toISOString().split("T")[0];
     return {
       authentic: false,
+      dispensable: false,
+      blockReason: "EXPIRED",
       tierFailed: 4,
       reason: "EXPIRED",
       message: `EXPIRY ALERT: Unit #${unitId} expired on ${expiryDate}. This medication has passed its safe shelf life and must not be dispensed.`,
@@ -270,18 +292,35 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   let diversionDetected = false;
   let message = "Unit verified authentic on-chain.";
 
+  const isPendingTransfer = unit.status === 1;
+
   if (vendorAddress) {
     const isOwner = unit.currentOwner.toLowerCase() === vendorAddress.toLowerCase();
     const isIncomingPending =
-      unit.status === 1 &&
+      isPendingTransfer &&
       Boolean(unit.pendingReceiver) &&
       unit.pendingReceiver.toLowerCase() === vendorAddress.toLowerCase();
 
     if (!isOwner && !isIncomingPending) {
       isOwnStock = false;
       diversionDetected = true;
-    } else if (isIncomingPending) {
-      message = "Unit in transit: Dispatched and awaiting delivery acceptance by this pharmacy.";
+    }
+  }
+
+  if (isPendingTransfer) {
+    if (audience === "consumer") {
+      message = "CUSTODY NOTICE: This medication is recorded in transit on the blockchain and has not yet been confirmed as received by an authorized pharmacy.";
+    } else {
+      const isIncomingPending =
+        Boolean(vendorAddress) &&
+        Boolean(unit.pendingReceiver) &&
+        unit.pendingReceiver.toLowerCase() === vendorAddress?.toLowerCase();
+
+      if (isIncomingPending) {
+        message = "Unit in transit: Dispatched and awaiting delivery acceptance by this pharmacy.";
+      } else {
+        message = "Unit in transit: Pending delivery acceptance by the designated recipient. It cannot be dispensed.";
+      }
     }
   }
 
@@ -316,14 +355,35 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     }
   }
 
+  let dispensable = false;
+  let blockReason: string | null = null;
+
+  if (isPendingTransfer) {
+    dispensable = false;
+    blockReason = "IN_TRANSIT_PENDING_ACCEPTANCE";
+  } else if (unit.status === 0) {
+    if (diversionDetected) {
+      dispensable = false;
+      blockReason = "CUSTODY_DIVERSION";
+    } else {
+      dispensable = true;
+      blockReason = null;
+    }
+  } else {
+    dispensable = false;
+    blockReason = "NOT_ACTIVE";
+  }
+
   return {
     authentic: true,
+    dispensable,
+    blockReason,
     tierFailed: null,
     reason: null,
     message,
     tiers: {
       tier1_registered: true,
-      tier2_unsold: unit.status === 0,
+      tier2_unsold: unit.status !== 2,
       tier3_custodyMatch: isOwnStock,
       tier4_integrity: unit.status !== 3 && !unit.isRecalled,
       tier5_tamperValid: tamperSealStatus === "verified" || tamperSealStatus === "consumed",

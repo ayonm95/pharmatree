@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import {
-  PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
   PHARMA_TREE_CHAIN_ID,
+  getPharmaTreeContract,
   unitLevelToName,
   unitStatusToName,
 } from "@/lib/pharmaTree";
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     const rawSerial = typeof body.serial === "string" ? body.serial.trim() : undefined;
 
     const ip = getClientIp(req);
-    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
+    const contract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, readonlyProvider);
 
     const uniform404 = () => NextResponse.json(
       {
@@ -236,6 +236,8 @@ export async function POST(req: NextRequest) {
       console.warn("Seal retrieval non-fatal error:", sealErr);
     }
 
+    const audience = body.audience === "consumer" ? "consumer" : "pos";
+
     // 4. Pure 5-Tier Evaluation
     const evalResult = evaluateTiers({
       unitId,
@@ -243,6 +245,7 @@ export async function POST(req: NextRequest) {
       serial: rawSerial,
       gtin: body.gtin,
       lot: body.lot,
+      audience,
       unit: unitObj,
       vendorAddress,
       scratchSecret,
@@ -265,14 +268,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           authentic: false,
+          canDispense: false,
+          dispensable: false,
+          blockReason: evalResult.blockReason,
           tierFailed: evalResult.tierFailed,
           reason: evalResult.reason,
           message: evalResult.message,
+          tiers: evalResult.tiers,
+          diversionDetected: evalResult.diversionDetected,
+          tamperSealStatus: evalResult.tamperSealStatus,
           unit: {
             id: unitId,
+            parentId,
+            rootId,
+            level,
             levelName,
             manufacturer,
             currentOwner,
+            pendingReceiver,
             status,
             statusName,
             quantity,
@@ -289,6 +302,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         authentic: true,
+        canDispense: evalResult.dispensable,
+        dispensable: evalResult.dispensable,
+        blockReason: evalResult.blockReason,
+        tierFailed: evalResult.tierFailed,
+        reason: evalResult.reason,
+        message: evalResult.message,
         unit: {
           id: unitId,
           parentId,
