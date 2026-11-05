@@ -105,7 +105,12 @@ To ensure complete transparency and eliminate claims drift between repository so
 ## 4. Chronological Work Completed Log
 
 ### 📅 November 6, 2026
-- **POS Dispense Serial Forwarding & Newly Created Units QR/Verification Fix**:
+- **POS Dispense Serial Forwarding, Created Unit QR Fix & Rate-Limiter Fail-Closed Resolution**:
+  - **Rate Limiter Fail-Closed Scope Resolution (`pos/verify` & `pos/sell`)**:
+    - Diagnosed production issue where `/api/pos/verify` returned HTTP 503 `RATE_LIMIT_SERVICE_UNAVAILABLE` ("Verification service temporarily unavailable. Rate limiter offline."): `checkRateLimitAsync` in `frontend/src/lib/rateLimit.ts` defaulted `failClosed` to `process.env.NODE_ENV === "production"`, causing unconfigured Upstash Redis credentials to treat read-only verification queries as fail-closed Redis errors.
+    - Adjusted `failClosed` default to `false` for read-only query endpoints, allowing `/api/pos/verify`, `/api/scan`, and `/api/demo/seal-code` to smoothly utilize the in-memory sliding window limiter when Upstash is unconfigured, while preserving strict 503 fail-closed behavior on actual Redis connection failures or timeouts.
+    - Updated `frontend/src/app/api/pos/sell/route.ts` and `rateLimit.ts` to permit simulated sandbox sales when `DEMO_SANDBOX_ENABLED === "true"`, preventing `SPONSORED_SALES_DISABLED` from bricking POS kiosk checkout in demo environments.
+    - Added unit test cases in `frontend/test/rateLimit.test.ts` verifying in-memory fallback for verification queries and simulated sales.
   - **POS Dispense Serial Forwarding**: Fixed critical bug where `handleDispense` in `frontend/src/app/pos/page.tsx` omitted the packaging `serial` when calling `/api/pos/sell`. Because `/api/pos/sell` enforces cryptographic serial verification (anti-probing), missing serials caused every dispensing transaction to return `404 UNIT_NOT_FOUND`. Now passes `serial: serialToSend` (resolved from scanned code, demo fixtures, or client known serials).
   - **Dynamic POS Audit Scenarios**: Replaced stale hardcoded scenario buttons in `pos/page.tsx` with dynamic `demoFixtures.map(...)` including all 10 demo fixtures with live status labels (Ready, Sold, In-Transit, Quarantined) and active dispensary terminal toggle (Pharmacy vs Manufacturer).
   - **Newly Created Units & QR Serial Binding**:
@@ -114,7 +119,7 @@ To ensure complete transparency and eliminate claims drift between repository so
     - Updated `QrCard.tsx` and `QrCodeModal.tsx` to automatically append `&serial=...` to the generated verification QR code and display the packaging serial.
     - Updated `frontend/src/lib/tierEvaluator.ts` and `/api/pos/sell/route.ts` to remove the `unitId <= 10` restriction on bare keccak256 hash matching, enabling cryptographic verification for all newly created on-chain units (e.g. Unit 11+).
     - Updated `frontend/src/app/verify/page.tsx` with helpful anti-enumeration guard messaging when sandbox mode is enabled and serial parameter is missing.
-  - **Automated Verification**: **291 tests passing** (93 Hardhat, 198 Vitest). Next.js Turbopack 19/19 routes compiled cleanly with 0 errors.
+  - **Automated Verification**: **293 tests passing** (93 Hardhat, 200 Vitest). Next.js Turbopack 19/19 routes compiled cleanly with 0 errors.
 - **Step 1.12: In-Transit & Quarantine Handling at POS Scanner [PR #12 MERGED]**:
   - **Decoupled Status Gating from Authenticity**:
     - Decoupled `dispensable: boolean` and `blockReason: string | null` from `authentic: boolean` in `frontend/src/lib/tierEvaluator.ts`.

@@ -615,6 +615,70 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
         if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
       }
     });
+
+    it("should allow pos-verify queries in production via in-memory limiter when Upstash is unconfigured", async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        delete process.env.UPSTASH_REDIS_REST_URL;
+        delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+        const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: { "x-vercel-forwarded-for": "198.51.100.44" },
+        });
+
+        const result = await checkRateLimitAsync(req, {
+          limit: 120,
+          windowMs: 60 * 1000,
+          prefix: "pos-verify",
+        });
+
+        // Verification query must smoothly succeed via in-memory sliding window, zero redisError
+        expect(result.allowed).toBe(true);
+        expect(result.remaining).toBe(119);
+        expect(result.redisError).toBeUndefined();
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+      }
+    });
+
+    it("should allow simulated sales in demo sandbox even when Upstash is unconfigured in production", async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+      const origSandbox = process.env.DEMO_SANDBOX_ENABLED;
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        process.env.DEMO_SANDBOX_ENABLED = "true";
+        delete process.env.UPSTASH_REDIS_REST_URL;
+        delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          headers: { "x-vercel-forwarded-for": "198.51.100.55" },
+        });
+
+        const result = await checkRateLimitAsync(req, {
+          limit: 30,
+          windowMs: 60 * 1000,
+          prefix: "pos-sell-ip",
+          failClosed: true,
+        });
+
+        // In demo sandbox, simulated transactions don't burn relayer gas, so in-memory window is permitted
+        expect(result.allowed).toBe(true);
+        expect(result.redisError).toBeUndefined();
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+        if (origSandbox) process.env.DEMO_SANDBOX_ENABLED = origSandbox;
+        else delete process.env.DEMO_SANDBOX_ENABLED;
+      }
+    });
   });
 
   describe("RFC 6585 & RFC 7231 Response Header Standards", () => {

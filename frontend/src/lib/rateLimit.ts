@@ -202,16 +202,18 @@ export async function checkRateLimitAsync(
   const windowMs = options.windowMs ?? 60 * 1000;
   const prefix = options.prefix ?? "api";
   const identifier = options.customKey ?? getClientIp(req);
-  const failClosed = options.failClosed ?? (process.env.NODE_ENV === "production");
+  const failClosed = options.failClosed ?? false;
 
   const upstashActive = isUpstashConfigured();
 
   // In production without Upstash credentials, fail closed for protected/sponsored routes
+  // (unless demo sandbox is enabled, where third-party transactions are simulated without gas loss)
   if (
     process.env.NODE_ENV === "production" &&
     !upstashActive &&
     !mockRedisErrorSimulated &&
-    (prefix.startsWith("pos-sell") || failClosed)
+    (prefix.startsWith("pos-sell") || failClosed) &&
+    process.env.DEMO_SANDBOX_ENABLED !== "true"
   ) {
     return {
       allowed: false,

@@ -90,9 +90,11 @@ function verifyAndExtractSoldUnit(
 
 export async function POST(req: NextRequest) {
   // 0. Production Startup Check: Refuse sponsored sales without Upstash Redis rate limiting
+  // (unless running in demo sandbox where sales are simulated without spending relayer gas)
   if (
     process.env.NODE_ENV === "production" &&
-    (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
+    (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) &&
+    process.env.DEMO_SANDBOX_ENABLED !== "true"
   ) {
     return NextResponse.json(
       {
