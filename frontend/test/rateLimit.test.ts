@@ -1,7 +1,15 @@
-import { describe, it, expect } from "vitest";
-import { getClientIp, checkVendorDailyQuota } from "../src/lib/rateLimit";
+import { describe, it, expect, beforeEach } from "vitest";
+import {
+  getClientIp,
+  checkVendorDailyQuota,
+  checkRateLimitAsync,
+  getRateLimitHeaders,
+  simulateRedisError,
+  resetRateLimitStore,
+} from "../src/lib/rateLimit";
 import { hashClientIp, checkAndIncrementVendorQuotaDb } from "../src/lib/db";
 import { NextRequest } from "next/server";
+import { POST as posSellPost } from "../src/app/api/pos/sell/route";
 
 describe("Platform Security, IP Resolution & Vendor Quotas", () => {
   describe("Trusted Platform Header Resolution", () => {
@@ -125,6 +133,167 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
       const overflow = await checkAndIncrementVendorQuotaDb(concurrentVendor, maxLimit);
       expect(overflow.allowed).toBe(false);
       expect(overflow.remaining).toBe(0);
+    });
+  });
+
+  describe("Trusted Proxy & Header Spoofing Defenses (SEC-P2-005)", () => {
+    it("should ignore spoofed cf-connecting-ip in vercel mode", () => {
+      const orig = process.env.TRUSTED_PROXY;
+      try {
+        process.env.TRUSTED_PROXY = "vercel";
+        // Spoofed cf-connecting-ip with valid x-vercel-forwarded-for
+        const req1 = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: {
+            "cf-connecting-ip": "1.2.3.4",
+            "x-vercel-forwarded-for": "203.0.113.195, 10.0.0.1",
+          },
+        });
+        expect(getClientIp(req1)).toBe("203.0.113.195");
+
+        // Spoofed cf-connecting-ip without x-vercel-forwarded-for falls back to 127.0.0.1
+        const req2 = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: {
+            "cf-connecting-ip": "1.2.3.4",
+          },
+        });
+        expect(getClientIp(req2)).toBe("127.0.0.1");
+      } finally {
+        process.env.TRUSTED_PROXY = orig;
+      }
+    });
+
+    it("should ignore spoofed headers when TRUSTED_PROXY=disabled", () => {
+      const orig = process.env.TRUSTED_PROXY;
+      try {
+        process.env.TRUSTED_PROXY = "disabled";
+        const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: {
+            "x-vercel-forwarded-for": "10.0.0.1",
+            "cf-connecting-ip": "10.0.0.2",
+          },
+        });
+        expect(getClientIp(req)).toBe("127.0.0.1");
+      } finally {
+        process.env.TRUSTED_PROXY = orig;
+      }
+    });
+  });
+
+  describe("Sliding Window Rate Limiting (SEC-P2-006)", () => {
+    beforeEach(() => {
+      resetRateLimitStore();
+      simulateRedisError(false);
+    });
+
+    it("should allow 30 requests and reject request 31 with 429 and Retry-After", async () => {
+      const ip = "192.0.2.111";
+      const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+        headers: { "x-vercel-forwarded-for": ip },
+      });
+
+      // 30 requests should be permitted
+      for (let i = 1; i <= 30; i++) {
+        const res = await checkRateLimitAsync(req, {
+          limit: 30,
+          windowMs: 60 * 1000,
+          prefix: "pos-sell-ip-test",
+        });
+        expect(res.allowed).toBe(true);
+        expect(res.remaining).toBe(30 - i);
+      }
+
+      // Request 31 must be blocked
+      const blocked = await checkRateLimitAsync(req, {
+        limit: 30,
+        windowMs: 60 * 1000,
+        prefix: "pos-sell-ip-test",
+      });
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.remaining).toBe(0);
+      expect(blocked.retryAfter).toBeGreaterThan(0);
+
+      const headers = getRateLimitHeaders(blocked);
+      expect(headers["Retry-After"]).toBeDefined();
+      expect(Number(headers["Retry-After"])).toBeGreaterThan(0);
+    });
+
+    it("should enforce tenant sliding window limit (120 req/min)", async () => {
+      const tenantId = "test-tenant-pharma-1";
+      const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+        headers: { "x-vercel-forwarded-for": "198.51.100.1" },
+      });
+
+      for (let i = 1; i <= 120; i++) {
+        const res = await checkRateLimitAsync(req, {
+          limit: 120,
+          windowMs: 60 * 1000,
+          prefix: "pos-sell-tenant-test",
+          customKey: tenantId,
+        });
+        expect(res.allowed).toBe(true);
+      }
+
+      const blocked = await checkRateLimitAsync(req, {
+        limit: 120,
+        windowMs: 60 * 1000,
+        prefix: "pos-sell-tenant-test",
+        customKey: tenantId,
+      });
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.remaining).toBe(0);
+      expect(blocked.retryAfter).toBeGreaterThan(0);
+    });
+
+    it("should fail closed and return 503 on mocked Redis failure in pos/sell", async () => {
+      const origEnv = process.env.NODE_ENV;
+      try {
+        simulateRedisError(true);
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-vercel-forwarded-for": "203.0.113.88",
+          },
+          body: JSON.stringify({ unitId: 1 }),
+        });
+
+        const res = await posSellPost(req);
+        expect(res.status).toBe(503);
+        const data = await res.json();
+        expect(data.error).toBe("RATE_LIMIT_SERVICE_UNAVAILABLE");
+      } finally {
+        simulateRedisError(false);
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+      }
+    });
+
+    it("should refuse sponsored sales in production without Upstash credentials (503)", async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        delete process.env.UPSTASH_REDIS_REST_URL;
+        delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-vercel-forwarded-for": "203.0.113.88",
+          },
+          body: JSON.stringify({ unitId: 1 }),
+        });
+
+        const res = await posSellPost(req);
+        expect(res.status).toBe(503);
+        const data = await res.json();
+        expect(data.error).toBe("SPONSORED_SALES_DISABLED");
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+      }
     });
   });
 });
