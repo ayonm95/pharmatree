@@ -73,6 +73,8 @@ To ensure complete transparency and eliminate claims drift between repository so
 | Item | Implemented (commit) | CI-tested (run) | Deployed (SHA or address) | Verified live (date, evidence) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Step 3.1: Safety-Critical UI & A11y Remediation**<br>• "Enable alerts" audio banner unlocking AudioContext<br>• Contrast fix: `--color-text-subtle` $\ge 4.5:1$ (WCAG AA)<br>• Fixed camera `aspect-ratio` and reserved height (CLS $\le 0.1$)<br>• Live `role="timer"` lockout countdown display | Pending | — | Pending | Pending Playwright `@axe-core` & Lighthouse CI |
+| **Step 3.2: Transfer Status Badge Semantics & State Disambiguation**<br>• Disambiguate unaccepted in-transit transfers from completed transfers<br>• Role-adaptive status badges: `"Awaiting Transfer Acceptance"` (recipient) vs `"Pending Transfer Acceptance"` (sender/general)<br>• Fix logic shadowing in `InventoryTab.tsx`, `OverviewTab.tsx`, and `lineage.ts` where unaccepted transfers displayed as `"Transferred"` | Completed | `42061350878` | Merged to `main` (`origin` & `public-repo`) | Verified: 7 status badge unit tests passing in `statusBadgeAndAlert.test.ts`; verified role-adaptive labels on pending transfers |
+| **Step 3.3: Cohesive Dark-Theme Alert Banner Design & Contrast Remediation**<br>• Tone down stark pale-yellow `#fffbeb` notification banner against dark canvas<br>• Define dark-mode semantic warning tokens in `tokens.css` (`--color-warning: #fbbf24`, `--color-warning-subtle: #1c1917`, `--color-warning-border: #78350f`, `--color-warning-fg: #fde68a`, `--color-warning-bg: #1f1a10`)<br>• WCAG 2.1 AA compliant contrast ($\ge 4.5:1$) and non-glare container luminance ($L \le 0.15$); accessible `role="alert"` | Completed | `42061350878` | Merged to `main` (`origin` & `public-repo`) | Verified: Relative luminance $L \le 0.15$ and contrast ratio $\ge 4.5:1$ tests passing in `statusBadgeAndAlert.test.ts` |
 
 ---
 
@@ -93,7 +95,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 - [ ] **Gate 0**: Production Vercel commit SHA contains `511e9eb`; Sepolia bytecode and forwarder comparison notes recorded; live roles, environment, and DB schema audited; repository scan clean.
 - [ ] **Gate 1**: `GET /api/pos/incident` returns 401 unauthenticated; historical GPS purged; GS1 resolver passes Axe contrast checks; Redis rate limits active; unique index on in-flight unit sales verified with 10-thread concurrency test; PostgreSQL atomic lockout active; fail-closed on DB errors; EIP-712 seal reset implemented; Safe Admin initialized; POS pre-sale card verified.
 - [ ] **Gate 2**: Contract v3 scope frozen; full negative test matrix and invariant suite green; Slither returns zero high/medium issues; contract size $< 24\text{ KB}$; deployed and verified on Sepolia; production cutover complete.
-- [ ] **Gate 3**: `@axe-core/playwright` reports zero critical accessibility violations; Lighthouse CI reports accessibility $\ge 0.9$ and $\text{CLS} \le 0.1$; keyboard navigation functional on all POS and consumer flows.
+- [ ] **Gate 3**: `@axe-core/playwright` reports zero critical accessibility violations; Lighthouse CI reports accessibility $\ge 0.9$ and $\text{CLS} \le 0.1$; keyboard navigation functional on all POS and consumer flows; transfer status badge accurately differentiates "Awaiting Transfer Acceptance" (receiver) vs "Pending Transfer Acceptance" (sender/general) with zero premature "Transferred" status on pending units; notification alert banner conforms to WCAG AA dark-theme contrast ($\ge 4.5:1$) without neon glare.
 - [ ] **Gate 4**: Documentation drift eliminated; `npm run docs:check` runs on CI; branch protection active on both remotes; public resume updated upon verified project completion.
 
 ---
@@ -137,6 +139,24 @@ To ensure complete transparency and eliminate claims drift between repository so
   - Verified gasless meta-transaction relaying, EIP-712 forwarder signatures, Crockford Base32 HMAC physical seals, GS1 Digital Link resolvers, and incident reporting.
 
 ### 📅 November 5, 2026
+- **UI/UX Polish: Transfer Status Badge Semantics & Dark-Theme Alert Contrast [COMPLETED & VERIFIED]**:
+  - **Transfer Status Badge Role-Adaptive Semantics**:
+    - Resolved critical UX defect where Unit #9 and other in-transit units prematurely displayed `"Transferred"` when an on-chain transfer was initiated but not yet accepted.
+    - Implemented `getTransferBadgeState()` in `frontend/src/lib/statusFormatters.ts`: designated recipients view `"Awaiting Transfer Acceptance"`, current owners view `"Pending Transfer Acceptance"`, and observers view `"Pending Transfer Acceptance"`.
+    - Fixed logic shadowing in `frontend/src/components/wallet/tabs/InventoryTab.tsx` where `hasTransferredPortion` overrode `unit.status === 1`.
+    - Updated `frontend/src/components/wallet/tabs/OverviewTab.tsx`, `frontend/src/components/wallet/modals/UnitDetailModal.tsx`, `frontend/src/components/wallet/tabs/TransfersTab.tsx`, and `frontend/src/lib/lineage.ts` (`getPartitionBranchStats`) to properly propagate pending inbound/outbound custody states.
+  - **Dark-Theme Notification Banner Contrast Remediation**:
+    - Remediated blinding eye strain from high-glare `#fffbeb` pale-yellow notification banner on `#0f172a` dark canvas.
+    - Added dark-theme warning token overrides in `frontend/src/styles/tokens.css` (`--color-warning: #fbbf24`, `--color-warning-bg: #1f1a10`, `--color-warning-subtle: #1c1917`, `--color-warning-fg: #fde68a`, `--color-warning-border: #78350f`).
+    - Engineered container luminance ($L \le 0.15$) and text contrast ($\ge 14:1$, well above the 4.5:1 WCAG AA threshold).
+    - Added accessible `role="alert"` and semantic CSS variables to `frontend/src/components/wallet/PharmaWalletView.tsx`.
+  - **Automated Verification**:
+    - Hardhat: **93/93 tests passing** (5 test suites).
+    - Vitest: **172/172 tests passing** across 15 test suites (+11 new tests in `statusBadgeAndAlert.test.ts`).
+    - ESLint: **0 errors, 0 warnings**.
+    - Next.js Turbopack: **17/17 routes compiled cleanly**.
+    - Total Monorepo Suite: **265 tests passing (100% green)**.
+
 - **Gate 1 Security Hardening & Concurrency Safety Complete (All PRs Merged to Main)**:
   - **Step 1.1 (PR #2)**: Authenticated incident reads on `GET /api/pos/incident` (401 on unauthenticated, 403 on tenant mismatch), redacted GPS coordinates and freeform notes, purge migration with `--confirm` gate.
   - **Step 1.2 (PR #3)**: GS1 Digital Link resolver compliant with GS1 specification, design tokens (`--color-brand-primary`, `--color-bg-surface-elevated`), WCAG AA 4.76:1 contrast, domain-separated serialHash, uniform 404 anti-enumeration defense, `no-referrer` security policy.

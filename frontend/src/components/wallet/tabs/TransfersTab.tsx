@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { CopyableHash } from "@/components/ui/CopyableHash";
 import { UnitRecord, HistoryEntry } from "@/types/pharmatree";
 import { formatDate } from "@/lib/format";
+import { getTransferBadgeState } from "@/lib/statusFormatters";
 import { CheckCircle, XCircle, Clock, History } from "lucide-react";
 import { TransferActionForm } from "./TransferActionForm";
 
@@ -133,7 +134,11 @@ export function TransfersTab({
                         Unit #{unit.displayId} · {unit.quantity} tablets
                       </div>
                     </div>
-                    <StatusBadge status={unit.status} />
+                    <StatusBadge
+                      status={unit.status}
+                      label={getTransferBadgeState(unit, account).label}
+                      variant={getTransferBadgeState(unit, account).variant}
+                    />
                   </div>
 
                   <div style={{ fontSize: "var(--text-xs)", display: "flex", flexDirection: "column", gap: "4px" }}>

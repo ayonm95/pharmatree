@@ -12,6 +12,7 @@ import { StockDonutChart } from "../charts/StockDonutChart";
 import { UnitRecord } from "@/types/pharmatree";
 import { formatDateOnly, formatAddress } from "@/lib/format";
 import { getPartitionBranchStats } from "@/lib/lineage";
+import { getTransferBadgeState } from "@/lib/statusFormatters";
 
 interface OverviewTabProps {
   account: string;
@@ -136,14 +137,33 @@ export function OverviewTab({
                   const medName = (root.metadata || "").split(",")[0] || root.metadata;
                   const isExpanded = !!expandedUnits[`overview-${root.id}`];
 
+                  const mfrAddress = (root.manufacturer || "").toLowerCase();
                   const hasSoldPortion = [root, ...partitions].some((u) => u.status === 2);
-                  const rootStatus = manufacturerQuantity === totalQuantity
-                    ? "In stock"
-                    : manufacturerQuantity > 0
-                    ? "Partially transferred"
-                    : hasSoldPortion
-                    ? "Sold"
-                    : "Transferred";
+                  const hasPendingPortion = [root, ...partitions].some((u) => u.status === 1);
+                  const hasTransferredPortion = [root, ...partitions].some(
+                    (u) => u.status === 0 && u.currentOwner.toLowerCase() !== mfrAddress
+                  );
+
+                  let rootStatus: string;
+                  if (root.status === 1) {
+                    rootStatus = getTransferBadgeState(root, account).label;
+                  } else if (manufacturerQuantity === totalQuantity && root.status === 0) {
+                    rootStatus = "In stock";
+                  } else if (manufacturerQuantity > 0) {
+                    rootStatus = hasPendingPortion
+                      ? "Partially transferred"
+                      : hasTransferredPortion
+                      ? "Partially transferred"
+                      : "In stock";
+                  } else if (hasSoldPortion && !hasTransferredPortion) {
+                    rootStatus = "Sold";
+                  } else if (hasPendingPortion && !hasTransferredPortion) {
+                    rootStatus = getTransferBadgeState(root, account).label;
+                  } else if (hasTransferredPortion) {
+                    rootStatus = "Transferred";
+                  } else {
+                    rootStatus = "Active";
+                  }
 
                   return (
                     <div
@@ -181,7 +201,15 @@ export function OverviewTab({
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
                           <StatusBadge
-                            status={rootStatus === "In stock" ? 0 : rootStatus === "Sold" ? 2 : 1}
+                            status={
+                              rootStatus === "In stock" || rootStatus === "Active"
+                                ? 0
+                                : rootStatus === "Sold"
+                                ? 2
+                                : rootStatus === "Rejected"
+                                ? 3
+                                : 1
+                            }
                             label={rootStatus}
                             size="sm"
                           />
