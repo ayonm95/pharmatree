@@ -175,6 +175,16 @@ export async function POST(req: NextRequest) {
       { headers: rateHeaders }
     );
   } catch (err: any) {
+    if (err?.name === "DurableStoreUnavailable" || err?.code === "STORE_UNAVAILABLE") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "STORE_UNAVAILABLE",
+          message: err.message || "Durable store is unavailable.",
+        },
+        { status: 503, headers: rateHeaders }
+      );
+    }
     console.error("Error in /api/pos/seal/reset:", err);
     return NextResponse.json(
       {

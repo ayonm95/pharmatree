@@ -1,0 +1,243 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { NextRequest } from "next/server";
+import {
+  setMockNeonPool,
+  consumeResetNonceDb,
+  withRelayerLock,
+  checkAndIncrementVendorQuotaDb,
+  checkAndIncrementTenantQuotaDb,
+  reserveSaleIdempotencyKey,
+  getSealRecord,
+  isDemoSandboxUnit,
+  DurableStoreUnavailable,
+} from "../src/lib/db";
+import { POST as sealResetPost } from "../src/app/api/pos/seal/reset/route";
+import { POST as posVerifyPost } from "../src/app/api/pos/verify/route";
+import { POST as posSellPost } from "../src/app/api/pos/sell/route";
+import { registerTenantInMemory, hashApiKey } from "../src/lib/tenantAuth";
+import { ethers } from "ethers";
+
+// Registered test tenant with known API key for route-level tests
+const TEST_TENANT_API_KEY = "fail-closed-test-key-2026";
+registerTenantInMemory({
+  id: "fail-closed-test-tenant",
+  name: "Fail-Closed Test Tenant",
+  apiKeyHash: hashApiKey(TEST_TENANT_API_KEY),
+  tier: "enterprise",
+  dailyQuota: 1000,
+  allowedVendors: ["*"],
+  status: "active",
+});
+
+// Mock Neon Pool that throws connectivity errors
+const failingNeonPool: any = {
+  query: vi.fn().mockRejectedValue(new Error("Neon connection failed: simulated database outage")),
+  connect: vi.fn().mockRejectedValue(new Error("Neon connection failed: simulated database outage")),
+};
+
+describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
+  const originalEnv = process.env.NODE_ENV;
+  const originalSandbox = process.env.DEMO_SANDBOX_ENABLED;
+  const originalContract = process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT;
+  const originalChainId = process.env.NEXT_PUBLIC_CHAIN_ID;
+
+  beforeEach(() => {
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    process.env.DEMO_SANDBOX_ENABLED = "false";
+    process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc";
+    process.env.NEXT_PUBLIC_CHAIN_ID = "11155111";
+  });
+
+  afterEach(() => {
+    (process.env as Record<string, string | undefined>).NODE_ENV = originalEnv;
+    if (originalSandbox) process.env.DEMO_SANDBOX_ENABLED = originalSandbox;
+    else delete process.env.DEMO_SANDBOX_ENABLED;
+    if (originalContract) process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = originalContract;
+    if (originalChainId) process.env.NEXT_PUBLIC_CHAIN_ID = originalChainId;
+    setMockNeonPool(null);
+  });
+
+  describe("Administrative Reset Nonce Consumption Fail-Closed", () => {
+    it("should throw DurableStoreUnavailable when database is down in production", async () => {
+      setMockNeonPool(failingNeonPool);
+      await expect(
+        consumeResetNonceDb("test-nonce-123", 101, 11155111, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc")
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+
+    it("should throw DurableStoreUnavailable if neonPool is completely unconfigured in production", async () => {
+      setMockNeonPool(null);
+      await expect(
+        consumeResetNonceDb("test-nonce-456", 101, 11155111, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc")
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+
+    it("should return HTTP 503 STORE_UNAVAILABLE and not consume nonce in memory when DB is down", async () => {
+      setMockNeonPool(failingNeonPool);
+
+      const wallet = ethers.Wallet.createRandom();
+      const unitId = 101;
+      const nonce = "unique-failclosed-nonce-" + Date.now();
+      const timestamp = Date.now();
+
+      const domain = {
+        name: "PharmaTree",
+        version: "2",
+        chainId: 11155111,
+        verifyingContract: "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc",
+      };
+      const types = {
+        ResetSealLockout: [
+          { name: "unitId", type: "uint256" },
+          { name: "callerAddress", type: "address" },
+          { name: "nonce", type: "string" },
+          { name: "timestamp", type: "uint256" },
+        ],
+      };
+      const value = {
+        unitId,
+        callerAddress: wallet.address,
+        nonce,
+        timestamp,
+      };
+
+      const signature = await wallet.signTypedData(domain, types, value);
+
+      const req = new NextRequest("http://localhost:3000/api/pos/seal/reset", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.1",
+        },
+        body: JSON.stringify({
+          unitId,
+          callerAddress: wallet.address,
+          signature,
+          nonce,
+          timestamp,
+        }),
+      });
+
+      const res = await sealResetPost(req);
+      expect(res.status).toBe(503);
+      const data = await res.json();
+      expect(data.error).toBe("STORE_UNAVAILABLE");
+
+      // Verify that the nonce was NOT consumed: in dev/recovered mode, consuming this nonce succeeds
+      (process.env as Record<string, string | undefined>).NODE_ENV = "development";
+      setMockNeonPool(null);
+      const recoverResult = await consumeResetNonceDb(nonce, unitId, 11155111, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc");
+      expect(recoverResult.success).toBe(true);
+    });
+  });
+
+  describe("Distributed Relayer Advisory Lock Fail-Closed", () => {
+    it("should throw DurableStoreUnavailable in production when database is unavailable", async () => {
+      setMockNeonPool(failingNeonPool);
+      await expect(
+        withRelayerLock(async () => "executed")
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+  });
+
+  describe("Vendor and Tenant Daily Quota Tracking Fail-Closed", () => {
+    it("should throw DurableStoreUnavailable for vendor quota when DB is down in production", async () => {
+      setMockNeonPool(failingNeonPool);
+      await expect(
+        checkAndIncrementVendorQuotaDb("0x1111111111111111111111111111111111111111", 50)
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+
+    it("should throw DurableStoreUnavailable for tenant quota when DB is down in production", async () => {
+      setMockNeonPool(failingNeonPool);
+      await expect(
+        checkAndIncrementTenantQuotaDb("tenant-alpha", 50)
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+  });
+
+  describe("Sales Idempotency Reservation & POS Sell Fail-Closed", () => {
+    it("should throw DurableStoreUnavailable on reserveSaleIdempotencyKey when DB is down", async () => {
+      setMockNeonPool(failingNeonPool);
+      await expect(
+        reserveSaleIdempotencyKey("idem-test-1", 101, 1)
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+
+    it("should return HTTP 503 STORE_UNAVAILABLE on /api/pos/sell when DB is down in production", async () => {
+      setMockNeonPool(failingNeonPool);
+
+      const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.1",
+          "x-tenant-key": TEST_TENANT_API_KEY,
+          "idempotency-key": "idem-fail-closed-" + Date.now(),
+        },
+        body: JSON.stringify({
+          unitId: 1,
+          quantity: 1,
+        }),
+      });
+
+      const res = await posSellPost(req);
+      expect(res.status).toBe(503);
+      const data = await res.json();
+      expect(data.error).toBe("STORE_UNAVAILABLE");
+      expect(data.success).toBe(false);
+    });
+  });
+
+  describe("Scratch Seal Verification Fail-Closed & Demo Sandbox Sandboxing", () => {
+    it("should reject non-demo unit seal lookup and throw DurableStoreUnavailable when DB is down in production", async () => {
+      setMockNeonPool(failingNeonPool);
+      const nonDemoUnit = "999";
+      await expect(
+        getSealRecord(nonDemoUnit)
+      ).rejects.toThrow(DurableStoreUnavailable);
+    });
+
+    it("should return HTTP 503 STORE_UNAVAILABLE on /api/pos/verify for unit when DB is down and sandbox is disabled", async () => {
+      setMockNeonPool(failingNeonPool);
+      process.env.DEMO_SANDBOX_ENABLED = "false";
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.1",
+        },
+        body: JSON.stringify({
+          unitId: 1,
+          scratchSecret: "ABCDEF123456",
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(503);
+      const data = await res.json();
+      expect(data.error).toBe("STORE_UNAVAILABLE");
+      expect(data.authentic).toBe(false);
+    });
+
+    it("should enforce strict conditions for demo sandbox fixture loading (isDemoSandboxUnit)", () => {
+      process.env.DEMO_SANDBOX_ENABLED = "true";
+      // Unit 1 on demo allowlist, matching chain and contract
+      expect(isDemoSandboxUnit(1, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 11155111)).toBe(true);
+
+      // Non-allowlist unit
+      expect(isDemoSandboxUnit(999, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 11155111)).toBe(false);
+
+      // Wrong contract
+      expect(isDemoSandboxUnit(1, "0x000000000000000000000000000000000000dEaD", 11155111)).toBe(false);
+
+      // Wrong chain
+      expect(isDemoSandboxUnit(1, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 1)).toBe(false);
+
+      // When DEMO_SANDBOX_ENABLED is false, even unit 1 returns false
+      process.env.DEMO_SANDBOX_ENABLED = "false";
+      expect(isDemoSandboxUnit(1, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 11155111)).toBe(false);
+    });
+  });
+});
