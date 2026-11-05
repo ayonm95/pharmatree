@@ -20,8 +20,3 @@ Use **npm**: `npm install`, `npm run dev`, `npm test`, `npm run test:frontend`, 
 - **Zero Secrets**: Never stage `.env`, private keys, or credentials.
 - **Invariant Conservation**: Strictly conserve $\Sigma Q \le parentQty$ and ensure all 5-tier checks pass before claiming task completion.
 
-## Commit Attribution
-AI commits MUST include:
-```
-Co-Authored-By: Antigravity <antigravity@google.deepmind>
-```
