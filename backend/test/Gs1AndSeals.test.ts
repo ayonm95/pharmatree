@@ -329,21 +329,48 @@ describe("Plan E: Dual-Scheme Seal Hardening & Cooldown Lockout", function () {
     expect(a5.state).to.equal("locked");
   });
 
-  it("Should support versioned HMAC verifiers (v1:) with constant-time equality", async function () {
-    process.env.ALLOW_LEGACY_SEALS = "true";
-    const unitId = "606";
-    const secret = "HMACVER1TEST";
-    const verifier = computeSealVerifier(unitId, secret, "v1");
-    expect(verifier).to.match(/^v1:[a-f0-9]{64}$/);
+  it("Should support versioned HMAC verifiers (v1: on demo unit, v2: domain-separated) with constant-time equality", async function () {
+    try {
+      process.env.DEMO_SANDBOX_ENABLED = "true";
+      const demoUnit = "1";
+      const secret1 = "HMACVER1TEST";
+      const verifier1 = computeSealVerifier(demoUnit, secret1, "v1");
+      expect(verifier1).to.match(/^v1:[a-f0-9]{64}$/);
 
-    await registerUnitSeal(unitId, secret, 1, "v1");
-    const res = await verifyUnitSeal({
-      unitId,
-      secret,
-      manufacturerAddress: mfrAddress,
-    });
-    expect(res.valid).to.be.true;
-    expect(res.state).to.equal("verified");
-    delete process.env.ALLOW_LEGACY_SEALS;
+      await registerUnitSeal(demoUnit, secret1, 1, "v1");
+      const res1 = await verifyUnitSeal({
+        unitId: demoUnit,
+        secret: secret1,
+        manufacturerAddress: mfrAddress,
+      });
+      expect(res1.valid).to.be.true;
+      expect(res1.state).to.equal("verified");
+
+      // Non-demo unit with v2: domain separation
+      const nonDemoUnit = "606";
+      const secret2 = "HMACVER2TEST";
+      const chainId = 11155111;
+      const contractAddress = "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc";
+      const serialHash = "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef";
+
+      await registerUnitSeal(nonDemoUnit, secret2, 1, "v2", {
+        chainId,
+        contractAddress,
+        serialHash,
+      });
+      const res2 = await verifyUnitSeal({
+        unitId: nonDemoUnit,
+        secret: secret2,
+        manufacturerAddress: mfrAddress,
+        chainId,
+        contractAddress,
+        serialHash,
+      });
+      expect(res2.valid).to.be.true;
+      expect(res2.state).to.equal("verified");
+    } finally {
+      delete process.env.DEMO_SANDBOX_ENABLED;
+      delete process.env.ALLOW_LEGACY_SEALS;
+    }
   });
 });
