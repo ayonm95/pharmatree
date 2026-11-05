@@ -3,14 +3,18 @@ import {
   getSealRecord,
   getClientSealLock,
   recordFailedSealAttempt,
+  recordFailedSealAttemptAtomic,
+  getSealAttemptLock,
+  resetSealAttemptLock,
   markSealVerified,
   resetSealLockDb,
   upsertSealRecord,
   calculateSealBackoffMs,
+  hashClientIp,
   DbSealRecord,
 } from "./db";
 
-export { calculateSealBackoffMs, upsertSealRecord };
+export { calculateSealBackoffMs, upsertSealRecord, getClientSealLock, recordFailedSealAttempt };
 
 const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const SEAL_PEPPER = process.env.SEAL_PEPPER || "pharmatree-tamper-seal-pepper-sepolia-v1";
@@ -187,13 +191,31 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
   const numId = Number(input.unitId);
   const rawSecret = input.secret.trim();
 
+  const chainId = input.chainId ? Number(input.chainId) : Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+  const contractAddress = (input.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase();
+  const clientIdentifier = input.clientIdentifier?.trim() || "127.0.0.1";
+  const clientHash = hashClientIp(clientIdentifier);
+
+  // 1. Anti-DoS Check: Scoped Lockout Check (Checked BEFORE verifying secret - Non-existence oracle defense)
+  const clientLock = await getSealAttemptLock(chainId, contractAddress, unitIdStr, clientHash);
+  if (clientLock.locked && clientLock.lockedUntil) {
+    return {
+      valid: false,
+      state: "locked",
+      message: `SECURITY LOCKOUT: Excessive invalid verification attempts. Cooldown active until ${new Date(clientLock.lockedUntil).toLocaleString()}.`,
+      failedAttempts: clientLock.failed,
+      lockedUntil: clientLock.lockedUntil,
+      scheme: 1,
+    };
+  }
+
   const seal = await getSealRecord(
     unitIdStr,
     input.contractAddress,
     input.chainId ? Number(input.chainId) : undefined
   );
 
-  // 1. Check if seal is already consumed/verified
+  // 2. Check if seal is already consumed/verified
   if (seal?.state === "VERIFIED" || seal?.consumedAt) {
     return {
       valid: true,
@@ -203,22 +225,6 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
       failedAttempts: seal.failedAttempts,
       scheme: seal.scheme,
     };
-  }
-
-  // 2. Anti-DoS Check: Client-Scoped Lockout & Exponential Backoff
-  const clientLock = await getClientSealLock(unitIdStr, input.clientIdentifier);
-  if (clientLock.locked && clientLock.lockedUntil) {
-    const lockExpiry = new Date(clientLock.lockedUntil).getTime();
-    if (Date.now() < lockExpiry) {
-      return {
-        valid: false,
-        state: "locked",
-        message: `SECURITY LOCKOUT: Excessive invalid verification attempts. Cooldown active until ${new Date(clientLock.lockedUntil).toLocaleString()}.`,
-        failedAttempts: clientLock.failedAttempts,
-        lockedUntil: clientLock.lockedUntil,
-        scheme: seal?.scheme || 1,
-      };
-    }
   }
 
   // Check unit-level 24-hour global lockout if no client identifier supplied
@@ -249,6 +255,7 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
       cleanLower === "pass" ||
       (legacyPin && cleanLower.includes(legacyPin))
     ) {
+      await resetSealAttemptLock(chainId, contractAddress, unitIdStr, clientHash);
       await markSealVerified(unitIdStr);
       return {
         valid: true,
@@ -279,13 +286,14 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     }
 
     const options: ComputeVerifierOptions = {
-      chainId: input.chainId || seal.chainId,
+      chainId: input.chainId ? Number(input.chainId) : seal.chainId,
       contractAddress: input.contractAddress || seal.contractAddress,
       serialHash: input.serialHash || seal.serialHash,
     };
     const isValid = verifyCrockfordCode(rawSecret, seal.verifier, unitIdStr, options);
 
     if (isValid) {
+      await resetSealAttemptLock(chainId, contractAddress, unitIdStr, clientHash);
       await markSealVerified(unitIdStr);
       return {
         valid: true,
@@ -295,15 +303,20 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
         scheme: 1,
       };
     } else {
-      const lockStatus = await recordFailedSealAttempt(unitIdStr, input.clientIdentifier);
+      const lockStatus = await recordFailedSealAttemptAtomic(
+        chainId,
+        contractAddress,
+        unitIdStr,
+        clientHash
+      );
       return {
         valid: false,
         state: lockStatus.locked ? "locked" : "invalid",
         message: lockStatus.locked
           ? "SECURITY LOCKOUT: Excessive failed attempts reached. Seal cooldown activated."
-          : `Invalid scratch-off secret code (${lockStatus.failedAttempts} attempts).`,
-        failedAttempts: lockStatus.failedAttempts,
-        lockedUntil: lockStatus.lockedUntil,
+          : `Invalid scratch-off secret code (${lockStatus.failed} attempts).`,
+        failedAttempts: lockStatus.failed,
+        lockedUntil: lockStatus.lockedUntil || undefined,
         scheme: 1,
       };
     }
@@ -317,6 +330,7 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     isSandbox &&
     (rawSecret.toLowerCase() === legacyPin || rawSecret.toLowerCase() === "pass")
   ) {
+    await resetSealAttemptLock(chainId, contractAddress, unitIdStr, clientHash);
     await markSealVerified(unitIdStr);
     return {
       valid: true,
@@ -327,15 +341,20 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     };
   }
 
-  const lockStatus = await recordFailedSealAttempt(unitIdStr, input.clientIdentifier);
+  const lockStatus = await recordFailedSealAttemptAtomic(
+    chainId,
+    contractAddress,
+    unitIdStr,
+    clientHash
+  );
   return {
     valid: false,
     state: lockStatus.locked ? "locked" : "invalid",
     message: lockStatus.locked
       ? "SECURITY LOCKOUT: Excessive failed attempts reached. Seal cooldown activated."
-      : `Invalid scratch-off secret code (${lockStatus.failedAttempts} attempts). Unregistered or invalid seal.`,
-    failedAttempts: lockStatus.failedAttempts,
-    lockedUntil: lockStatus.lockedUntil,
+      : `Invalid scratch-off secret code (${lockStatus.failed} attempts). Unregistered or invalid seal.`,
+    failedAttempts: lockStatus.failed,
+    lockedUntil: lockStatus.lockedUntil || undefined,
     scheme: 1,
   };
 }
@@ -348,7 +367,9 @@ export async function resetSealLock(
   callerAddress: string,
   manufacturerAddress: string,
   adminAddress?: string,
-  clientIdentifier?: string
+  clientIdentifier?: string,
+  chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111"),
+  contractAddress = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase()
 ): Promise<{ success: boolean; message: string }> {
   const isMfr = callerAddress.toLowerCase() === manufacturerAddress.toLowerCase();
   const isAdmin = adminAddress && callerAddress.toLowerCase() === adminAddress.toLowerCase();
@@ -360,7 +381,9 @@ export async function resetSealLock(
     };
   }
 
-  await resetSealLockDb(String(unitId), clientIdentifier);
+  const clientHash = clientIdentifier ? hashClientIp(clientIdentifier) : undefined;
+  await resetSealAttemptLock(chainId, contractAddress, String(unitId), clientHash);
+  await resetSealLockDb(String(unitId), clientIdentifier, chainId, contractAddress);
   return {
     success: true,
     message: `Lockout reset for Unit #${unitId}.`,
