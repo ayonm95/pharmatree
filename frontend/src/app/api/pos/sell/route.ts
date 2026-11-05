@@ -626,7 +626,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(responsePayload, { headers: rateHeaders });
   } catch (err: any) {
     if (idempotencyKey) {
-      await recordSaleFailed(idempotencyKey, err.message || "Dispense transaction failed");
+      try {
+        await recordSaleFailed(idempotencyKey, err.message || "Dispense transaction failed");
+      } catch {}
+    }
+    if (err?.name === "DurableStoreUnavailable" || err?.code === "STORE_UNAVAILABLE") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "STORE_UNAVAILABLE",
+          message: err.message || "Durable store is unavailable to process sale.",
+        },
+        { status: 503, headers: rateHeaders }
+      );
     }
     console.error("Error in /api/pos/sell:", err);
     return NextResponse.json(
