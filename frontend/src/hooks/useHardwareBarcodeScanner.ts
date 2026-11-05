@@ -45,9 +45,14 @@ export function useHardwareBarcodeScanner({
         const text = bufferRef.current.trim();
         if (text.length >= minChars) {
           e.preventDefault();
+          e.stopPropagation();
           onScan(text);
           bufferRef.current = "";
           return;
+        }
+        if (bufferRef.current.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
         }
         bufferRef.current = "";
         return;
