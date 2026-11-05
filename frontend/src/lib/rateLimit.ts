@@ -30,6 +30,8 @@ export interface RateLimitOptions {
   limit?: number;        // Max requests in window
   windowMs?: number;     // Window size in ms (default: 60s)
   prefix?: string;       // Route or category prefix
+  customKey?: string;    // Custom key (e.g. tenant ID) instead of client IP
+  failClosed?: boolean;  // Enforce fail-closed on Redis error or missing Upstash in production
 }
 
 export interface RateLimitResult {
@@ -38,6 +40,7 @@ export interface RateLimitResult {
   remaining: number;
   reset: number;         // Unix timestamp in seconds when oldest request expires
   retryAfter: number;    // Seconds to wait before retry
+  redisError?: boolean;  // True if failure was caused by Redis unavailability
 }
 
 /**
@@ -79,20 +82,34 @@ export function getClientIp(req: NextRequest): string {
   const trustedProxy = process.env.TRUSTED_PROXY?.toLowerCase().trim();
   let rawIp: string | null = null;
 
-  if (trustedProxy === "cloudflare" || trustedProxy === "cf-connecting-ip") {
-    rawIp = req.headers.get("cf-connecting-ip");
-  } else if (trustedProxy === "vercel" || trustedProxy === "x-vercel-forwarded-for") {
+  if (trustedProxy === "vercel" || trustedProxy === "x-vercel-forwarded-for") {
+    // Strictly read x-vercel-forwarded-for only; no fallback chain across headers
     rawIp = req.headers.get("x-vercel-forwarded-for");
+  } else if (trustedProxy === "cloudflare" || trustedProxy === "cf-connecting-ip") {
+    // Strictly read cf-connecting-ip only; no fallback chain across headers
+    rawIp = req.headers.get("cf-connecting-ip");
+  } else if (trustedProxy === "disabled") {
+    // Disabled trusted proxy: bucket into a single shared bucket to prevent header spoofing
+    return "127.0.0.1";
   } else if (trustedProxy === "nginx" || trustedProxy === "x-real-ip") {
     rawIp = req.headers.get("x-real-ip");
   } else if (trustedProxy === "standard" || trustedProxy === "x-forwarded-for") {
     rawIp = req.headers.get("x-forwarded-for");
+  } else if (process.env.NODE_ENV === "production") {
+    // In production without explicit TRUSTED_PROXY:
+    // If hosted on Vercel, read x-vercel-forwarded-for without fallback; otherwise disabled shared bucket
+    if (process.env.VERCEL) {
+      rawIp = req.headers.get("x-vercel-forwarded-for");
+    } else {
+      return "127.0.0.1";
+    }
   } else {
-    // Multi-tier fallback prioritizing platform headers
+    // Development/test fallback when TRUSTED_PROXY is unset:
+    // Attested platform header fallback order
     rawIp =
       req.headers.get("x-vercel-forwarded-for") ||
-      req.headers.get("x-real-ip") ||
       req.headers.get("cf-connecting-ip") ||
+      req.headers.get("x-real-ip") ||
       req.headers.get("x-forwarded-for");
   }
 
@@ -100,11 +117,24 @@ export function getClientIp(req: NextRequest): string {
   return normalizeIp(selected);
 }
 
-// Initialize Upstash Redis if environment credentials exist
+// Upstash limiter cache
 const upstashRatelimitMap = new Map<string, any>();
-const hasUpstash = Boolean(
-  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-);
+
+export function isUpstashConfigured(): boolean {
+  return Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+}
+
+// Testing helpers
+let mockRedisErrorSimulated = false;
+
+export function simulateRedisError(simulate: boolean): void {
+  mockRedisErrorSimulated = simulate;
+}
+
+export function resetRateLimitStore(): void {
+  rateLimitStore.clear();
+  upstashRatelimitMap.clear();
+}
 
 /**
  * Evaluates rate limit using Upstash Redis (if configured) with fail-closed / fail-open semantics,
@@ -115,23 +145,50 @@ export async function checkRateLimitAsync(
   options: RateLimitOptions = {}
 ): Promise<RateLimitResult> {
   const limit = options.limit ?? 60;
+  const windowMs = options.windowMs ?? 60 * 1000;
   const prefix = options.prefix ?? "api";
-  const ip = getClientIp(req);
+  const identifier = options.customKey ?? getClientIp(req);
+  const failClosed = options.failClosed ?? (process.env.NODE_ENV === "production");
 
-  if (hasUpstash) {
+  const upstashActive = isUpstashConfigured();
+
+  // In production without Upstash credentials, fail closed for protected/sponsored routes
+  if (
+    process.env.NODE_ENV === "production" &&
+    !upstashActive &&
+    !mockRedisErrorSimulated &&
+    (prefix.startsWith("pos-sell") || failClosed)
+  ) {
+    return {
+      allowed: false,
+      limit,
+      remaining: 0,
+      reset: Math.ceil(Date.now() / 1000) + 60,
+      retryAfter: 60,
+      redisError: true,
+    };
+  }
+
+  if (upstashActive || mockRedisErrorSimulated) {
     try {
-      let limiter = upstashRatelimitMap.get(prefix);
-      if (!limiter) {
-        const redis = Redis.fromEnv();
-        limiter = new Ratelimit({
-          redis,
-          limiter: Ratelimit.slidingWindow(limit, "60 s"),
-          prefix: `pharma:${prefix}`,
-        });
-        upstashRatelimitMap.set(prefix, limiter);
+      if (mockRedisErrorSimulated) {
+        throw new Error("Simulated Upstash Redis connection failure");
       }
 
-      const res = await limiter.limit(ip);
+      const limiterKey = `${prefix}:${limit}:${windowMs}`;
+      let limiter = upstashRatelimitMap.get(limiterKey);
+      if (!limiter) {
+        const redis = Redis.fromEnv();
+        const windowSeconds = Math.max(1, Math.ceil(windowMs / 1000));
+        limiter = new Ratelimit({
+          redis,
+          limiter: Ratelimit.slidingWindow(limit, `${windowSeconds} s` as any),
+          prefix: `pharma:${prefix}`,
+        });
+        upstashRatelimitMap.set(limiterKey, limiter);
+      }
+
+      const res = await limiter.limit(identifier);
       const resetSeconds = Math.ceil(res.reset / 1000);
       const retryAfter = Math.max(1, Math.ceil((res.reset - Date.now()) / 1000));
 
@@ -144,27 +201,23 @@ export async function checkRateLimitAsync(
       };
     } catch (err) {
       console.warn(`[RateLimit] Upstash error on ${prefix}:`, err);
-      // Fail closed on state-changing POS sell, fail open on read-only queries
-      if (prefix === "pos-sell") {
+      // In production or failClosed routes (like /sell), return fail-closed with redisError: true
+      if (process.env.NODE_ENV === "production" || failClosed || prefix.startsWith("pos-sell")) {
         return {
           allowed: false,
           limit,
           remaining: 0,
           reset: Math.ceil(Date.now() / 1000) + 60,
           retryAfter: 60,
+          redisError: true,
         };
       }
-      return {
-        allowed: true,
-        limit,
-        remaining: 1,
-        reset: Math.ceil(Date.now() / 1000) + 60,
-        retryAfter: 0,
-      };
+      // Non-production fallback to in-memory store
+      return checkRateLimit(req, options);
     }
   }
 
-  // Fallback to in-memory sliding window
+  // Non-production fallback to in-memory sliding window
   return checkRateLimit(req, options);
 }
 
@@ -178,9 +231,9 @@ export function checkRateLimit(
   const limit = options.limit ?? 60;
   const windowMs = options.windowMs ?? 60 * 1000;
   const prefix = options.prefix ?? "api";
+  const identifier = options.customKey ?? getClientIp(req);
 
-  const ip = getClientIp(req);
-  const key = `${prefix}:${ip}`;
+  const key = `${prefix}:${identifier}`;
   const now = Date.now();
 
   purgeExpiredRecords(now, windowMs);
@@ -261,7 +314,7 @@ export async function checkVendorDailyQuota(
   const cleanVendor = vendorAddress.toLowerCase();
   const dayKey = `vendor-daily:${cleanVendor}:${new Date().toISOString().slice(0, 10)}`;
 
-  if (hasUpstash) {
+  if (isUpstashConfigured()) {
     try {
       const redis = Redis.fromEnv();
       const count = await redis.incr(dayKey);
