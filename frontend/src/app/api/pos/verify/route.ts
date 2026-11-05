@@ -31,6 +31,17 @@ export async function POST(req: NextRequest) {
   });
   const rateHeaders = getRateLimitHeaders(rateLimit);
 
+  if (rateLimit.redisError && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      {
+        authentic: false,
+        error: "RATE_LIMIT_SERVICE_UNAVAILABLE",
+        message: "Verification service temporarily unavailable. Rate limiter offline.",
+      },
+      { status: 503, headers: rateHeaders }
+    );
+  }
+
   if (!rateLimit.allowed) {
     return NextResponse.json(
       {

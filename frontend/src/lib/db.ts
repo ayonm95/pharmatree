@@ -36,6 +36,23 @@ export function setMockNeonPool(mock: Pool | null): void {
   neonPool = mock;
 }
 
+export interface DbIncidentReport {
+  incidentId: string;
+  unitId: string;
+  rawPayload: string;
+  tierFailed: number;
+  reason: string;
+  message: string;
+  vendorAddress?: string;
+  terminalId?: string;
+  coordinates?: { latitude: number; longitude: number };
+  notes?: string;
+  status: "QUARANTINED" | "RESOLVED" | "UNDER_REVIEW";
+  timestamp: number;
+  isoDate: string;
+  tenantId?: string;
+}
+
 // In-memory cache structures to guarantee non-throwing zero-fail operation on read-only serverless runtimes
 const inMemoryScans: Record<string, any> = {};
 const inMemoryDailyScanDedup: Record<string, boolean> = {};
@@ -45,6 +62,22 @@ const inMemoryUnitEvents: DbUnitEvent[] = [];
 const inMemoryIndexerState: Record<string, any> = {};
 const inMemorySeals: Record<string, DbSealRecord> = {};
 const inMemorySales: Record<string, DbSaleRecord> = {};
+
+/**
+ * Reset in-memory incidents and clear disk cache (useful for testing & isolation)
+ */
+export function resetInMemoryIncidents(): void {
+  inMemoryIncidents.length = 0;
+  try {
+    const dataDir = ensureDataDir();
+    const filePath = path.join(dataDir, "incidents.json");
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Non-blocking in read-only / serverless environments
+  }
+}
 
 // Pre-seed demo unit seals from static fixture for zero-fail serverless operation
 try {
@@ -214,8 +247,12 @@ export async function initDbSchema(): Promise<void> {
         longitude NUMERIC(9,6),
         notes TEXT,
         status VARCHAR(32) DEFAULT 'QUARANTINED',
-        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        tenant_id VARCHAR(64) DEFAULT 'tenant-demo'
       );
+
+      ALTER TABLE incidents ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(64) DEFAULT 'tenant-demo';
+      CREATE INDEX IF NOT EXISTS idx_incidents_tenant_created ON incidents (tenant_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS seal_secrets (
         unit_id VARCHAR(64) PRIMARY KEY,
@@ -539,8 +576,8 @@ export async function saveIncidentReport(report: DbIncidentReport): Promise<void
       await neonPool.query(
         `INSERT INTO incidents (
            incident_id, unit_id, raw_payload, tier_failed, reason, message,
-           vendor_address, terminal_id, latitude, longitude, notes, status, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TO_TIMESTAMP($13))
+           vendor_address, terminal_id, latitude, longitude, notes, status, created_at, tenant_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TO_TIMESTAMP($13), $14)
          ON CONFLICT (incident_id) DO NOTHING;`,
         [
           report.incidentId,
@@ -556,6 +593,7 @@ export async function saveIncidentReport(report: DbIncidentReport): Promise<void
           report.notes || null,
           report.status,
           report.timestamp,
+          report.tenantId || "tenant-demo",
         ]
       );
       return;
@@ -572,22 +610,31 @@ export async function saveIncidentReport(report: DbIncidentReport): Promise<void
 }
 
 /**
- * Retrieve recent incidents
+ * Retrieve recent incidents, optionally filtered by tenantId
  */
-export async function getIncidentsList(limit = 50): Promise<DbIncidentReport[]> {
+export async function getIncidentsList(limit = 50, tenantId?: string): Promise<DbIncidentReport[]> {
   if (neonPool) {
     await initDbSchema();
     try {
-      const res = await neonPool.query(
-        `SELECT incident_id, unit_id, raw_payload, tier_failed, reason, message,
-                vendor_address, terminal_id, latitude, longitude, notes, status,
-                EXTRACT(EPOCH FROM created_at)::BIGINT AS timestamp,
-                created_at::TEXT AS iso_date
-         FROM incidents
-         ORDER BY created_at DESC
-         LIMIT $1;`,
-        [limit]
-      );
+      let query = `
+        SELECT incident_id, unit_id, raw_payload, tier_failed, reason, message,
+               vendor_address, terminal_id, latitude, longitude, notes, status,
+               EXTRACT(EPOCH FROM created_at)::BIGINT AS timestamp,
+               created_at::TEXT AS iso_date,
+               tenant_id
+        FROM incidents
+      `;
+      const params: any[] = [];
+      if (tenantId) {
+        query += ` WHERE tenant_id = $1`;
+        params.push(tenantId);
+        query += ` ORDER BY created_at DESC LIMIT $2;`;
+        params.push(limit);
+      } else {
+        query += ` ORDER BY created_at DESC LIMIT $1;`;
+        params.push(limit);
+      }
+      const res = await neonPool.query(query, params);
       return res.rows.map((row: any) => ({
         incidentId: row.incident_id,
         unitId: row.unit_id,
@@ -602,6 +649,7 @@ export async function getIncidentsList(limit = 50): Promise<DbIncidentReport[]> 
         status: row.status,
         timestamp: Number(row.timestamp),
         isoDate: row.iso_date,
+        tenantId: row.tenant_id,
       }));
     } catch (err) {
       console.warn("[Database] Postgres incident retrieval failed, falling back to disk/memory:", err);
@@ -616,7 +664,9 @@ export async function getIncidentsList(limit = 50): Promise<DbIncidentReport[]> 
   for (const item of combined) {
     if (!seen.has(item.incidentId)) {
       seen.add(item.incidentId);
-      deduped.push(item);
+      if (!tenantId || item.tenantId === tenantId) {
+        deduped.push(item);
+      }
     }
   }
   deduped.sort((a, b) => b.timestamp - a.timestamp);
@@ -631,7 +681,8 @@ export async function findRecentIncident(
   unitId: string,
   vendorAddress?: string,
   tierFailed?: number,
-  withinSeconds = 3600
+  withinSeconds = 3600,
+  tenantId?: string
 ): Promise<DbIncidentReport | null> {
   const now = Math.floor(Date.now() / 1000);
   const cutoff = now - withinSeconds;
@@ -643,15 +694,17 @@ export async function findRecentIncident(
         `SELECT incident_id, unit_id, raw_payload, tier_failed, reason, message,
                 vendor_address, terminal_id, latitude, longitude, notes, status,
                 EXTRACT(EPOCH FROM created_at)::BIGINT AS timestamp,
-                created_at::TEXT AS iso_date
+                created_at::TEXT AS iso_date,
+                tenant_id
          FROM incidents
          WHERE unit_id = $1
            AND ($2::text IS NULL OR LOWER(vendor_address) = LOWER($2))
            AND ($3::integer IS NULL OR tier_failed = $3)
            AND created_at >= TO_TIMESTAMP($4)
+           AND ($5::text IS NULL OR tenant_id = $5)
          ORDER BY created_at DESC
          LIMIT 1;`,
-        [unitId, vendorAddress || null, tierFailed || null, cutoff]
+        [unitId, vendorAddress || null, tierFailed ?? null, cutoff, tenantId || null]
       );
       if (res.rows.length > 0) {
         const row = res.rows[0];
@@ -672,6 +725,7 @@ export async function findRecentIncident(
           status: row.status,
           timestamp: Number(row.timestamp),
           isoDate: row.iso_date,
+          tenantId: row.tenant_id,
         };
       }
       return null;
@@ -681,7 +735,8 @@ export async function findRecentIncident(
   }
 
   // In-memory fallback
-  const match = inMemoryIncidents.find((inc) => {
+  const list = await getIncidentsList(50, tenantId);
+  const match = list.find((inc) => {
     if (inc.unitId !== unitId) return false;
     if (tierFailed !== undefined && inc.tierFailed !== tierFailed) return false;
     if (vendorAddress && inc.vendorAddress?.toLowerCase() !== vendorAddress.toLowerCase()) return false;
