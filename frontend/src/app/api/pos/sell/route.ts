@@ -11,7 +11,7 @@ import { normalizeSerial, generateSecureSerial } from "@/lib/sealVerifier";
 import { computeSerialHash } from "@/lib/serial";
 import { getReadonlyProvider } from "@/lib/rpc";
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   checkVendorDailyQuota,
   refundVendorDailyQuota,
   getClientIp,
@@ -84,16 +84,49 @@ function extractSoldUnitId(receipt: any, fallbackId: number): number {
 }
 
 export async function POST(req: NextRequest) {
-  // 1. Rate Limiting Protection (Max 30 state-changing dispense calls/minute per IP)
-  const rateLimit = checkRateLimit(req, {
+  // 0. Production Startup Check: Refuse sponsored sales without Upstash Redis rate limiting
+  if (
+    process.env.NODE_ENV === "production" &&
+    (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "SPONSORED_SALES_DISABLED",
+        message:
+          "Production deployment requires Upstash Redis configuration (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN) to enable sponsored sales.",
+      },
+      {
+        status: 503,
+      }
+    );
+  }
+
+  // 1. IP Rate Limiting Protection (Max 30 state-changing dispense calls/minute per IP)
+  const ipRateLimit = await checkRateLimitAsync(req, {
     limit: 30,
     windowMs: 60 * 1000,
-    prefix: "pos-sell",
+    prefix: "pos-sell-ip",
+    failClosed: true,
   });
 
-  const rateHeaders = getRateLimitHeaders(rateLimit);
+  const rateHeaders = getRateLimitHeaders(ipRateLimit);
 
-  if (!rateLimit.allowed) {
+  if (ipRateLimit.redisError) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "RATE_LIMIT_SERVICE_UNAVAILABLE",
+        message: "Rate limiting service is temporarily unavailable. Transaction refused (fail-closed).",
+      },
+      {
+        status: 503,
+        headers: rateHeaders,
+      }
+    );
+  }
+
+  if (!ipRateLimit.allowed) {
     return NextResponse.json(
       {
         success: false,
@@ -130,6 +163,44 @@ export async function POST(req: NextRequest) {
   const tenant = tenantResolution.tenant;
   rateHeaders["X-Tenant-ID"] = tenant.id;
   rateHeaders["X-Tenant-Tier"] = tenant.tier;
+
+  // Tenant-Level Sliding Window Rate Limit: Max 120 dispense requests/minute per tenant
+  const tenantRateLimit = await checkRateLimitAsync(req, {
+    limit: 120,
+    windowMs: 60 * 1000,
+    prefix: `pos-sell-tenant`,
+    customKey: tenant.id,
+    failClosed: true,
+  });
+
+  if (tenantRateLimit.redisError) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "RATE_LIMIT_SERVICE_UNAVAILABLE",
+        message: "Tenant rate limiting service is temporarily unavailable. Transaction refused (fail-closed).",
+      },
+      {
+        status: 503,
+        headers: rateHeaders,
+      }
+    );
+  }
+
+  if (!tenantRateLimit.allowed) {
+    const tenantHeaders = getRateLimitHeaders(tenantRateLimit);
+    return NextResponse.json(
+      {
+        success: false,
+        error: "TENANT_RATE_LIMITED",
+        message: `Tenant '${tenant.name}' dispense rate limit exceeded (120 req/min). Please pause briefly.`,
+      },
+      {
+        status: 429,
+        headers: { ...rateHeaders, ...tenantHeaders },
+      }
+    );
+  }
 
   const rawIdempotencyKey =
     req.headers.get("idempotency-key") || req.headers.get("x-idempotency-key");
