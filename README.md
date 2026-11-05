@@ -55,6 +55,7 @@ flowchart TD
         UsedNonces["used_reset_nonces (Anti-Replay)"]
         Seals["tamper_seals (HMAC Verifiers)"]
         Incidents["pos_incidents (Forensic Logs)"]
+        Sales["sales (one_inflight_sale_per_unit Index)"]
     end
 
     subgraph Blockchain["Ethereum Sepolia Consensus Layer"]
@@ -79,7 +80,7 @@ flowchart TD
 
 ### Trust Boundary Division:
 - **Consensus Layer (Sepolia)**: Enforces immutable custody, serial authorization, and mass conservation. The hot relayer key holds **zero roles**; it can only execute forward requests signed by the legitimate unit owner.
-- **Database Layer (Neon PostgreSQL)**: Manages rate quotas, used reset nonces, and scratch-off HMAC verifiers behind server-side peppers.
+- **Database Layer (Neon PostgreSQL)**: Manages rate quotas, used reset nonces, scratch-off HMAC verifiers behind server-side peppers, and atomic sales concurrency locks. Enforces PostgreSQL partial unique index `one_inflight_sale_per_unit ON sales (chain_id, contract_address, unit_id) WHERE status IN ('PENDING', 'SUBMITTED')` with lazy reconciliation on request, event-driven confirmation on `UnitSold` topic `0xb8da...d5c1`, relayer nonce progression invariant before freeing units, and POS client 409 exponential backoff retries.
 - **Physical Boundary**: Protected via tamper-evident scratch seals. The digital ledger tracks custody transitions, while the physical seal proves packaging has not been unboxed or duplicated.
 
 ---
