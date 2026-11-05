@@ -183,10 +183,11 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (265 Automated Tests Passing)
+## 🧪 Testing & Validation (278 Automated Tests Passing)
 
-The monorepo maintains **265 automated tests passing** (93 Hardhat smart contract & invariant tests + 172 Vitest frontend API security, concurrency, evaluator & UI/UX tests):
+The monorepo maintains **278 automated tests passing** (93 Hardhat smart contract & invariant tests + 185 Vitest frontend API security, concurrency, evaluator, demo fixtures & UI/UX tests):
 
+- **Demo Selector from Fixtures & Secret Rotation (`demoSelectorAndRotation.test.ts`)**: Dynamic demo selector built from `demo-fixtures.json` (all 10 units including #7 Azithromycin with zero client secrets), server-only route `GET /api/demo/seal-code` sourcing from `DEMO_SEAL_CODES` environment variable, immediate CSPRNG seal rotation, `v2:` verifiers updated in `sepolia-units.json`, old seal codes invalidated, sandbox-gated auto-fill with uniform 404 anti-enumeration defense preserved when sandbox is inactive, and `id`/`unitId` query aliases.
 - **Transfer Status Semantics & Dark Alert Contrast (`statusBadgeAndAlert.test.ts`)**: Role-adaptive status badge state machine ("Awaiting Transfer Acceptance" for pending receiver vs "Pending Transfer Acceptance" for sender), elimination of premature "Transferred" displays, dark-mode semantic warning tokens in `tokens.css`, non-glare container luminance ($L \le 0.15$), and WCAG 2.1 AA text contrast validation ($\ge 4.5:1$).
 - **Smart Contract & Invariant Suite (Hardhat)**: Mass conservation ($\Sigma Q \le parentQty$), EIP-712 meta-transactions, ERC-2771 trusted forwarder isolation, custody transfer two-party handshakes, QA audit rejected state clearances, and GS1 Digital Link parsing.
 - **Sales Concurrency & Event-Driven MINED (`salesConcurrency.test.ts`)**: PostgreSQL partial unique index `one_inflight_sale_per_unit`, 10-concurrent-request mutex, 90s lease lazy reconciliation, event-driven confirmation on `UnitSold` topic `0xb8da...d5c1`, relayer nonce advancement invariant before freeing units, and POS 409 exponential backoff retries.
@@ -200,16 +201,16 @@ The monorepo maintains **265 automated tests passing** (93 Hardhat smart contrac
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run frontend API security, concurrency, evaluator, and UI/UX tests (172 tests)
+# Run frontend API security, concurrency, evaluator, and UI/UX tests (185 tests)
 npm run test:frontend
 
-# Run full monorepo test suite (265 tests)
+# Run full monorepo test suite (278 tests)
 npm run test:all
 
 # Run linter and type-checking
 npm run lint
 
-# Run production Turbopack build (17/17 routes)
+# Run production Turbopack build (19/19 routes)
 npm run build
 ```
 

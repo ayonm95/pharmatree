@@ -8,7 +8,7 @@ Use **npm**: `npm install`, `npm run dev`, `npm test`, `npm run test:frontend`, 
 |------|-------|---------|
 | Smart Contract Tests | Single File | `cd backend && npx hardhat test test/PharmaTree.test.ts` |
 | Frontend Unit Tests | Single File | `cd frontend && npx vitest run test/tierEvaluator.test.ts` |
-| Full Test Suite | Monorepo | `npm run test:all` (265 tests passing) |
+| Full Test Suite | Monorepo | `npm run test:all` (278 tests passing: 93 Hardhat, 185 Vitest) |
 | Linter | Frontend | `npm run lint --workspace=frontend` |
 | Turbopack Build | Frontend | `npm run build --workspace=frontend` |
 | Codebase Memory | Graph | MCP `codebase-memory-mcp` (`index_repository`, `detect_changes`) |
