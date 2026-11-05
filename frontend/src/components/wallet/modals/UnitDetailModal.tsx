@@ -9,6 +9,8 @@ import { UnitRecord } from "@/types/pharmatree";
 import { unitLevelToName } from "@/lib/pharmaTree";
 import { formatDate } from "@/lib/format";
 import { getTransferBadgeState } from "@/lib/statusFormatters";
+import { getKnownSerial } from "@/lib/clientUnits";
+import demoFixtures from "@/fixtures/demo-fixtures.json";
 import { QrCode, CheckCircle, XCircle, RotateCcw } from "lucide-react";
 
 interface UnitDetailModalProps {
@@ -39,6 +41,11 @@ export function UnitDetailModal({
   if (!unit) return null;
 
   const medicineName = (unit.metadata || "").split(",")[0]?.trim() || "Medicine";
+  const resolvedSerial =
+    unit.serial ||
+    getKnownSerial(unit.id) ||
+    (demoFixtures as any[]).find((d) => String(d.unitId) === String(unit.id))?.serial ||
+    null;
   const lowerAccount = account.toLowerCase();
   const isPendingReceiver =
     unit.status === 1 &&
@@ -166,6 +173,14 @@ export function UnitDetailModal({
               <span style={valueStyle}>{formatDate(unit.rejectedAt)}</span>
             </div>
           ) : null}
+          {resolvedSerial && (
+            <div style={rowStyle}>
+              <span style={labelStyle}>Packaging Serial</span>
+              <span style={{ ...valueStyle, fontFamily: "var(--font-mono)" }}>
+                {resolvedSerial}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons */}

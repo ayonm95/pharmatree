@@ -406,5 +406,58 @@ describe("POS Status Gating & In-Transit Handling (Step 1.12)", () => {
       expect(json.retryable).toBe(false);
       expect(json.message).toContain("quarantine");
     });
+
+    it("verifies newly created unit > 10 with bare hash when correct serial is provided", () => {
+      const serial11 = "VITAMIND120TABLETS99";
+      const hash11 = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(serial11)));
+      const result = evaluateTiers({
+        unitId: 11,
+        totalUnitsOnChain: BigInt(20),
+        serial: serial11,
+        audience: "pos",
+        vendorAddress: MFR_ADDR,
+        unit: {
+          parentId: "0",
+          rootId: "11",
+          level: 0,
+          manufacturer: MFR_ADDR,
+          currentOwner: MFR_ADDR,
+          pendingReceiver: ethers.ZeroAddress,
+          status: 0,
+          quantity: "120",
+          metadata: "Vitamin D 1000IU",
+          serialHash: hash11,
+        },
+      });
+      expect(result.authentic).toBe(true);
+      expect(result.dispensable).toBe(true);
+      expect(result.tierFailed).toBeNull();
+    });
+
+    it("rejects newly created unit > 10 when serial is wrong or missing", () => {
+      const serial11 = "VITAMIND120TABLETS99";
+      const hash11 = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(serial11)));
+      const result = evaluateTiers({
+        unitId: 11,
+        totalUnitsOnChain: BigInt(20),
+        serial: "WRONG_SERIAL_12345",
+        audience: "pos",
+        vendorAddress: MFR_ADDR,
+        unit: {
+          parentId: "0",
+          rootId: "11",
+          level: 0,
+          manufacturer: MFR_ADDR,
+          currentOwner: MFR_ADDR,
+          pendingReceiver: ethers.ZeroAddress,
+          status: 0,
+          quantity: "120",
+          metadata: "Vitamin D 1000IU",
+          serialHash: hash11,
+        },
+      });
+      expect(result.authentic).toBe(false);
+      expect(result.reason).toBe("UNIT_NOT_FOUND");
+    });
   });
 });

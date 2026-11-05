@@ -9,6 +9,7 @@ import {
 } from "@/lib/pharmaTree";
 import { parseGs1DigitalLink, parseGs1ElementString } from "@/lib/gs1";
 import { generateClientSerial } from "@/lib/serial";
+import { getKnownSerial } from "@/lib/clientUnits";
 import {
   playBeepSuccess,
   playSirenAlarm,
@@ -138,6 +139,7 @@ export default function VendorPosPage() {
   // Verification & Product Inspection state
   const [currentVerification, setCurrentVerification] = useState<VerificationResult | null>(null);
   const [scannedUnitId, setScannedUnitId] = useState<number | null>(null);
+  const [scannedSerial, setScannedSerial] = useState<string>("");
   const [scratchSecret, setScratchSecret] = useState("");
   const [dispenseQty, setDispenseQty] = useState<number>(1);
   const [dispenseResult, setDispenseResult] = useState<{
@@ -166,7 +168,9 @@ export default function VendorPosPage() {
   const lastScannedPayloadRef = useRef<string>("");
   const html5QrCodeRef = useRef<any>(null);
 
-  const activeVendorAddress = account || "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537";
+  // Active terminal vendor identity: default to pharmacy dispensary (holding unit #8) or connected account
+  const [selectedDispensary, setSelectedDispensary] = useState<string>("0xe88a5608B536BCc9d557823234BacA9a00F2540B");
+  const activeVendorAddress = account || selectedDispensary;
 
   // Process a scanned code
   const processScannedCode = useCallback(
@@ -234,11 +238,13 @@ export default function VendorPosPage() {
       }
 
       // Demo fixture lookup for seamless sandbox POS testing (zero client secrets)
-      const fixture = sandboxEnabled ? demoFixtures.find((d) => d.unitId === numId) : null;
-      const activeSerial = extractedSerial || fixture?.serial;
+      const fixture = sandboxEnabled ? (demoFixtures as any[]).find((d) => d.unitId === numId) : null;
+      const knownSerial = typeof window !== "undefined" ? getKnownSerial(numId) : null;
+      const activeSerial = extractedSerial || fixture?.serial || knownSerial || "";
       const activeSecret = extractedSecret || "";
 
       setScannedUnitId(numId);
+      setScannedSerial(activeSerial);
       setManualInput(String(numId));
       setDispenseResult(null);
       setIncidentLoggedId(null);
@@ -368,7 +374,7 @@ export default function VendorPosPage() {
         setIsVerifying(false);
       }
     },
-    [activeVendorAddress, soundEnabled]
+    [activeVendorAddress, soundEnabled, sandboxEnabled]
   );
 
   // Hook hardware USB/Bluetooth barcode scanner gun
@@ -472,6 +478,14 @@ export default function VendorPosPage() {
       let attempt = 0;
       const delays = [1000, 2000, 4000];
 
+      const fixture = sandboxEnabled ? (demoFixtures as any[]).find((d) => d.unitId === Number(unitId)) : null;
+      const serialToSend =
+        scannedSerial ||
+        (currentVerification?.unit as any)?.serial ||
+        fixture?.serial ||
+        (typeof window !== "undefined" ? getKnownSerial(unitId) : undefined) ||
+        undefined;
+
       while (true) {
         res = await fetch("/api/pos/sell", {
           method: "POST",
@@ -481,6 +495,7 @@ export default function VendorPosPage() {
             quantity: dispenseQty,
             vendorAddress: activeVendorAddress,
             scratchSecret,
+            serial: serialToSend,
             childSerial: clientChildSerial,
           }),
         });
@@ -961,9 +976,59 @@ export default function VendorPosPage() {
             </Card>
 
             <Card padding="sm" style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-              <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600, textTransform: "uppercase" }}>
-                Active Dispensary ID
-              </span>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600, textTransform: "uppercase" }}>
+                  Active Dispensary ID
+                </span>
+                {!account && (
+                  <div style={{ display: "flex", gap: "4px" }}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDispensary("0xe88a5608B536BCc9d557823234BacA9a00F2540B")}
+                      title="Act as Pharmacy Dispensary (Owner of Unit #8)"
+                      style={{
+                        fontSize: "10px",
+                        padding: "2px 6px",
+                        borderRadius: "4px",
+                        cursor: "pointer",
+                        border: "1px solid var(--color-border-default)",
+                        backgroundColor:
+                          activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
+                            ? "var(--color-primary)"
+                            : "transparent",
+                        color:
+                          activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
+                            ? "#ffffff"
+                            : "var(--color-text-muted)",
+                      }}
+                    >
+                      Pharmacy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDispensary("0x65371f0ddFa0AD6e7655243cD2A2567328EA1537")}
+                      title="Act as Manufacturer (Owner of Units #1, #7, #11)"
+                      style={{
+                        fontSize: "10px",
+                        padding: "2px 6px",
+                        borderRadius: "4px",
+                        cursor: "pointer",
+                        border: "1px solid var(--color-border-default)",
+                        backgroundColor:
+                          activeVendorAddress.toLowerCase() === "0x65371f0ddfa0ad6e7655243cd2a2567328ea1537"
+                            ? "var(--color-primary)"
+                            : "transparent",
+                        color:
+                          activeVendorAddress.toLowerCase() === "0x65371f0ddfa0ad6e7655243cd2a2567328ea1537"
+                            ? "#ffffff"
+                            : "var(--color-text-muted)",
+                      }}
+                    >
+                      Mfr
+                    </button>
+                  </div>
+                )}
+              </div>
               <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>
                 <CopyableHash hash={activeVendorAddress} />
               </strong>
@@ -1141,88 +1206,85 @@ export default function VendorPosPage() {
                   </Button>
                 </form>
 
-                {/* Sepolia Scenarios */}
+                {/* Sepolia Scenarios (Dynamic from demoFixtures) */}
                 <div style={{ marginTop: "var(--space-4)", paddingTop: "var(--space-3)", borderTop: "1px solid var(--color-border-default)" }}>
                   <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.05em" }}>
-                    Sepolia Contract Audit Scenarios:
+                    Sepolia Demo Scenarios:
                   </span>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-                    <button
-                      type="button"
-                      onClick={() => processScannedCode("1")}
-                      style={{
-                        backgroundColor: "var(--color-success-bg)",
-                        color: "var(--color-success-fg)",
-                        border: "1px solid var(--color-success-border)",
-                        borderRadius: "var(--radius-control)",
-                        padding: "6px 10px",
-                        fontSize: "var(--text-xs)",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✓ Unit #1 (Authentic Active)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => processScannedCode("10")}
-                      style={{
-                        backgroundColor: "var(--color-success-bg)",
-                        color: "var(--color-success-fg)",
-                        border: "1px solid var(--color-success-border)",
-                        borderRadius: "var(--radius-control)",
-                        padding: "6px 10px",
-                        fontSize: "var(--text-xs)",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✓ Unit #10 (Active Doxycycline)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => processScannedCode("2")}
-                      style={{
-                        backgroundColor: "var(--color-danger-bg)",
-                        color: "var(--color-danger-fg)",
-                        border: "1px solid var(--color-danger-border)",
-                        borderRadius: "var(--radius-control)",
-                        padding: "6px 10px",
-                        fontSize: "var(--text-xs)",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      ⚠ Unit #2 (Replay / Sold)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => processScannedCode("8")}
-                      style={{
-                        backgroundColor:
-                          activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
-                            ? "var(--color-success-bg)"
-                            : "var(--color-warning-bg)",
-                        color:
-                          activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
-                            ? "var(--color-success-fg)"
-                            : "var(--color-warning-fg)",
-                        border: `1px solid ${
-                          activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
-                            ? "var(--color-success-border)"
-                            : "var(--color-warning-border)"
-                        }`,
-                        borderRadius: "var(--radius-control)",
-                        padding: "6px 10px",
-                        fontSize: "var(--text-xs)",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
-                        ? "✓ Unit #8 (Your In-Stock Inventory)"
-                        : "⚠ Unit #8 (Custody 0xe88 / Diverted for others)"}
-                    </button>
+                    {(demoFixtures as any[]).map((fixture) => {
+                      const isOwnerMatch =
+                        fixture.unitId === 8
+                          ? activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
+                          : activeVendorAddress.toLowerCase() === "0x65371f0ddfa0ad6e7655243cd2a2567328ea1537";
+                      const isSold = fixture.status === "Sold";
+                      const isPending = fixture.status === "PendingTransfer";
+                      const isRejected = fixture.status === "Rejected";
+
+                      const bg = isSold
+                        ? "var(--color-danger-bg)"
+                        : isRejected
+                        ? "var(--color-danger-subtle, #2a1215)"
+                        : isPending
+                        ? "var(--color-warning-bg)"
+                        : isOwnerMatch
+                        ? "var(--color-success-bg)"
+                        : "var(--color-warning-subtle, #1c1917)";
+
+                      const fg = isSold
+                        ? "var(--color-danger-fg)"
+                        : isRejected
+                        ? "var(--color-danger-fg)"
+                        : isPending
+                        ? "var(--color-warning-fg)"
+                        : isOwnerMatch
+                        ? "var(--color-success-fg)"
+                        : "var(--color-warning-fg)";
+
+                      const border = isSold
+                        ? "var(--color-danger-border)"
+                        : isRejected
+                        ? "var(--color-danger-border)"
+                        : isPending
+                        ? "var(--color-warning-border)"
+                        : isOwnerMatch
+                        ? "var(--color-success-border)"
+                        : "var(--color-warning-border)";
+
+                      const label = isSold
+                        ? "Sold"
+                        : isRejected
+                        ? "Quarantined"
+                        : isPending
+                        ? "In-Transit"
+                        : isOwnerMatch
+                        ? "Ready"
+                        : "Diverted";
+
+                      return (
+                        <button
+                          key={fixture.unitId}
+                          type="button"
+                          onClick={() => {
+                            setScannedSerial(fixture.serial);
+                            processScannedCode(String(fixture.unitId));
+                          }}
+                          title={`Unit #${fixture.unitId} (${fixture.name}) - ${fixture.scenario}`}
+                          style={{
+                            backgroundColor: bg,
+                            color: fg,
+                            border: `1px solid ${border}`,
+                            borderRadius: "var(--radius-control)",
+                            padding: "6px 10px",
+                            fontSize: "var(--text-xs)",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          #{fixture.unitId} {fixture.name.split(" ")[0]} ({label})
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
                       onClick={() => processScannedCode("9999")}
@@ -1237,7 +1299,7 @@ export default function VendorPosPage() {
                         cursor: "pointer",
                       }}
                     >
-                      ✕ Unit #9999 (Unregistered)
+                      #9999 (Unregistered)
                     </button>
                   </div>
                 </div>

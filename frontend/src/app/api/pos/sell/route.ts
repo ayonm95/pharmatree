@@ -446,8 +446,7 @@ export async function POST(req: NextRequest) {
       let isSerialValid = Boolean(computedSerialHash && computedSerialHash === serialHash);
       if (!isSerialValid && body.serial && !body.gtin && !body.lot) {
         const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(String(body.serial))));
-        const isDemoSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
-        if (bareHash === serialHash && (isDemoSandbox || (unitId >= 1 && unitId <= 10))) {
+        if (bareHash === serialHash) {
           isSerialValid = true;
         }
       }

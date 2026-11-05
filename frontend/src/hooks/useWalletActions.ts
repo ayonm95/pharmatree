@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { ethers } from "ethers";
 import { generateClientSerial } from "@/lib/serial";
+import { saveKnownSerial } from "@/lib/clientUnits";
 
 interface UseWalletActionsProps {
   contract: ethers.Contract | null;
@@ -52,8 +53,37 @@ export function useWalletActions({
         const serialHash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
 
         const tx = await contract.createRootUnit(0, metadata, qtyNum, serialHash, autoExpiry);
-        await tx.wait();
-        notify(`Medicine batch registered: ${name} (${qtyNum} units).`, "success");
+        const receipt = await tx.wait();
+
+        let createdId: number | null = null;
+        if (receipt && receipt.logs) {
+          for (const log of receipt.logs) {
+            try {
+              const parsed = contract.interface.parseLog(log);
+              if (parsed && (parsed.name === "UnitCreated" || parsed.name === "RootUnitCreated")) {
+                createdId = Number(parsed.args.unitId ?? parsed.args[0]);
+                break;
+              }
+            } catch {}
+          }
+        }
+        if (!createdId) {
+          try {
+            const count = await contract.unitCounter();
+            createdId = Number(count);
+          } catch {}
+        }
+
+        if (createdId) {
+          saveKnownSerial(createdId, autoSerial, name, serialHash);
+        }
+
+        notify(
+          createdId
+            ? `Medicine batch registered: ${name} (Unit #${createdId}). Serial saved for QR verification.`
+            : `Medicine batch registered: ${name} (${qtyNum} units).`,
+          "success"
+        );
         await refreshData(account, contract);
       } catch (err: any) {
         console.error("createMedicine error:", err);

@@ -3,11 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { Download, Copy, Check, ExternalLink } from "lucide-react";
 import { generateQrDataUrl } from "@/lib/qr";
+import { getKnownSerial } from "@/lib/clientUnits";
+import demoFixtures from "@/fixtures/demo-fixtures.json";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 
 export interface QrCardProps {
   unitId: string;
+  serial?: string | null;
   displayId?: string;
   medicineName?: string;
   quantity?: string;
@@ -17,6 +20,7 @@ export interface QrCardProps {
 
 export function QrCard({
   unitId,
+  serial,
   displayId,
   medicineName,
   quantity,
@@ -27,11 +31,19 @@ export function QrCard({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const resolvedSerial =
+    serial ||
+    (typeof window !== "undefined" ? getKnownSerial(unitId) : null) ||
+    (demoFixtures as any[]).find((d) => String(d.unitId) === String(unitId))?.serial ||
+    null;
+
+  const serialParam = resolvedSerial ? `&serial=${encodeURIComponent(resolvedSerial)}` : "";
+
   const effectiveUrl =
     verifyUrl ||
     (typeof window !== "undefined"
-      ? `${window.location.origin}/verify?unitId=${unitId}`
-      : `/verify?unitId=${unitId}`);
+      ? `${window.location.origin}/verify?unitId=${unitId}${serialParam}`
+      : `/verify?unitId=${unitId}${serialParam}`);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,6 +126,18 @@ export function QrCard({
         <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
           Unit #{idToDisplay} {quantity ? `· ${quantity} tablets in stock` : ""}
         </span>
+        {resolvedSerial && (
+          <span
+            style={{
+              fontSize: "11px",
+              fontFamily: "var(--font-mono)",
+              color: "var(--color-text-muted)",
+              marginTop: "2px",
+            }}
+          >
+            Serial: {resolvedSerial}
+          </span>
+        )}
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", width: "100%", justifyContent: "center" }}>
@@ -143,7 +167,7 @@ export function QrCard({
           {copied ? "Link Copied" : "Copy Link"}
         </Button>
         <a
-          href={`/verify?unitId=${unitId}`}
+          href={effectiveUrl}
           target="_blank"
           rel="noreferrer"
           style={{ textDecoration: "none" }}

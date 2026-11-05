@@ -18,6 +18,7 @@ import { CopyableHash } from "@/components/ui/CopyableHash";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatAddress, formatDate } from "@/lib/format";
 import { playBeepSuccess, playSirenAlarm } from "@/lib/audio-alerts";
+import { getKnownSerial } from "@/lib/clientUnits";
 import demoFixtures from "@/fixtures/demo-fixtures.json";
 import {
   AlertTriangle,
@@ -298,7 +299,8 @@ function VerifyContent() {
         const fixture = sandboxEnabled
           ? (demoFixtures as DemoFixture[]).find((f) => String(f.unitId) === String(activeUnitId))
           : null;
-        const effectiveSerial = serialParam !== null ? serialParam : (fixture?.serial || "");
+        const localSerial = typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null;
+        const effectiveSerial = serialParam !== null ? serialParam : (fixture?.serial || localSerial || "");
 
         // Uniform 404 anti-enumeration defense: If unit has a registered serialHash, require correct matching serial
         if (
@@ -318,7 +320,11 @@ function VerifyContent() {
             (domainHash === onChainSerialHash || bareHash === onChainSerialHash);
 
           if (!isSerialValid) {
-            setError(`Unit #${activeUnitId} was not found on the blockchain.`);
+            setError(
+              sandboxEnabled && !rawSerial
+                ? `Anti-Enumeration Guard: Unit #${activeUnitId} is registered on-chain with serialHash ${onChainSerialHash.slice(0, 10)}... Please scan the packaging QR code (which embeds the serial) or append ?serial= to verify.`
+                : `Unit #${activeUnitId} was not found on the blockchain.`
+            );
             setUnit(null);
             setLoading(false);
             return;
@@ -586,7 +592,7 @@ function VerifyContent() {
     return () => {
       cancelled = true;
     };
-  }, [activeUnitId, searchParams]);
+  }, [activeUnitId, searchParams, sandboxEnabled]);
 
   const getMedicineName = (metadata?: string) => {
     if (!metadata) return "Medicine";

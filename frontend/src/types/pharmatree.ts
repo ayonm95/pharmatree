@@ -22,6 +22,11 @@ export type UnitRecord = {
   initiatedFrom?: string;
   acceptedTo?: string;
   acceptedFrom?: string;
+  serial?: string;
+  serialHash?: string;
+  expiry?: number;
+  isRecalled?: boolean;
+  isExpired?: boolean;
 };
 
 export type HistoryEntry = {
@@ -48,6 +53,11 @@ export type UnitActivity = {
   initiatedFrom?: string;
   acceptedTo?: string;
   acceptedFrom?: string;
+  serial?: string;
+  serialHash?: string;
+  expiry?: number;
+  isRecalled?: boolean;
+  isExpired?: boolean;
 };
 
 export type ViewMode = "overview" | "transfers" | "inventory" | "create" | "admin";

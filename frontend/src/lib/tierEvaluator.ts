@@ -149,11 +149,11 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
       if (domainHash !== null && domainHash === unit.serialHash) {
         isSerialValid = true;
       } else if (!hasGtinOrLot) {
-        // Bare hash only permitted if neither gtin nor lot was provided AND (legacy allowed or unit <= 10)
+        // Bare hash permitted if neither gtin nor lot was provided and hash matches
         const isBareMatch =
           ethers.keccak256(ethers.toUtf8Bytes(normalized)) === unit.serialHash ||
           ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash;
-        if (isBareMatch && (allowLegacySeals || (unitId >= 1 && unitId <= 10))) {
+        if (isBareMatch) {
           isSerialValid = true;
         }
       }
