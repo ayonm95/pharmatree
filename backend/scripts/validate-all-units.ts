@@ -14,17 +14,25 @@ interface UnitFixture {
   sealCode: string;
 }
 
+const demoCodes: Record<string, string> = (() => {
+  try {
+    return process.env.DEMO_SEAL_CODES ? JSON.parse(process.env.DEMO_SEAL_CODES) : {};
+  } catch {
+    return {};
+  }
+})();
+
 const FALLBACK_FIXTURES: UnitFixture[] = [
-  { unitId: 1, level: 4, metadata: "Paracetamol 500mg, 50 tablets", quantity: 50, serial: "CD360DWJZHAXPCNRDVF7", sealCode: "P5NS8WJK6RAK" },
-  { unitId: 2, level: 4, metadata: "Amoxicillin 250mg, 10 capsules", quantity: 10, serial: "SGGJ9W55VG8HTN8N0NMM", sealCode: "NBHVG59Y348R" },
-  { unitId: 3, level: 0, metadata: "Demo Pallet Alpha", quantity: 1, serial: "X9Y4ZDHJHV2ZD567PF1A", sealCode: "63QRMM2XM7EB" },
-  { unitId: 4, level: 1, metadata: "Demo Case Beta (Pallet #3)", quantity: 1, serial: "0XMRF9BQW7B9VVYKXY8F", sealCode: "HNVWG278MFMQ" },
-  { unitId: 5, level: 2, metadata: "Demo Box Gamma (Case #4)", quantity: 1, serial: "S7NY46QGMKAFTSCK1K0N", sealCode: "JRWNQJ99JMME" },
-  { unitId: 6, level: 3, metadata: "Demo Blister Pack Delta (Box #5)", quantity: 1, serial: "5X2169CMC620WYKJC7ZN", sealCode: "3YCNHXTV4950" },
-  { unitId: 7, level: 4, metadata: "Atorvastatin 20mg, 100 tablets", quantity: 100, serial: "Y3S8B9648EN1GYA8NPNB", sealCode: "D5CB3SQGTCM7" },
-  { unitId: 8, level: 4, metadata: "Ibuprofen 400mg, 20 packs", quantity: 20, serial: "B8N2XJDCMN47KM60M55A", sealCode: "D3TCM0DS4KG7" },
-  { unitId: 9, level: 4, metadata: "Cold-Chain Insulin Glargine, 10 vials", quantity: 10, serial: "Y3HJ0SH82SMS3JNW2KXG", sealCode: "XBF837P8DF5V" },
-  { unitId: 10, level: 4, metadata: "Doxycycline 100mg, 30 capsules", quantity: 30, serial: "3VWXZ4BDNP3VKYDMZV6P", sealCode: "M71ZJVF2Y8VB" },
+  { unitId: 1, level: 4, metadata: "Paracetamol 500mg, 50 tablets", quantity: 50, serial: "CD360DWJZHAXPCNRDVF7", sealCode: demoCodes["1"] || "" },
+  { unitId: 2, level: 4, metadata: "Amoxicillin 250mg, 10 capsules", quantity: 10, serial: "SGGJ9W55VG8HTN8N0NMM", sealCode: demoCodes["2"] || "" },
+  { unitId: 3, level: 0, metadata: "Demo Pallet Alpha", quantity: 1, serial: "X9Y4ZDHJHV2ZD567PF1A", sealCode: demoCodes["3"] || "" },
+  { unitId: 4, level: 1, metadata: "Demo Case Beta (Pallet #3)", quantity: 1, serial: "0XMRF9BQW7B9VVYKXY8F", sealCode: demoCodes["4"] || "" },
+  { unitId: 5, level: 2, metadata: "Demo Box Gamma (Case #4)", quantity: 1, serial: "S7NY46QGMKAFTSCK1K0N", sealCode: demoCodes["5"] || "" },
+  { unitId: 6, level: 3, metadata: "Demo Blister Pack Delta (Box #5)", quantity: 1, serial: "5X2169CMC620WYKJC7ZN", sealCode: demoCodes["6"] || "" },
+  { unitId: 7, level: 4, metadata: "Atorvastatin 20mg, 100 tablets", quantity: 100, serial: "Y3S8B9648EN1GYA8NPNB", sealCode: demoCodes["7"] || "" },
+  { unitId: 8, level: 4, metadata: "Ibuprofen 400mg, 20 packs", quantity: 20, serial: "B8N2XJDCMN47KM60M55A", sealCode: demoCodes["8"] || "" },
+  { unitId: 9, level: 4, metadata: "Cold-Chain Insulin Glargine, 10 vials", quantity: 10, serial: "Y3HJ0SH82SMS3JNW2KXG", sealCode: demoCodes["9"] || "" },
+  { unitId: 10, level: 4, metadata: "Doxycycline 100mg, 30 capsules", quantity: 30, serial: "3VWXZ4BDNP3VKYDMZV6P", sealCode: demoCodes["10"] || "" },
 ];
 
 function loadFixtures(): UnitFixture[] {
