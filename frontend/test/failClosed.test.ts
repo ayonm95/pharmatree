@@ -17,6 +17,20 @@ import { POST as posSellPost } from "../src/app/api/pos/sell/route";
 import { registerTenantInMemory, hashApiKey } from "../src/lib/tenantAuth";
 import { ethers } from "ethers";
 
+vi.mock("@/lib/rateLimit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rateLimit")>();
+  return {
+    ...actual,
+    checkRateLimitAsync: vi.fn().mockResolvedValue({
+      allowed: true,
+      limit: 120,
+      remaining: 119,
+      reset: Math.ceil(Date.now() / 1000) + 60,
+      retryAfter: 0,
+    }),
+  };
+});
+
 // Registered test tenant with known API key for route-level tests
 const TEST_TENANT_API_KEY = "fail-closed-test-key-2026";
 registerTenantInMemory({
@@ -61,12 +75,16 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
   const originalSandbox = process.env.DEMO_SANDBOX_ENABLED;
   const originalContract = process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT;
   const originalChainId = process.env.NEXT_PUBLIC_CHAIN_ID;
+  const originalUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const originalUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
 
   beforeEach(() => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     process.env.DEMO_SANDBOX_ENABLED = "false";
     process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc";
     process.env.NEXT_PUBLIC_CHAIN_ID = "11155111";
+    process.env.UPSTASH_REDIS_REST_URL = "https://mock.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "mock-token";
   });
 
   afterEach(() => {
@@ -75,6 +93,10 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
     else delete process.env.DEMO_SANDBOX_ENABLED;
     if (originalContract) process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = originalContract;
     if (originalChainId) process.env.NEXT_PUBLIC_CHAIN_ID = originalChainId;
+    if (originalUpstashUrl) process.env.UPSTASH_REDIS_REST_URL = originalUpstashUrl;
+    else delete process.env.UPSTASH_REDIS_REST_URL;
+    if (originalUpstashToken) process.env.UPSTASH_REDIS_REST_TOKEN = originalUpstashToken;
+    else delete process.env.UPSTASH_REDIS_REST_TOKEN;
     setMockNeonPool(null);
   });
 
