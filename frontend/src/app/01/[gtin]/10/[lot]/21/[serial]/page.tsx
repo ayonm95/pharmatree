@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { redirect, notFound } from "next/navigation";
 import { ethers } from "ethers";
 import { getUnitsPaginated } from "@/lib/db";
 import { isValidGtin14 } from "@/lib/gs1";
-import { computeSerialHash } from "@/lib/serial";
+import { computeSerialHash, normalizeSerial } from "@/lib/serial";
 import { PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 
@@ -21,99 +21,159 @@ interface Props {
 export default async function Gs1DigitalLinkResolverPage({ params, searchParams }: Props) {
   const { gtin, lot, serial } = await params;
   const query = await searchParams;
-  const expiry = query["17"];
+  const expiry = query?.["17"];
 
-  const decodedLot = decodeURIComponent(lot);
-  const decodedSerial = decodeURIComponent(serial);
+  // 1. Strict GTIN-14 Validation (Luhn check digit & 14-digit format)
+  // Rejects malformed/truncated GTINs with unified 404 to eliminate existence oracles
+  if (!isValidGtin14(gtin)) {
+    notFound();
+  }
 
-  // Validate GTIN
-  const gtinValid = isValidGtin14(gtin);
+  const decodedLot = decodeURIComponent(lot).trim();
+  const decodedSerial = decodeURIComponent(serial).trim();
+  const normalizedS = normalizeSerial(decodedSerial);
 
-  // 1. Direct On-Chain Contract v2 Resolution via unitBySerialHash
+  let resolvedUnitId: string | null = null;
+
+  // 2. Direct On-Chain Resolution via domain-separated unitBySerialHash
   try {
     const sHash = computeSerialHash(gtin, decodedLot, decodedSerial);
     const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
-    let unitId = await contract.unitBySerialHash(sHash);
-    if (unitId === BigInt(0)) {
-      const bareHash = ethers.keccak256(ethers.toUtf8Bytes(decodedSerial.toUpperCase().trim().replace(/[\s-]+/g, "")));
-      unitId = await contract.unitBySerialHash(bareHash);
-    }
+    const unitId = await contract.unitBySerialHash(sHash);
+
     if (unitId > BigInt(0)) {
-      redirect(`/verify?unitId=${unitId.toString()}&serial=${encodeURIComponent(decodedSerial)}&gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`);
+      resolvedUnitId = unitId.toString();
     }
   } catch (err: any) {
-    if (err?.digest?.startsWith("NEXT_REDIRECT")) throw err;
-    console.warn("GS1 resolver on-chain lookup non-fatal notice:", err);
+    if (err?.digest?.startsWith("NEXT_")) throw err;
+    console.warn("GS1 resolver on-chain lookup notice:", err);
   }
 
-  // 2. Look for matching unit in local database projection
-  const { units } = await getUnitsPaginated({ limit: 100 });
-  const matchedUnit = units.find(
-    (u) =>
-      (u.gtin === gtin || !u.gtin) &&
-      (u.lot?.toLowerCase() === decodedLot.toLowerCase() ||
-        u.metadata?.toLowerCase().includes(decodedLot.toLowerCase()))
+  // 3. Database Projection Resolution (if on-chain lookup returned 0)
+  if (!resolvedUnitId) {
+    try {
+      const { units } = await getUnitsPaginated({ limit: 100 });
+      const matchedUnit = units.find(
+        (u) =>
+          (u.gtin === gtin || !u.gtin) &&
+          u.lot?.toLowerCase() === decodedLot.toLowerCase() &&
+          normalizeSerial(u.serial || "") === normalizedS
+      );
+
+      if (matchedUnit) {
+        resolvedUnitId = String(matchedUnit.unitId);
+      }
+    } catch (err: any) {
+      if (err?.digest?.startsWith("NEXT_")) throw err;
+      console.warn("GS1 resolver database lookup notice:", err);
+    }
+  }
+
+  // 4. Nonexistent, Mismatched, or Tampered Unit -> Unified 404 (Zero Existence Oracle)
+  if (!resolvedUnitId) {
+    notFound();
+  }
+
+  // 5. Authentic Unit Found -> Redirect to Verification Portal
+  redirect(
+    `/verify?unitId=${resolvedUnitId}&serial=${encodeURIComponent(decodedSerial)}&gtin=${encodeURIComponent(gtin)}&lot=${encodeURIComponent(decodedLot)}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ""}`
   );
 
-  // If a direct match with unitId is found, redirect to verify
-  if (matchedUnit) {
-    redirect(`/verify?unitId=${matchedUnit.unitId}&serial=${encodeURIComponent(decodedSerial)}&gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`);
-  }
-
+  // Fallback rendering (unreachable after redirect/notFound, uses pure design tokens)
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-slate-900/80 border border-slate-800 rounded-2xl p-6 sm:p-8 backdrop-blur-xl shadow-2xl">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 font-bold">
+    <main
+      style={{
+        minHeight: "100vh",
+        backgroundColor: "var(--color-bg-page)",
+        color: "var(--color-text-main)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "16px",
+        fontFamily: "var(--font-sans)",
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: "512px",
+          backgroundColor: "var(--color-bg-surface-elevated)",
+          border: "1px solid var(--color-border-default)",
+          borderRadius: "var(--radius-surface)",
+          padding: "32px",
+          boxShadow: "var(--shadow-md)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
+          <div
+            style={{
+              height: "40px",
+              width: "40px",
+              borderRadius: "var(--radius-control)",
+              backgroundColor: "var(--color-primary-subtle)",
+              border: "1px solid var(--color-primary-border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--color-brand-primary)",
+              fontWeight: 700,
+            }}
+          >
             GS1
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-white">GS1 Digital Link Resolver</h1>
-            <p className="text-xs text-slate-400">Standard Healthcare Product Identification</p>
+            <h1 style={{ fontSize: "var(--text-xl)", fontWeight: 700, color: "var(--color-text-main)", margin: 0 }}>
+              GS1 Digital Link Resolver
+            </h1>
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-subtle)", margin: 0 }}>
+              Standard Healthcare Product Identification
+            </p>
           </div>
         </div>
 
-        <div className="space-y-4 bg-slate-950/60 rounded-xl p-4 border border-slate-800/80 font-mono text-sm">
-          <div className="flex justify-between items-center py-1 border-b border-slate-800/60">
-            <span className="text-slate-400">GTIN (01):</span>
-            <span className="text-emerald-400 font-semibold">{gtin}</span>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+            backgroundColor: "var(--color-bg-muted)",
+            borderRadius: "var(--radius-control)",
+            padding: "16px",
+            border: "1px solid var(--color-border-subtle)",
+            fontFamily: "var(--font-mono)",
+            fontSize: "var(--text-sm)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "4px", borderBottom: "1px solid var(--color-border-default)" }}>
+            <span style={{ color: "var(--color-text-muted)" }}>GTIN (01):</span>
+            <span style={{ color: "var(--color-brand-primary)", fontWeight: 600 }}>{gtin}</span>
           </div>
-          <div className="flex justify-between items-center py-1 border-b border-slate-800/60">
-            <span className="text-slate-400">Batch/Lot (10):</span>
-            <span className="text-white">{decodedLot}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "4px", borderBottom: "1px solid var(--color-border-default)" }}>
+            <span style={{ color: "var(--color-text-muted)" }}>Batch/Lot (10):</span>
+            <span style={{ color: "var(--color-text-main)" }}>{decodedLot}</span>
           </div>
-          <div className="flex justify-between items-center py-1 border-b border-slate-800/60">
-            <span className="text-slate-400">Serial (21):</span>
-            <span className="text-white">{decodedSerial}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ color: "var(--color-text-muted)" }}>Serial (21):</span>
+            <span style={{ color: "var(--color-text-main)" }}>{decodedSerial}</span>
           </div>
-          {expiry && (
-            <div className="flex justify-between items-center py-1">
-              <span className="text-slate-400">Expiry (17):</span>
-              <span className="text-amber-400">{expiry}</span>
-            </div>
-          )}
         </div>
 
-        <div className="mt-6 flex flex-col gap-3">
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-300 text-xs leading-relaxed">
-            {gtinValid ? (
-              <span>✓ Valid GTIN-14 Luhn check digit. Looking up on-chain pedigree record...</span>
-            ) : (
-              <span>⚠️ Notice: Non-standard GTIN check digit detected. Verify packaging integrity.</span>
-            )}
-          </div>
-
+        <div style={{ marginTop: "24px", display: "flex", flexDirection: "column", gap: "12px" }}>
           <Link
-            href={`/verify?gtin=${gtin}&lot=${encodeURIComponent(decodedLot)}`}
-            className="w-full text-center py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl transition shadow-lg shadow-emerald-900/30"
+            href={`/verify?unitId=${resolvedUnitId}&serial=${encodeURIComponent(decodedSerial)}&gtin=${encodeURIComponent(gtin)}&lot=${encodeURIComponent(decodedLot)}`}
+            style={{
+              width: "100%",
+              textAlign: "center",
+              padding: "12px 16px",
+              backgroundColor: "var(--color-brand-primary)",
+              color: "var(--color-primary-fg)",
+              fontWeight: 600,
+              borderRadius: "var(--radius-control)",
+              textDecoration: "none",
+            }}
           >
             Open Verification Portal
-          </Link>
-          <Link
-            href="/"
-            className="w-full text-center py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium rounded-xl transition"
-          >
-            Return to Dashboard
           </Link>
         </div>
       </div>
