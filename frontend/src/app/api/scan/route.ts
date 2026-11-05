@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const rawId = searchParams.get("unitId");
+  const rawId = searchParams.get("id") || searchParams.get("unitId");
   const unitId = parseSafePositiveInt(rawId);
 
   if (!unitId) {

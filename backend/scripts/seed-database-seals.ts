@@ -5,25 +5,31 @@ import dotenv from "dotenv";
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 dotenv.config({ path: path.resolve(__dirname, "../../frontend/.env.local") });
 
-// Known demo unit secrets matching backend/deployments/sepolia-units.json
+// Demo units metadata matching demo-fixtures.json (secrets loaded strictly from env)
 const DEMO_UNITS = [
-  { unitId: 1, serial: "CD360DWJZHAXPCNRDVF7", sealSecret: "P5NS8WJK6RAK" },
-  { unitId: 2, serial: "SGGJ9W55VG8HTN8N0NMM", sealSecret: "NBHVG59Y348R" },
-  { unitId: 3, serial: "X9Y4ZDHJHV2ZD567PF1A", sealSecret: "63QRMM2XM7EB" },
-  { unitId: 4, serial: "0XMRF9BQW7B9VVYKXY8F", sealSecret: "HNVWG278MFMQ" },
-  { unitId: 5, serial: "S7NY46QGMKAFTSCK1K0N", sealSecret: "JRWNQJ99JMME" },
-  { unitId: 6, serial: "5X2169CMC620WYKJC7ZN", sealSecret: "3YCNHXTV4950" },
-  { unitId: 7, serial: "Y3S8B9648EN1GYA8NPNB", sealSecret: "D5CB3SQGTCM7" },
-  { unitId: 8, serial: "B8N2XJDCMN47KM60M55A", sealSecret: "D3TCM0DS4KG7" },
-  { unitId: 9, serial: "Y3HJ0SH82SMS3JNW2KXG", sealSecret: "XBF837P8DF5V" },
-  { unitId: 10, serial: "3VWXZ4BDNP3VKYDMZV6P", sealSecret: "M71ZJVF2Y8VB" },
+  { unitId: 1, serial: "CD360DWJZHAXPCNRDVF7", serialHash: "0x797a283e8388e60a6adc5dd524e582121cc059bb23abae84b33e93de446b6eab" },
+  { unitId: 2, serial: "SGGJ9W55VG8HTN8N0NMM", serialHash: "0xdab6b94eb86d1135f4c964ca77eaefb6d7c53adc0303113d5195cdd2c7311d2f" },
+  { unitId: 3, serial: "X9Y4ZDHJHV2ZD567PF1A", serialHash: "0x209e57a90f146d982d8999357e78720992ee12fd09ef7ae2a92cf73cfeca1a39" },
+  { unitId: 4, serial: "0XMRF9BQW7B9VVYKXY8F", serialHash: "0xc5fb25ba0a8c96a20a18273f5b475938b1723244a13e469faaa043ea8e904fb9" },
+  { unitId: 5, serial: "S7NY46QGMKAFTSCK1K0N", serialHash: "0x01c23b43680da8c0ee8bc1496d48695f5ca01d875d3b6e9c41c46abec7016759" },
+  { unitId: 6, serial: "5X2169CMC620WYKJC7ZN", serialHash: "0x3f592bf2ac2f10891a83a06b2385f9b5eff88ceb57d821ca36e34cb15d8927ca" },
+  { unitId: 7, serial: "Y3S8B9648EN1GYA8NPNB", serialHash: "0x16c9d7cf97a496f07a866c4a6869c6cade38431b2c0e5e243a81568fdd6256fd" },
+  { unitId: 8, serial: "B8N2XJDCMN47KM60M55A", serialHash: "0x593c6bcb975fad0d2f02dae3b67aaffe9b47b776357e41f82f1d9a13377b4b64" },
+  { unitId: 9, serial: "Y3HJ0SH82SMS3JNW2KXG", serialHash: "0xaf42a5a612cf13f39d39eed13c5092e751f6f7ca438f7e747f751693e697e124" },
+  { unitId: 10, serial: "3VWXZ4BDNP3VKYDMZV6P", serialHash: "0x5510c6c9060e62a4a56cbd6157dede8f35b6054074ad80cd046f44296a6c0ebb" },
 ];
 
-function computeSealVerifier(unitId: number | string, normalizedSecret: string, version = "v1"): string {
-  const pepper = process.env.SEAL_PEPPER || "pharmatree-tamper-seal-secret-pepper-v1";
-  const hmac = crypto.createHmac("sha256", pepper);
-  hmac.update(`${unitId}:${normalizedSecret}`);
-  return `${version}:${hmac.digest("hex")}`;
+function computeSealVerifier(
+  unitId: number | string,
+  normalizedSecret: string,
+  contractAddress: string,
+  serialHash: string,
+  chainId = "11155111"
+): string {
+  const pepper = process.env.SEAL_PEPPER || "pharmatree-tamper-seal-pepper-sepolia-v1";
+  const payload = `${chainId}:${contractAddress.toLowerCase()}:${unitId}:${serialHash.toLowerCase()}:${normalizedSecret}`;
+  const hmac = crypto.createHmac("sha256", pepper).update(payload).digest("hex");
+  return `v2:${hmac}`;
 }
 
 async function main() {
@@ -63,8 +69,16 @@ async function main() {
       ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42);
     `);
 
+    const demoCodesRaw = process.env.DEMO_SEAL_CODES;
+    const demoCodes = demoCodesRaw ? JSON.parse(demoCodesRaw) : {};
+
     for (const unit of DEMO_UNITS) {
-      const verifier = computeSealVerifier(unit.unitId, unit.sealSecret, "v1");
+      const secret = demoCodes[String(unit.unitId)];
+      if (!secret) {
+        console.warn(`⚠️ No DEMO_SEAL_CODES secret provided for Unit #${unit.unitId}, skipping.`);
+        continue;
+      }
+      const verifier = computeSealVerifier(unit.unitId, secret, contractAddress, unit.serialHash);
       await client.query(
         `INSERT INTO seal_secrets (unit_id, contract_address, verifier, scheme, state, failed_attempts)
          VALUES ($1, $2, $3, 1, 'SEALED', 0)
