@@ -15,6 +15,13 @@ export async function GET(req: NextRequest) {
   });
   const rateHeaders = getRateLimitHeaders(rateLimit);
 
+  if (rateLimit.redisError && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "SERVICE_UNAVAILABLE", message: "Scan lookup rate limiter temporarily unavailable." },
+      { status: 503, headers: rateHeaders }
+    );
+  }
+
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { error: "RATE_LIMITED", message: "Too many scan lookups." },
@@ -62,6 +69,13 @@ export async function POST(req: NextRequest) {
     prefix: "scan-post",
   });
   const rateHeaders = getRateLimitHeaders(rateLimit);
+
+  if (rateLimit.redisError && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "SERVICE_UNAVAILABLE", message: "Scan recording rate limiter temporarily unavailable." },
+      { status: 503, headers: rateHeaders }
+    );
+  }
 
   if (!rateLimit.allowed) {
     return NextResponse.json(
