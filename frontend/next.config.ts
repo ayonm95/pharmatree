@@ -54,6 +54,19 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/01/:path*",
+        headers: [
+          {
+            key: "Referrer-Policy",
+            value: "no-referrer",
+          },
+          {
+            key: "Cache-Control",
+            value: "no-store",
+          },
+        ],
+      },
     ];
   },
 };
