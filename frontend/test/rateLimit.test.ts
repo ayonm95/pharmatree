@@ -1,15 +1,47 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   getClientIp,
+  normalizeIp,
   checkVendorDailyQuota,
   checkRateLimitAsync,
   getRateLimitHeaders,
   simulateRedisError,
   resetRateLimitStore,
+  type RateLimitResult,
 } from "../src/lib/rateLimit";
 import { hashClientIp, checkAndIncrementVendorQuotaDb } from "../src/lib/db";
 import { NextRequest } from "next/server";
 import { POST as posSellPost } from "../src/app/api/pos/sell/route";
+import { Ratelimit } from "@upstash/ratelimit";
+
+let mockRedisTimeout = false;
+
+vi.mock("@upstash/ratelimit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@upstash/ratelimit")>();
+  class MockRatelimit extends actual.Ratelimit {
+    constructor(config: any) {
+      super(config);
+      const originalLimit = this.limit.bind(this);
+      this.limit = async (id: string, req?: any) => {
+        if (mockRedisTimeout) {
+          return {
+            success: true,
+            limit: 0,
+            remaining: 0,
+            reset: 0,
+            pending: Promise.resolve(),
+            reason: "timeout",
+          } as any;
+        }
+        return originalLimit(id, req);
+      };
+    }
+  }
+  return {
+    ...actual,
+    Ratelimit: MockRatelimit,
+  };
+});
 
 describe("Platform Security, IP Resolution & Vendor Quotas", () => {
   describe("Trusted Platform Header Resolution", () => {
@@ -69,6 +101,114 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
       const ip2 = getClientIp(req2);
       expect(ip1).toBe(ip2);
       expect(ip1).toBe("2001:0db8:85a3:0000::/64");
+    });
+
+    it("should strictly pin to x-vercel-forwarded-for and reject spoofed x-forwarded-for without fallback", () => {
+      const orig = process.env.TRUSTED_PROXY;
+      try {
+        process.env.TRUSTED_PROXY = "vercel";
+
+        // Case 1: Attacker sends spoofed x-forwarded-for alongside valid edge x-vercel-forwarded-for
+        const reqWithBoth = new NextRequest("http://localhost:3000/api/pos/sell", {
+          headers: {
+            "x-forwarded-for": "10.99.99.99",
+            "x-vercel-forwarded-for": "203.0.113.195, 10.0.0.1",
+          },
+        });
+        expect(getClientIp(reqWithBoth)).toBe("203.0.113.195");
+
+        // Case 2: Attacker sends spoofed x-forwarded-for with NO x-vercel-forwarded-for
+        // Must NOT fall back to x-forwarded-for; must return secure loopback bucket 127.0.0.1
+        const reqSpoofedOnly = new NextRequest("http://localhost:3000/api/pos/sell", {
+          headers: {
+            "x-forwarded-for": "198.51.100.42",
+          },
+        });
+        expect(getClientIp(reqSpoofedOnly)).toBe("127.0.0.1");
+      } finally {
+        process.env.TRUSTED_PROXY = orig;
+      }
+    });
+
+    it("should default to 127.0.0.1 in production when unpinned and without Vercel headers", () => {
+      const origEnv = process.env.NODE_ENV;
+      const origProxy = process.env.TRUSTED_PROXY;
+      const origVercel = process.env.VERCEL;
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        delete process.env.TRUSTED_PROXY;
+        delete process.env.VERCEL;
+
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          headers: {
+            "x-forwarded-for": "203.0.113.1",
+            "cf-connecting-ip": "198.51.100.1",
+          },
+        });
+        expect(getClientIp(req)).toBe("127.0.0.1");
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        if (origProxy) process.env.TRUSTED_PROXY = origProxy;
+        if (origVercel) process.env.VERCEL = origVercel;
+      }
+    });
+
+    it("should safely sanitize multi-IP chains with irregular whitespace and empty first tokens", () => {
+      const orig = process.env.TRUSTED_PROXY;
+      try {
+        process.env.TRUSTED_PROXY = "vercel";
+
+        // Irregular whitespace
+        const reqWhitespace = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: {
+            "x-vercel-forwarded-for": "   203.0.113.55   , 10.0.0.1, 192.168.1.1",
+          },
+        });
+        expect(getClientIp(reqWhitespace)).toBe("203.0.113.55");
+
+        // IPv6 address as the first hop in a proxy chain
+        const reqIpv6Chain = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: {
+            "x-vercel-forwarded-for": "2001:0db8:85a3:0000:0000:8a2e:0370:7334, 10.0.0.1",
+          },
+        });
+        expect(getClientIp(reqIpv6Chain)).toBe("2001:0db8:85a3:0000::/64");
+
+        // Empty first token in chain
+        const reqEmptyChain = new NextRequest("http://localhost:3000/api/pos/verify", {
+          headers: {
+            "x-vercel-forwarded-for": ", 10.0.0.1",
+          },
+        });
+        expect(getClientIp(reqEmptyChain)).toBe("127.0.0.1");
+      } finally {
+        process.env.TRUSTED_PROXY = orig;
+      }
+    });
+  });
+
+  describe("IP Address Normalization Edge Cases (normalizeIp)", () => {
+    it("should strip port from IPv4 address without mangling into IPv6", () => {
+      // Proxies forwarding client IP:PORT should not be converted into IPv6
+      const result = normalizeIp("198.51.100.55:44321");
+      expect(result).toBe("198.51.100.55");
+    });
+
+    it("should strip port and brackets from IPv6 address", () => {
+      const result = normalizeIp("[2001:db8:85a3::1]:8080");
+      expect(result).toBe("2001:0db8:85a3:0000::/64");
+    });
+
+    it("should unwrap IPv4-mapped IPv6 address and not collapse to ::/64", () => {
+      // In dual-stack sockets, IPv4 connects as ::ffff:198.51.100.55
+      const result = normalizeIp("::ffff:198.51.100.55");
+      expect(result).toBe("198.51.100.55");
+    });
+
+    it("should discard malformed and script injection IP strings and default to 127.0.0.1", () => {
+      expect(normalizeIp("<script>alert(1)</script>")).toBe("127.0.0.1");
+      expect(normalizeIp("999.999.999.999")).toBe("127.0.0.1");
+      expect(normalizeIp("not-an-ip-address")).toBe("127.0.0.1");
     });
   });
 
@@ -244,6 +384,97 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
       expect(blocked.retryAfter).toBeGreaterThan(0);
     });
 
+    it("should enforce 30 requests/min limit at route-level on /api/pos/sell with standard 429 body", async () => {
+      resetRateLimitStore();
+      const testIp = "198.51.100.77";
+
+      // Simulate 30 rapid dispense requests from the same client IP
+      for (let i = 1; i <= 30; i++) {
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-vercel-forwarded-for": testIp,
+            "x-tenant-key": "demo-tenant-key",
+          },
+          body: JSON.stringify({ unitId: 1 }),
+        });
+
+        const res = await posSellPost(req);
+        // Should NOT be rate limited by IP
+        expect(res.status).not.toBe(429);
+        expect(res.headers.get("X-RateLimit-Limit")).toBe("30");
+        expect(Number(res.headers.get("X-RateLimit-Remaining"))).toBe(30 - i);
+        expect(res.headers.get("Retry-After")).toBeNull();
+      }
+
+      // 31st request must receive HTTP 429
+      const req31 = new NextRequest("http://localhost:3000/api/pos/sell", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": testIp,
+          "x-tenant-key": "demo-tenant-key",
+        },
+        body: JSON.stringify({ unitId: 1 }),
+      });
+
+      const res31 = await posSellPost(req31);
+      expect(res31.status).toBe(429);
+      const data = await res31.json();
+      expect(data.success).toBe(false);
+      expect(data.error).toBe("RATE_LIMITED");
+      expect(res31.headers.get("X-RateLimit-Limit")).toBe("30");
+      expect(res31.headers.get("X-RateLimit-Remaining")).toBe("0");
+      expect(Number(res31.headers.get("Retry-After"))).toBeGreaterThan(0);
+    });
+
+    it("should isolate rate limit buckets between client IP and authenticated tenant", async () => {
+      resetRateLimitStore();
+      const tenantA = "pharma-chain-alpha";
+      const tenantB = "pharma-chain-beta";
+
+      const reqA = new NextRequest("http://localhost:3000/api/pos/sell", {
+        headers: { "x-vercel-forwarded-for": "192.0.2.200" },
+      });
+
+      // Exhaust Tenant A's 120 allowance
+      for (let i = 1; i <= 120; i++) {
+        const resA = await checkRateLimitAsync(reqA, {
+          limit: 120,
+          windowMs: 60 * 1000,
+          prefix: "pos-sell-tenant-quota",
+          customKey: tenantA,
+        });
+        expect(resA.allowed).toBe(true);
+        expect(resA.remaining).toBe(120 - i);
+      }
+
+      // 121st request for Tenant A is blocked
+      const blockedA = await checkRateLimitAsync(reqA, {
+        limit: 120,
+        windowMs: 60 * 1000,
+        prefix: "pos-sell-tenant-quota",
+        customKey: tenantA,
+      });
+      expect(blockedA.allowed).toBe(false);
+      expect(blockedA.remaining).toBe(0);
+      expect(blockedA.retryAfter).toBeGreaterThan(0);
+
+      // Tenant B with the same IP remains completely unblocked on tenant tier
+      const reqB = new NextRequest("http://localhost:3000/api/pos/sell", {
+        headers: { "x-vercel-forwarded-for": "192.0.2.200" },
+      });
+      const resB = await checkRateLimitAsync(reqB, {
+        limit: 120,
+        windowMs: 60 * 1000,
+        prefix: "pos-sell-tenant-quota",
+        customKey: tenantB,
+      });
+      expect(resB.allowed).toBe(true);
+      expect(resB.remaining).toBe(119);
+    });
+
     it("should fail closed and return 503 on mocked Redis failure in pos/sell", async () => {
       const origEnv = process.env.NODE_ENV;
       try {
@@ -264,6 +495,95 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
       } finally {
         simulateRedisError(false);
         (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+      }
+    });
+
+    it("should return standard HTTP headers on fail-closed 503 Redis connectivity error", async () => {
+      const origEnv = process.env.NODE_ENV;
+      try {
+        simulateRedisError(true);
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-vercel-forwarded-for": "203.0.113.99",
+          },
+          body: JSON.stringify({ unitId: 1 }),
+        });
+
+        const res = await posSellPost(req);
+        expect(res.status).toBe(503);
+        const body = await res.json();
+        expect(body.success).toBe(false);
+        expect(body.error).toBe("RATE_LIMIT_SERVICE_UNAVAILABLE");
+
+        // Assert exact standard headers on 503
+        expect(res.headers.get("X-RateLimit-Limit")).toBe("30");
+        expect(res.headers.get("X-RateLimit-Remaining")).toBe("0");
+        expect(Number(res.headers.get("X-RateLimit-Reset"))).toBeGreaterThan(Math.floor(Date.now() / 1000));
+        expect(res.headers.get("Retry-After")).toBe("60");
+      } finally {
+        simulateRedisError(false);
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+      }
+    });
+
+    it("should fail closed when Upstash ratelimit returns reason: timeout", async () => {
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+      process.env.UPSTASH_REDIS_REST_URL = "https://mock-redis.upstash.io";
+      process.env.UPSTASH_REDIS_REST_TOKEN = "mock-token";
+      mockRedisTimeout = true;
+      resetRateLimitStore();
+
+      try {
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          headers: { "x-vercel-forwarded-for": "198.51.100.22" },
+        });
+
+        const result = await checkRateLimitAsync(req, {
+          prefix: "pos-sell-ip-timeout",
+          failClosed: true,
+        });
+
+        // Anti-Fail-Open Trap: A timeout must NOT be treated as allowed
+        expect(result.allowed).toBe(false);
+        expect(result.redisError).toBe(true);
+        expect(result.retryAfter).toBe(60);
+      } finally {
+        mockRedisTimeout = false;
+        resetRateLimitStore();
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        else delete process.env.UPSTASH_REDIS_REST_URL;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+        else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      }
+    });
+
+    it("should smoothly fall back to in-memory sliding window in dev/test when Upstash is unconfigured", async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+      (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+      try {
+        const req = new NextRequest("http://localhost:3000/api/scan", {
+          headers: { "x-vercel-forwarded-for": "198.51.100.9" },
+        });
+
+        const result1 = await checkRateLimitAsync(req, {
+          limit: 10,
+          prefix: "scan-dev-test",
+        });
+        expect(result1.allowed).toBe(true);
+        expect(result1.remaining).toBe(9);
+        expect(result1.redisError).toBeUndefined();
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
       }
     });
 
@@ -294,6 +614,56 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
         if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
         if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
       }
+    });
+  });
+
+  describe("RFC 6585 & RFC 7231 Response Header Standards", () => {
+    it("should omit Retry-After header on successful allowed responses", () => {
+      const allowedResult: RateLimitResult = {
+        allowed: true,
+        limit: 60,
+        remaining: 45,
+        reset: 1793859000,
+        retryAfter: 0,
+      };
+      const headers = getRateLimitHeaders(allowedResult);
+      expect(headers["X-RateLimit-Limit"]).toBe("60");
+      expect(headers["X-RateLimit-Remaining"]).toBe("45");
+      expect(headers["X-RateLimit-Reset"]).toBe("1793859000");
+      expect(headers["Retry-After"]).toBeUndefined();
+    });
+
+    it("should include non-negative decimal integer Retry-After on blocked 429 responses conforming to RFC 7231", () => {
+      const blockedResult: RateLimitResult = {
+        allowed: false,
+        limit: 30,
+        remaining: 0,
+        reset: 1793859000,
+        retryAfter: 42,
+      };
+      const headers = getRateLimitHeaders(blockedResult);
+      expect(headers["X-RateLimit-Limit"]).toBe("30");
+      expect(headers["X-RateLimit-Remaining"]).toBe("0");
+      expect(headers["X-RateLimit-Reset"]).toBe("1793859000");
+      expect(headers["Retry-After"]).toBe("42");
+      // RFC 7231 Section 7.1.3: delay-seconds must be a non-negative decimal integer
+      expect(/^\d+$/.test(headers["Retry-After"])).toBe(true);
+    });
+
+    it("should include delta-seconds Retry-After on fail-closed 503 responses conforming to RFC 6585", () => {
+      const failClosedResult: RateLimitResult = {
+        allowed: false,
+        limit: 30,
+        remaining: 0,
+        reset: Math.ceil(Date.now() / 1000) + 60,
+        retryAfter: 60,
+        redisError: true,
+      };
+      const headers = getRateLimitHeaders(failClosedResult);
+      expect(headers["X-RateLimit-Limit"]).toBe("30");
+      expect(headers["X-RateLimit-Remaining"]).toBe("0");
+      expect(headers["Retry-After"]).toBe("60");
+      expect(/^\d+$/.test(headers["Retry-After"])).toBe(true);
     });
   });
 });
