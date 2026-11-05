@@ -44,20 +44,65 @@ export async function GET(req: NextRequest) {
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { error: "RATE_LIMITED", message: "Too many requests" },
-      { status: 429, headers: rateHeaders }
+      {
+        status: 429,
+        headers: {
+          ...rateHeaders,
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
+
+  // Enforce tenant authentication (no demo sandbox fallback on incident read)
+  const tenantAuth = await resolveTenantFromHeadersAsync(req.headers, { allowDemoFallback: false });
+  if (!tenantAuth.authenticated || !tenantAuth.tenant) {
+    const errorType =
+      tenantAuth.error === "MISSING_TENANT_KEY"
+        ? "UNAUTHORIZED_TENANT"
+        : tenantAuth.error || "UNAUTHORIZED_TENANT";
+
+    return NextResponse.json(
+      {
+        error: errorType,
+        message: tenantAuth.message || "Valid X-Tenant-Key required to query incident registry",
+      },
+      {
+        status: 401,
+        headers: {
+          ...rateHeaders,
+          "Cache-Control": "no-store",
+        },
+      }
     );
   }
 
   const { searchParams } = new URL(req.url);
   const limit = Math.min(Math.max(1, Number(searchParams.get("limit") || 50)), 100);
-  const incidents = await getIncidentsList(limit);
+  const rawIncidents = await getIncidentsList(limit, tenantAuth.tenant.id);
+
+  // Whitelist: strictly expose { id, unitId, tier, createdAt }
+  // Strips coordinates (latitude, longitude), notes, vendor address, terminalId, and raw payloads
+  const sanitized = rawIncidents.map((item) => ({
+    id: item.incidentId,
+    unitId: item.unitId,
+    tier: item.tierFailed,
+    createdAt: item.isoDate || new Date(item.timestamp * 1000).toISOString(),
+  }));
 
   return NextResponse.json(
     {
-      total: incidents.length,
-      incidents,
+      total: sanitized.length,
+      incidents: sanitized,
     },
-    { headers: rateHeaders }
+    {
+      headers: {
+        ...rateHeaders,
+        "Cache-Control": "no-store",
+        "X-Tenant-ID": tenantAuth.tenant.id,
+        "X-Tenant-Tier": tenantAuth.tenant.tier,
+      },
+    }
   );
 }
 
@@ -83,10 +128,10 @@ export async function POST(req: NextRequest) {
     rateHeaders["X-Tenant-Tier"] = tenantAuth.tenant.tier;
   }
 
-  if (!tenantAuth.authenticated) {
+  if (!tenantAuth.authenticated || !tenantAuth.tenant) {
     return NextResponse.json(
       { success: false, error: "UNAUTHORIZED_TENANT", message: tenantAuth.error || "Valid X-Tenant-Key required" },
-      { status: 401, headers: rateHeaders }
+      { status: 401, headers: { ...rateHeaders, "Cache-Control": "no-store" } }
     );
   }
 
@@ -110,8 +155,8 @@ export async function POST(req: NextRequest) {
     const vendorAddress = data.vendorAddress ? data.vendorAddress.toLowerCase() : undefined;
     const tierFailed = data.tierFailed;
 
-    // Deduplication check: (unit, vendor, tier, hour)
-    const recent = await findRecentIncident(unitId, vendorAddress, tierFailed, 3600);
+    // Deduplication check: (unit, vendor, tier, hour, tenant)
+    const recent = await findRecentIncident(unitId, vendorAddress, tierFailed, 3600, tenantAuth.tenant.id);
     if (recent) {
       return NextResponse.json(
         {
@@ -120,7 +165,7 @@ export async function POST(req: NextRequest) {
           incident: recent,
           message: `Incident for Unit #${unitId} under tier ${tierFailed} already recorded within the past hour. Deduplicated.`,
         },
-        { headers: rateHeaders }
+        { headers: { ...rateHeaders, "Cache-Control": "no-store" } }
       );
     }
 
@@ -158,6 +203,7 @@ export async function POST(req: NextRequest) {
       status: "QUARANTINED",
       timestamp: now,
       isoDate,
+      tenantId: tenantAuth.tenant.id,
     };
 
     await saveIncidentReport(report);
@@ -172,7 +218,7 @@ export async function POST(req: NextRequest) {
         incident: report,
         message: `Incident ${incidentId} logged successfully. Product flagged and placed in quarantine registry.`,
       },
-      { headers: rateHeaders }
+      { headers: { ...rateHeaders, "Cache-Control": "no-store" } }
     );
   } catch (err: any) {
     console.error("Error logging incident:", err);
