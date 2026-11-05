@@ -51,7 +51,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 | **Step 1.9: Correct Quota Accounting (SEC-P2-012)**<br>• Refund quota only on pre-broadcast infrastructure failure<br>• No refund if transaction was broadcast and reverted (gas burned)<br>• Static revert treated as client error | `fb7fc7b` (PR #8) | `42046653311` (100% Green) | Merged to `main` (needs Vercel redeploy) | CI-tested: 5-mode failure matrix in `quotaAccounting.test.ts` (simulation revert, pre-broadcast RPC failure, post-broadcast gas-loss retention, confirmed sale, forwarder simulation revert) |
 | **Step 1.10: POS Confirmation & Pre-Sale Card (P3-01/03)**<br>• Visible 48px Confirm button alongside `Ctrl/Cmd + Enter`<br>• Pre-sale modal with 400ms activation delay bound to unit<br>• Prevent barcode scanner Enter from triggering checkout | `9237d91` (PR #9) | `42060604631` (100% Green) | Merged to `main` (needs Vercel redeploy) | CI-tested: 6 POS tests in `posConfirmation.test.ts` (scanner burst trailing Enter suppression, 400ms activation delay bound to unit render, double-click in-flight mutex, 48px touch kiosk button, pre-sale card attributes, accessible names) |
 | **Step 1.11: Demo Selector from Fixtures & Immediate Seal Rotation**<br>• Build quick selector dynamically from `demo-fixtures.json` (all 10 units including #7 Azithromycin)<br>• Completely delete hardcoded seal codes from client source (`verify/page.tsx`, `pos/page.tsx`)<br>• Server-side route `GET /api/demo/seal-code` sourcing from `DEMO_SEAL_CODES` env var<br>• Immediate CSPRNG seal rotation; regenerate `v2:` verifiers in `sepolia-units.json`<br>• Gated by `isDemoSandboxUnit()`; uniform 404 anti-enumeration defense preserved when sandbox is off<br>• Query parameter aliases (`?id=` and `?unitId=`) accepted across verification and scan routes | `27b0583` (PR #11) | `42062198041` (100% Green) | Merged to `main` (needs Vercel redeploy) | CI-tested: 13 unit tests passing in `demoSelectorAndRotation.test.ts`; 0 leaked secrets in source; Turbopack bundle verified free of Crockford strings |
-| **Step 1.12: In-Transit and Quarantine Handling at POS Scanner**<br>• Enforce status gating for in-transit (`status == 1`) and rejected (`status == 3`) units at POS<br>• Dual audience: `audience: "pos"` (dispensing locked) vs `audience: "consumer"` (custody notice)<br>• Anti-probing defense in `/api/pos/sell`: serial hash and tenant whitelist verified before disclosing status; unauthorized vendors get 403, invalid serials get 404<br>• Return HTTP 400 with `retryable: false` (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); mark sale row `FAILED` to free unit-scoped index; zero tenant quota consumed<br>• Zero false counterfeit sirens, incident rows, or red replay attack alarms on genuine in-transit stock<br>• Confirm button disabled with contextual locked reason | Completed (`feat/step-1.12-pos-transit-quarantine-handling`) | Full Monorepo (289 passing: 93 Hardhat, 196 Vitest) | Pending PR Merge & Vercel Deploy | CI-tested: 11 tests passing in `posStatusGating.test.ts`; anti-probing defense verified; locked dispensing notice & hotkey suppression verified |
+| **Step 1.12: In-Transit and Quarantine Handling at POS Scanner**<br>• Enforce status gating for in-transit (`status == 1`) and rejected (`status == 3`) units at POS<br>• Dual audience: `audience: "pos"` (dispensing locked) vs `audience: "consumer"` (custody notice)<br>• Anti-probing defense in `/api/pos/sell`: serial hash and tenant whitelist verified before disclosing status; unauthorized vendors get 403, invalid serials get 404<br>• Return HTTP 400 with `retryable: false` (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); mark sale row `FAILED` to free unit-scoped index; zero tenant quota consumed<br>• Zero false counterfeit sirens, incident rows, or red replay attack alarms on genuine in-transit stock<br>• Confirm button disabled with contextual locked reason | `bb21595` (PR #12) | `42063810232` (289 passing: 93 Hardhat, 196 Vitest) | Merged to `main` (needs Vercel redeploy) | CI-tested: 11 tests passing in `posStatusGating.test.ts`; anti-probing defense verified; locked dispensing notice & hotkey suppression verified |
 
 ---
 
@@ -103,6 +103,37 @@ To ensure complete transparency and eliminate claims drift between repository so
 ---
 
 ## 4. Chronological Work Completed Log
+
+### 📅 November 6, 2026
+- **Step 1.12: In-Transit & Quarantine Handling at POS Scanner [PR #12 MERGED]**:
+  - **Decoupled Status Gating from Authenticity**:
+    - Decoupled `dispensable: boolean` and `blockReason: string | null` from `authentic: boolean` in `frontend/src/lib/tierEvaluator.ts`.
+    - In-transit units (`status == 1`) evaluate as `authentic: true, dispensable: false, blockReason: "IN_TRANSIT_PENDING_ACCEPTANCE"`, completely suppressing false counterfeit sirens, incident rows, and red replay attack banners.
+    - Quarantined units (`status == 3`) evaluate with `blockReason: "REJECTED_QUARANTINE"`, guiding users to contact QA auditors.
+    - Dual audience support: `audience: "pos"` locks dispensing; `audience: "consumer"` returns clear custody notice.
+  - **Anti-Probing & Authorization Hardening in `/api/pos/sell`**:
+    - Serial hash and tenant whitelist are verified before disclosing unit status; unauthorized callers receive uniform 404/403 to prevent unit state enumeration.
+    - Status rejections return HTTP 400 with `retryable: false` (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); mark sale row `FAILED` via `recordSaleFailed` to release the unit-scoped unique index lock without consuming tenant quota.
+  - **POS Kiosk UI Resilience**:
+    - Rendered distinct amber in-transit notice and quarantine cards in `frontend/src/app/pos/page.tsx` with zero counterfeit sirens.
+    - Disabled Confirm button and `Ctrl+Enter` / `Cmd+Enter` keyboard shortcuts when `canDispense` is false, displaying clear contextual explanations.
+    - Added role-adaptive custody action buttons: displays "Accept on Transfers Tab" for pending receivers, or "Pending recipient confirmation" for senders.
+  - **Automated Verification**:
+    - Vitest: **196/196 tests passing** (+11 new tests in `frontend/test/posStatusGating.test.ts`).
+    - Monorepo Total: **289 passing tests** (93 Hardhat, 196 Vitest).
+    - ESLint: **0 errors, 0 warnings**.
+    - Turbopack Next.js production build: **19/19 routes compiled cleanly**.
+  - **Remote Synchronization**:
+    - PR #12 merged into `main` across both remotes: `origin` (`ayonm95/Pharma#12`) and `public-repo` (`ayonm95/pharmatree#12`).
+
+- **Step 1.11: Demo Selector from Fixtures & Immediate Seal Rotation [PR #11 MERGED]**:
+  - Replaced hardcoded client-side seal map with dynamic quick selector derived from `demo-fixtures.json` (all 10 units including #7 Azithromycin).
+  - Completely purged all seal secrets and Crockford Base32 strings from client-side bundles and source files (`verify/page.tsx`, `pos/page.tsx`).
+  - Implemented server-side `GET /api/demo/seal-code` sourcing secrets from `DEMO_SEAL_CODES` environment variable, strictly gated by `isDemoSandboxUnit()`.
+  - Immediate CSPRNG seal rotation; regenerated `v2:` verifiers in `backend/data/sepolia-units.json`. Old demo seal codes now cleanly evaluate as invalid.
+  - Preserved uniform 404 anti-enumeration defense when sandbox mode is disabled.
+  - Accepted `?id=` and `?unitId=` query parameter aliases across verification and scanning endpoints.
+  - Automated Verification: **13 unit tests passing** in `frontend/test/demoSelectorAndRotation.test.ts`.
 
 ### 📅 November 5, 2026
 - **Tracking Architecture Alignment & Machine-Local Cleanup**:

@@ -249,6 +249,8 @@ State-changing dispense operations (`markAsSold` / `sellQuantityWithSerialHash`)
 ### 6.3 Concurrency Control & Idempotency Locking
 To eliminate Time-of-Check to Time-of-Use (TOCTOU) race conditions in multi-terminal dispensaries, `/api/pos/sell` enforces atomic preliminary reservation via `reserveSaleIdempotencyKey`. The system writes a record with status `PENDING` into PostgreSQL prior to invoking `staticCall` RPC simulation. If a concurrent checkout attempt arrives with the same `Idempotency-Key`, it is immediately returned `HTTP 409 Conflict: TRANSACTION_IN_PROGRESS`, guaranteeing that dual terminals cannot simulate against identical stock and double-dispense items.
 
+Furthermore, a PostgreSQL partial unique index `one_inflight_sale_per_unit ON sales (chain_id, contract_address, unit_id) WHERE status IN ('PENDING', 'SUBMITTED')` prevents concurrent checkouts on the same physical unit across disparate terminals. If a client-side status gating failure occurs (e.g. attempting to dispense in-transit or quarantined units), the endpoint invokes `recordSaleFailed(effectiveIdempotencyKey, blockReason, { ... })` to immediately transition the row to `FAILED`. This releases the partial unique index lock without consuming the vendor's daily quota, allowing legitimate subsequent operations while returning a non-retryable `HTTP 400 Bad Request`.
+
 ---
 
 ## 7. 5-Tier Anti-Counterfeiting Engine
@@ -262,6 +264,13 @@ Every scanned unit is audited across five sequential verification tiers (`fronte
 | **3** | **Custody Audit** | $\text{currentOwner} == \text{vendorAddress}$ or ($\text{status} == \text{Pending} \land \text{pendingReceiver} == \text{vendorAddress}$) | Authorized dispensary custody | `CUSTODY_MISMATCH`: Diverted or stolen inventory |
 | **4** | **Transit Integrity** | $\text{status} \ne \text{Status.Rejected}$ | Unbroken transit custody | `REJECTED_TRANSIT`: Compromised or damaged delivery |
 | **5** | **Tamper Seal** | Verifies 12-char Crockford Base32 secret against server HMAC verifier | Unopened intact packaging | `INVALID_SECRET` / `LOCKED_REVIEW`: Tampered packaging |
+
+### Dual-Audience Verification & Dispensability Decoupling
+To prevent false alarms, the verification engine supports an explicit `audience` parameter (`'pos' | 'consumer'`):
+- **Dispensability vs. Authenticity Decoupling**: A genuine pharmaceutical unit in transit (`status == 1`) has not been accepted into pharmacy inventory yet. Setting `authentic: false` would incorrectly trigger counterfeit sirens, incident reports, and replay alarms. The engine retains `authentic: true` and sets `dispensable: false` alongside `blockReason: "IN_TRANSIT_PENDING_ACCEPTANCE"`.
+- **Audience Mapping**:
+  - `audience: 'pos'`: In-transit stock returns `dispensable: false`. The POS UI renders a calm amber custody status notice, disables the "Confirm & Dispense" button and hotkeys, and offers direct transfer acceptance links for authorized recipients.
+  - `audience: 'consumer'`: Scanned units in transit inform patients that the package is in transit between authorized supply chain custody points, preserving provenance clarity without cashier-specific warnings.
 
 ---
 
@@ -403,6 +412,7 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Demo | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
 | `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` or Demo | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
 | `/api/pos/seal/reset`| `POST`| Administrative seal lockout reset | Manufacturer EIP-712 Signature | `200 OK`, `400 Invalid Nonce`, `403 Unauthorized`, `409 Replayed Signature` |
+| `/api/demo/seal-code` | `GET` | Demo sandbox scratch-off seal code provider | Gated by `isDemoSandboxUnit()` | `200 OK`, `400 Bad Request`, `403 Forbidden`, `404 Not Found` |
 | `/api/scan` | `POST` | Consumer verification telemetry | Rate-Limited Public | `200 OK`, `400 Bad Request`, `429 Rate Limited` |
 | `/api/units` | `GET` | Cursor-paginated indexed unit projections | Public | `200 OK`, `500 Server Error` |
 
@@ -415,6 +425,9 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 - `RELAYER_INSUFFICIENT_GAS`: Relayer balance dropped below circuit-breaker safety threshold (< 0.001 ETH).
 - `REPLAYED_SIGNATURE`: Cryptographic challenge nonce already consumed in database.
 - `LOCKED_REVIEW`: Tamper seal locked after 5 consecutive failed verification attempts.
+- `IN_TRANSIT_PENDING_ACCEPTANCE`: Scanned unit has an initiated transfer awaiting recipient acceptance; dispensing is strictly blocked until custody transfer is accepted.
+- `REJECTED_QUARANTINE`: Scanned unit is quarantined/rejected; dispensing is blocked until cleared by an authorized QA auditor.
+- `ALREADY_SOLD`: Scanned unit is already marked Sold on-chain (terminal state).
 
 ---
 
@@ -446,6 +459,7 @@ SEAL_PEPPER=your-high-entropy-server-seal-pepper-secret
 TRUSTED_PROXY=vercel               # vercel | cloudflare | disabled
 DEMO_SANDBOX_ENABLED=false         # true enables keyless staging POS sell/incident
 ALLOW_LEGACY_SEALS=false           # true permits Scheme 0 4-digit PINs (deprecated)
+DEMO_SEAL_CODES={"1":"...","2":"..."} # Server-only JSON map of demo scratch seals for sandbox verification
 
 # Distributed Rate Limiting (Upstash Redis)
 UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
