@@ -158,6 +158,15 @@ function VerifyContent() {
 
   async function handleAcceptTransfer() {
     if (!unit || !(window as any).ethereum) return;
+    // Double-check on-chain state before sending tx to avoid "No transfer pending" revert
+    if (unit.status !== 1) {
+      alert(`Unit #${unit.id} is not in PendingTransfer state (current: ${unit.status}). Refresh the page and try again.`);
+      return;
+    }
+    if (!account || unit.pendingReceiver?.toLowerCase() !== account.toLowerCase()) {
+      alert(`Your wallet is not the pending receiver for Unit #${unit.id}.`);
+      return;
+    }
     setActionLoading(true);
     setActionSuccessMsg(null);
     try {
@@ -188,6 +197,15 @@ function VerifyContent() {
 
   async function handleRejectTransfer() {
     if (!unit || !(window as any).ethereum) return;
+    // Double-check on-chain state before sending tx to avoid "No transfer pending" revert
+    if (unit.status !== 1) {
+      alert(`Unit #${unit.id} is not in PendingTransfer state (current: ${unit.status}). Refresh the page and try again.`);
+      return;
+    }
+    if (!account || unit.pendingReceiver?.toLowerCase() !== account.toLowerCase()) {
+      alert(`Your wallet is not the pending receiver for Unit #${unit.id}.`);
+      return;
+    }
     setActionLoading(true);
     setActionSuccessMsg(null);
     try {

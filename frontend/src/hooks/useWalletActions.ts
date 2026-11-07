@@ -235,28 +235,52 @@ export function useWalletActions({
 
   const acceptTransfer = useCallback(
     async (unitId: string) => {
-      if (!contract || !account) return;
+      if (!contract || !account || !readonlyContract) return;
       try {
         setLoading(true);
+        // Pre-flight: verify on-chain state to prevent "No transfer pending" revert
+        const detail = await readonlyContract.getUnitDetails(Number(unitId));
+        const onChainStatus = Number(detail[6]);
+        const onChainReceiver = String(detail[5]);
+        if (onChainStatus !== 1) {
+          notify(`Unit #${unitId} is not awaiting transfer (status: ${onChainStatus}). Refresh and try again.`, "error");
+          return;
+        }
+        if (onChainReceiver.toLowerCase() !== account.toLowerCase()) {
+          notify(`Your wallet is not the pending receiver for Unit #${unitId}.`, "error");
+          return;
+        }
         const tx = await contract.acceptTransfer(Number(unitId));
         await tx.wait();
         notify("Custody transfer accepted. Medicine added to inventory.", "success");
         await refreshData(account, contract);
       } catch (err: any) {
         console.error("acceptTransfer error:", err);
-        notify("Failed to accept custody transfer.", "error");
+        notify(err.reason || "Failed to accept custody transfer.", "error");
       } finally {
         setLoading(false);
       }
     },
-    [account, contract, notify, refreshData]
+    [account, contract, notify, readonlyContract, refreshData]
   );
 
   const rejectTransfer = useCallback(
     async (unitId: string) => {
-      if (!contract || !account) return;
+      if (!contract || !account || !readonlyContract) return;
       try {
         setLoading(true);
+        // Pre-flight: verify on-chain state to prevent "No transfer pending" revert
+        const detail = await readonlyContract.getUnitDetails(Number(unitId));
+        const onChainStatus = Number(detail[6]);
+        const onChainReceiver = String(detail[5]);
+        if (onChainStatus !== 1) {
+          notify(`Unit #${unitId} is not awaiting transfer (status: ${onChainStatus}). Refresh and try again.`, "error");
+          return;
+        }
+        if (onChainReceiver.toLowerCase() !== account.toLowerCase()) {
+          notify(`Your wallet is not the pending receiver for Unit #${unitId}.`, "error");
+          return;
+        }
         const tx = await contract.rejectTransfer(Number(unitId));
         await tx.wait();
         notify("Custody transfer rejected.", "info");
