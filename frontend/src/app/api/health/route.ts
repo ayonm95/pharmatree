@@ -71,6 +71,22 @@ export async function GET() {
     }
   }
 
+  // 4. Check seal_secrets table reachability in durable store
+  let sealStoreHealthy = false;
+  let sealStoreLatencyMs: number | null = null;
+  try {
+    const { neonPool, initDbSchema } = await import("@/lib/db");
+    if (neonPool) {
+      await initDbSchema();
+      const t0 = Date.now();
+      await neonPool.query("SELECT 1 FROM seal_secrets LIMIT 1;");
+      sealStoreLatencyMs = Date.now() - t0;
+      sealStoreHealthy = true;
+    }
+  } catch (err: any) {
+    console.warn("[HEALTH CHECK] seal_secrets ping failed:", err?.message);
+  }
+
   const isHealthy = rpcHealthy && contractHealthy;
   const httpStatus = isHealthy ? 200 : 503;
   const memoryUsage = process.memoryUsage();
@@ -95,6 +111,10 @@ export async function GET() {
       relayer: {
         status: relayerHealthy ? "solvent" : relayerInfo.configured ? "low_funds_or_offline" : "unconfigured",
         ...relayerInfo,
+      },
+      sealStore: {
+        status: sealStoreHealthy ? "reachable" : "unreachable",
+        latencyMs: sealStoreLatencyMs,
       },
       system: {
         uptimeSeconds: Math.floor(process.uptime()),

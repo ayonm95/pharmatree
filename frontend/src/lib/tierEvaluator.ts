@@ -340,7 +340,9 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
 
     const allowLegacy =
       allowLegacySeals ??
-      (typeof process !== "undefined" && process.env?.ALLOW_LEGACY_SEALS === "true");
+      (typeof process !== "undefined" &&
+        process.env?.ALLOW_LEGACY_SEALS === "true" &&
+        process.env?.VERCEL_ENV !== "production");
 
     if (cleanSecret === expectedLegacyPin) {
       if (allowLegacy) {

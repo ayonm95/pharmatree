@@ -47,9 +47,7 @@ export function generateClientSerial(length = 20): string {
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     crypto.getRandomValues(bytes);
   } else {
-    for (let i = 0; i < actualLength; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+    throw new Error("[serial] CSPRNG unavailable: crypto.getRandomValues not found");
   }
   let result = "";
   for (let i = 0; i < actualLength; i++) {

@@ -179,9 +179,10 @@ export function resolveTenantFromHeaders(
   if (!extractedKey) {
     if (options.allowDemoFallback) {
       const isDemoEnabled =
-        process.env.NODE_ENV === "test" ||
-        process.env.DEMO_SANDBOX_ENABLED === "true" ||
-        process.env.NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true";
+        process.env.VERCEL_ENV !== "production" &&
+        (process.env.NODE_ENV === "test" ||
+          process.env.DEMO_SANDBOX_ENABLED === "true" ||
+          process.env.NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true");
 
       const network = (process.env.NEXT_PUBLIC_NETWORK || process.env.CHAIN_NAME || "sepolia").toLowerCase();
       const isSepoliaOrLocal =

@@ -90,11 +90,15 @@ function verifyAndExtractSoldUnit(
 
 export async function POST(req: NextRequest) {
   // 0. Production Startup Check: Refuse sponsored sales without Upstash Redis rate limiting
-  // (unless running in demo sandbox where sales are simulated without spending relayer gas)
+  // (unless running in demo sandbox in preview/dev where sales are simulated without spending relayer gas)
+  const isProductionDeployment =
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview");
+
   if (
-    process.env.NODE_ENV === "production" &&
+    isProductionDeployment &&
     (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) &&
-    process.env.DEMO_SANDBOX_ENABLED !== "true"
+    (process.env.DEMO_SANDBOX_ENABLED !== "true" || process.env.VERCEL_ENV === "production")
   ) {
     return NextResponse.json(
       {
@@ -794,7 +798,9 @@ export async function POST(req: NextRequest) {
     // 6. Direct Relayer Execution (Self-Owned Units Only)
     // Since the relayer holds zero roles, third-party sales MUST use EIP-712 forwardRequest.
     if (currentOwner.toLowerCase() !== relayerWallet.address.toLowerCase()) {
-      const isDemoSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
+      const isDemoSandbox =
+        process.env.DEMO_SANDBOX_ENABLED === "true" &&
+        process.env.VERCEL_ENV !== "production";
 
       // If in demo sandbox, simulate the sale via eth_call with from = currentOwner.
       // Zero private key or signature required; shared chain state is preserved!

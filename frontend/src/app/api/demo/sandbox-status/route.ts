@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(_req?: NextRequest) {
+  void _req;
   const isSandbox =
-    process.env.DEMO_SANDBOX_ENABLED === "true" ||
-    (process.env.NODE_ENV !== "production" && process.env.DEMO_SANDBOX_ENABLED !== "false");
+    process.env.VERCEL_ENV !== "production" &&
+    (process.env.DEMO_SANDBOX_ENABLED === "true" ||
+      (process.env.NODE_ENV !== "production" && process.env.DEMO_SANDBOX_ENABLED !== "false"));
 
   const contract = (
     process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT ||
@@ -13,10 +15,11 @@ export async function GET(_req?: NextRequest) {
 
   return NextResponse.json(
     {
+      enabled: isSandbox,
       sandboxEnabled: isSandbox,
       contractAddress: contract,
       chainId,
-      allowlist: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      allowlist: isSandbox ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [],
     },
     {
       status: 200,

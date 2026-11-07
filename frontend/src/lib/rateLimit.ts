@@ -178,6 +178,19 @@ export function isUpstashConfigured(): boolean {
   return Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 }
 
+// Startup guard — logged once per cold start
+if (process.env.VERCEL_ENV === "production" && !isUpstashConfigured()) {
+  console.error(
+    "[STARTUP] CRITICAL: UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN not set in production. " +
+    "/pos/sell is fail-closed until Upstash is configured."
+  );
+}
+
+export function isRateLimitingEnforced(): boolean {
+  if (process.env.VERCEL_ENV === "production") return true;
+  return process.env.DEMO_SANDBOX_ENABLED !== "true" && process.env.VERCEL_ENV !== "preview";
+}
+
 // Testing helpers
 let mockRedisErrorSimulated = false;
 
@@ -207,13 +220,21 @@ export async function checkRateLimitAsync(
   const upstashActive = isUpstashConfigured();
 
   // In production without Upstash credentials, fail closed for protected/sponsored routes
-  // (unless demo sandbox is enabled, where third-party transactions are simulated without gas loss)
+  // (unless demo sandbox is enabled in preview, where third-party transactions are simulated without gas loss)
+  const isProdEnvironment =
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview");
+
+  const allowDemoSimulation =
+    process.env.VERCEL_ENV !== "production" &&
+    process.env.DEMO_SANDBOX_ENABLED === "true";
+
   if (
-    process.env.NODE_ENV === "production" &&
+    isProdEnvironment &&
     !upstashActive &&
     !mockRedisErrorSimulated &&
     (prefix.startsWith("pos-sell") || failClosed) &&
-    process.env.DEMO_SANDBOX_ENABLED !== "true"
+    !allowDemoSimulation
   ) {
     return {
       allowed: false,

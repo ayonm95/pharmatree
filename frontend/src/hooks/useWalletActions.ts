@@ -76,6 +76,34 @@ export function useWalletActions({
 
         if (createdId) {
           saveKnownSerial(createdId, autoSerial, name, serialHash);
+
+          // Issue durable server-side seal in PostgreSQL Neon
+          try {
+            const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            if (tenantKey) headers["X-Tenant-Key"] = tenantKey;
+
+            const issueRes = await fetch("/api/units/issue-seal", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                unitId: String(createdId),
+                serialHash,
+                chainId: Number(process.env.NEXT_PUBLIC_CHAIN_ID ?? "11155111"),
+                contractAddress: process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT,
+              }),
+            });
+
+            if (issueRes.ok) {
+              const resData = await issueRes.json();
+              console.info(`[Mint] Durable seal issued for Unit #${createdId} (Secret: ${resData.secret ? resData.secret.slice(0, 4) : ""}****)`);
+            } else {
+              const err = await issueRes.json().catch(() => ({}));
+              console.warn(`[Mint] Seal issuance failed for Unit #${createdId}:`, err?.error);
+            }
+          } catch (sealErr) {
+            console.warn("[Mint] Seal issuance network error:", sealErr);
+          }
         }
 
         notify(

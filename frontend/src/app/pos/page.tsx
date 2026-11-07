@@ -26,7 +26,12 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CopyableHash } from "@/components/ui/CopyableHash";
 import { formatAddress } from "@/lib/format";
-import demoFixtures from "@/fixtures/demo-fixtures.json";
+import demoFixturesRaw from "@/fixtures/demo-fixtures.json";
+
+const demoFixtures: any[] =
+  process.env.NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true"
+    ? (demoFixturesRaw as any[])
+    : [];
 import {
   Scan,
   ShieldAlert,
@@ -238,7 +243,7 @@ export default function VendorPosPage() {
       }
 
       // Demo fixture lookup for seamless sandbox POS testing (zero client secrets)
-      const fixture = sandboxEnabled ? (demoFixtures as any[]).find((d) => d.unitId === numId) : null;
+      const fixture = sandboxEnabled && demoFixtures.length > 0 ? (demoFixtures as any[]).find((d) => d.unitId === numId) : null;
       const knownSerial = typeof window !== "undefined" ? getKnownSerial(numId) : null;
       const activeSerial = extractedSerial || fixture?.serial || knownSerial || "";
       const activeSecret = extractedSecret || "";
@@ -478,7 +483,7 @@ export default function VendorPosPage() {
       let attempt = 0;
       const delays = [1000, 2000, 4000];
 
-      const fixture = sandboxEnabled ? (demoFixtures as any[]).find((d) => d.unitId === Number(unitId)) : null;
+      const fixture = sandboxEnabled && demoFixtures.length > 0 ? (demoFixtures as any[]).find((d) => d.unitId === Number(unitId)) : null;
       const serialToSend =
         scannedSerial ||
         (currentVerification?.unit as any)?.serial ||
@@ -1206,103 +1211,105 @@ export default function VendorPosPage() {
                   </Button>
                 </form>
 
-                {/* Sepolia Scenarios (Dynamic from demoFixtures) */}
-                <div style={{ marginTop: "var(--space-4)", paddingTop: "var(--space-3)", borderTop: "1px solid var(--color-border-default)" }}>
-                  <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.05em" }}>
-                    Sepolia Demo Scenarios:
-                  </span>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-                    {(demoFixtures as any[]).map((fixture) => {
-                      const isOwnerMatch =
-                        fixture.unitId === 8
-                          ? activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
-                          : activeVendorAddress.toLowerCase() === "0x65371f0ddfa0ad6e7655243cd2a2567328ea1537";
-                      const isSold = fixture.status === "Sold";
-                      const isPending = fixture.status === "PendingTransfer";
-                      const isRejected = fixture.status === "Rejected";
+                {/* Sepolia Scenarios (Dynamic from demoFixtures - hidden in production) */}
+                {process.env.NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true" && (
+                  <div style={{ marginTop: "var(--space-4)", paddingTop: "var(--space-3)", borderTop: "1px solid var(--color-border-default)" }}>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.05em" }}>
+                      Sepolia Demo Scenarios:
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
+                      {(demoFixtures as any[]).map((fixture) => {
+                        const isOwnerMatch =
+                          fixture.unitId === 8
+                            ? activeVendorAddress.toLowerCase() === "0xe88a5608b536bcc9d557823234baca9a00f2540b"
+                            : activeVendorAddress.toLowerCase() === "0x65371f0ddfa0ad6e7655243cd2a2567328ea1537";
+                        const isSold = fixture.status === "Sold";
+                        const isPending = fixture.status === "PendingTransfer";
+                        const isRejected = fixture.status === "Rejected";
 
-                      const bg = isSold
-                        ? "var(--color-danger-bg)"
-                        : isRejected
-                        ? "var(--color-danger-subtle, #2a1215)"
-                        : isPending
-                        ? "var(--color-warning-bg)"
-                        : isOwnerMatch
-                        ? "var(--color-success-bg)"
-                        : "var(--color-warning-subtle, #1c1917)";
+                        const bg = isSold
+                          ? "var(--color-danger-bg)"
+                          : isRejected
+                          ? "var(--color-danger-subtle, #2a1215)"
+                          : isPending
+                          ? "var(--color-warning-bg)"
+                          : isOwnerMatch
+                          ? "var(--color-success-bg)"
+                          : "var(--color-warning-subtle, #1c1917)";
 
-                      const fg = isSold
-                        ? "var(--color-danger-fg)"
-                        : isRejected
-                        ? "var(--color-danger-fg)"
-                        : isPending
-                        ? "var(--color-warning-fg)"
-                        : isOwnerMatch
-                        ? "var(--color-success-fg)"
-                        : "var(--color-warning-fg)";
+                        const fg = isSold
+                          ? "var(--color-danger-fg)"
+                          : isRejected
+                          ? "var(--color-danger-fg)"
+                          : isPending
+                          ? "var(--color-warning-fg)"
+                          : isOwnerMatch
+                          ? "var(--color-success-fg)"
+                          : "var(--color-warning-fg)";
 
-                      const border = isSold
-                        ? "var(--color-danger-border)"
-                        : isRejected
-                        ? "var(--color-danger-border)"
-                        : isPending
-                        ? "var(--color-warning-border)"
-                        : isOwnerMatch
-                        ? "var(--color-success-border)"
-                        : "var(--color-warning-border)";
+                        const border = isSold
+                          ? "var(--color-danger-border)"
+                          : isRejected
+                          ? "var(--color-danger-border)"
+                          : isPending
+                          ? "var(--color-warning-border)"
+                          : isOwnerMatch
+                          ? "var(--color-success-border)"
+                          : "var(--color-warning-border)";
 
-                      const label = isSold
-                        ? "Sold"
-                        : isRejected
-                        ? "Quarantined"
-                        : isPending
-                        ? "In-Transit"
-                        : isOwnerMatch
-                        ? "Ready"
-                        : "Diverted";
+                        const label = isSold
+                          ? "Sold"
+                          : isRejected
+                          ? "Quarantined"
+                          : isPending
+                          ? "In-Transit"
+                          : isOwnerMatch
+                          ? "Ready"
+                          : "Diverted";
 
-                      return (
-                        <button
-                          key={fixture.unitId}
-                          type="button"
-                          onClick={() => {
-                            setScannedSerial(fixture.serial);
-                            processScannedCode(String(fixture.unitId));
-                          }}
-                          title={`Unit #${fixture.unitId} (${fixture.name}) - ${fixture.scenario}`}
-                          style={{
-                            backgroundColor: bg,
-                            color: fg,
-                            border: `1px solid ${border}`,
-                            borderRadius: "var(--radius-control)",
-                            padding: "6px 10px",
-                            fontSize: "var(--text-xs)",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
-                          #{fixture.unitId} {fixture.name.split(" ")[0]} ({label})
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => processScannedCode("9999")}
-                      style={{
-                        backgroundColor: "var(--color-danger-bg)",
-                        color: "var(--color-danger-fg)",
-                        border: "1px solid var(--color-danger-border)",
-                        borderRadius: "var(--radius-control)",
-                        padding: "6px 10px",
-                        fontSize: "var(--text-xs)",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      #9999 (Unregistered)
-                    </button>
+                        return (
+                          <button
+                            key={fixture.unitId}
+                            type="button"
+                            onClick={() => {
+                              setScannedSerial(fixture.serial);
+                              processScannedCode(String(fixture.unitId));
+                            }}
+                            title={`Unit #${fixture.unitId} (${fixture.name}) - ${fixture.scenario}`}
+                            style={{
+                              backgroundColor: bg,
+                              color: fg,
+                              border: `1px solid ${border}`,
+                              borderRadius: "var(--radius-control)",
+                              padding: "6px 10px",
+                              fontSize: "var(--text-xs)",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            #{fixture.unitId} {fixture.name.split(" ")[0]} ({label})
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => processScannedCode("9999")}
+                        style={{
+                          backgroundColor: "var(--color-danger-bg)",
+                          color: "var(--color-danger-fg)",
+                          border: "1px solid var(--color-danger-border)",
+                          borderRadius: "var(--radius-control)",
+                          padding: "6px 10px",
+                          fontSize: "var(--text-xs)",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        #9999 (Unregistered)
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </Card>
             </div>
 

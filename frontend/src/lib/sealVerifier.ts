@@ -243,8 +243,10 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
     await resetSealLockDb(unitIdStr);
   }
 
-  // 3. Scheme 0: Legacy 4-digit PIN fallback (REJECTED by default unless ALLOW_LEGACY_SEALS=true)
-  const allowLegacy = process.env.ALLOW_LEGACY_SEALS === "true";
+  // 3. Scheme 0: Legacy 4-digit PIN fallback (REJECTED by default unless ALLOW_LEGACY_SEALS=true and not in production)
+  const allowLegacy =
+    process.env.ALLOW_LEGACY_SEALS === "true" &&
+    process.env.VERCEL_ENV !== "production";
   const isLegacyUnit = numId > 0 && numId <= 9;
   const legacyPin = input.manufacturerAddress ? input.manufacturerAddress.slice(-4).toLowerCase() : "";
 

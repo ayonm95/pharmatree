@@ -679,6 +679,85 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
         else delete process.env.DEMO_SANDBOX_ENABLED;
       }
     });
+
+    it("should refuse sponsored sales in VERCEL_ENV=production even if DEMO_SANDBOX_ENABLED is true (SEC-1.14)", async () => {
+      const origNodeEnv = process.env.NODE_ENV;
+      const origVercelEnv = process.env.VERCEL_ENV;
+      const origSandbox = process.env.DEMO_SANDBOX_ENABLED;
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        (process.env as Record<string, string | undefined>).VERCEL_ENV = "production";
+        process.env.DEMO_SANDBOX_ENABLED = "true"; // Attacker attempts sandbox override in prod!
+        delete process.env.UPSTASH_REDIS_REST_URL;
+        delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-vercel-forwarded-for": "203.0.113.88",
+            "x-tenant-key": "demo-tenant-key",
+          },
+          body: JSON.stringify({ unitId: 1 }),
+        });
+
+        const res = await posSellPost(req);
+        // Must fail closed with 503 SPONSORED_SALES_DISABLED
+        expect(res.status).toBe(503);
+        const data = await res.json();
+        expect(data.error).toBe("SPONSORED_SALES_DISABLED");
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
+        if (origVercelEnv) (process.env as Record<string, string | undefined>).VERCEL_ENV = origVercelEnv;
+        else delete process.env.VERCEL_ENV;
+        if (origSandbox) process.env.DEMO_SANDBOX_ENABLED = origSandbox;
+        else delete process.env.DEMO_SANDBOX_ENABLED;
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+      }
+    });
+
+    it("should allow simulated sales in VERCEL_ENV=preview when DEMO_SANDBOX_ENABLED is true (SEC-1.14)", async () => {
+      const origNodeEnv = process.env.NODE_ENV;
+      const origVercelEnv = process.env.VERCEL_ENV;
+      const origSandbox = process.env.DEMO_SANDBOX_ENABLED;
+      const origUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        (process.env as Record<string, string | undefined>).VERCEL_ENV = "preview";
+        process.env.DEMO_SANDBOX_ENABLED = "true";
+        delete process.env.UPSTASH_REDIS_REST_URL;
+        delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+        const req = new NextRequest("http://localhost:3000/api/pos/sell", {
+          headers: { "x-vercel-forwarded-for": "198.51.100.55" },
+        });
+
+        const result = await checkRateLimitAsync(req, {
+          limit: 30,
+          windowMs: 60 * 1000,
+          prefix: "pos-sell-ip",
+          failClosed: true,
+        });
+
+        // In preview environments, simulated transactions don't burn relayer gas, so in-memory window is permitted
+        expect(result.allowed).toBe(true);
+        expect(result.redisError).toBeUndefined();
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
+        if (origVercelEnv) (process.env as Record<string, string | undefined>).VERCEL_ENV = origVercelEnv;
+        else delete process.env.VERCEL_ENV;
+        if (origSandbox) process.env.DEMO_SANDBOX_ENABLED = origSandbox;
+        else delete process.env.DEMO_SANDBOX_ENABLED;
+        if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
+        if (origToken) process.env.UPSTASH_REDIS_REST_TOKEN = origToken;
+      }
+    });
   });
 
   describe("RFC 6585 & RFC 7231 Response Header Standards", () => {

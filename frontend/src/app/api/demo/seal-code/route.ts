@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     "Cache-Control": "no-store, no-cache, must-revalidate",
   };
 
-  if (!unitId || !isDemoSandboxUnit(unitId, contract, chainId)) {
+  if (process.env.VERCEL_ENV === "production" || !unitId || !isDemoSandboxUnit(unitId, contract, chainId)) {
     return NextResponse.json(
       { error: "NOT_FOUND", message: "Demo unit not found or sandbox is disabled." },
       { status: 404, headers: noCacheHeaders }

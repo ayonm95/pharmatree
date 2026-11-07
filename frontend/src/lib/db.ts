@@ -13,7 +13,7 @@ export class DurableStoreUnavailable extends Error {
 }
 
 // Try loading neon serverless driver if DATABASE_URL is set
-let neonPool: Pool | null = null;
+export let neonPool: Pool | null = null;
 const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 
 if (DATABASE_URL) {
@@ -1751,8 +1751,8 @@ export async function withRelayerLock<T>(action: () => Promise<T>): Promise<T> {
 export interface DbSealRecord {
   unitId: string;
   verifier: string;
-  scheme: number; // 0 = legacy 4-digit PIN, 1 = Crockford Base32 12-char HMAC
-  state: "SEALED" | "VERIFIED" | "LOCKED_REVIEW";
+  scheme: number; // 0 = legacy 4-digit PIN, 1 = Crockford Base32 12-char HMAC, 2 = v2 domain-separated HMAC
+  state: "SEALED" | "VERIFIED" | "LOCKED_REVIEW" | "active";
   failedAttempts: number;
   lockedUntil?: string | null;
   consumedAt?: string | null;
@@ -1768,6 +1768,9 @@ export function isDemoSandboxUnit(
   contractAddress?: string,
   chainId?: number
 ): boolean {
+  // Demo sandbox units are NEVER allowed in production deployment
+  if (process.env.VERCEL_ENV === "production") return false;
+
   const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
   if (!isSandbox) return false;
 
@@ -1795,6 +1798,9 @@ export async function getSealRecord(
 ): Promise<DbSealRecord | null> {
   const normContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
   const effectiveChainId = chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+  const isProdEnvironment =
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview");
 
   if (neonPool) {
     await initDbSchema();
@@ -1827,17 +1833,17 @@ export async function getSealRecord(
       }
       // Row not found in DB - fall through to in-memory fixtures fallback
     } catch (err) {
-      if (process.env.NODE_ENV === "production" && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+      if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
         throw new DurableStoreUnavailable(`Durable database unavailable to retrieve seal for unit #${unitId}.`);
       }
       console.warn("[Database] Postgres getSealRecord failed, falling back to disk/memory:", err);
     }
-  } else if (process.env.NODE_ENV === "production" && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+  } else if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
     throw new DurableStoreUnavailable(`Durable database required for unit #${unitId} seal in production.`);
   }
 
   // Disallow memory and disk fallbacks in production for non-demo units
-  if (process.env.NODE_ENV === "production" && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+  if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
     throw new DurableStoreUnavailable(`Durable database required for non-demo unit #${unitId} seal in production.`);
   }
 
@@ -1872,15 +1878,16 @@ export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
         `INSERT INTO seal_secrets (unit_id, chain_id, contract_address, serial_hash, verifier, scheme, state, failed_attempts, locked_until, consumed_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TIMESTAMP WITH TIME ZONE, $10::TIMESTAMP WITH TIME ZONE)
          ON CONFLICT (unit_id) DO UPDATE SET
-           chain_id = $2,
-           contract_address = $3,
-           serial_hash = $4,
-           verifier = $5,
-           scheme = $6,
-           state = $7,
-           failed_attempts = $8,
-           locked_until = $9::TIMESTAMP WITH TIME ZONE,
-           consumed_at = $10::TIMESTAMP WITH TIME ZONE;`,
+           chain_id         = EXCLUDED.chain_id,
+           contract_address = EXCLUDED.contract_address,
+           serial_hash      = EXCLUDED.serial_hash,
+           verifier         = EXCLUDED.verifier,
+           scheme           = EXCLUDED.scheme,
+           state            = EXCLUDED.state,
+           failed_attempts  = EXCLUDED.failed_attempts,
+           locked_until     = EXCLUDED.locked_until,
+           consumed_at      = EXCLUDED.consumed_at
+         WHERE seal_secrets.state <> 'active' OR EXCLUDED.state = 'VERIFIED';`,
         [
           record.unitId,
           effectiveChainId,
@@ -1902,6 +1909,11 @@ export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
 
   // Fallback
   const scopedKey = `${effectiveChainId}:${normContract}:${record.unitId}`;
+  const existing = inMemorySeals[scopedKey] || inMemorySeals[record.unitId];
+  if (existing && existing.state === "active" && record.state === "active") {
+    // Idempotent no-op: do not overwrite active seal in fallback cache
+    return;
+  }
   inMemorySeals[scopedKey] = record;
   inMemorySeals[record.unitId] = record;
   const diskSeals = safeReadJson<Record<string, DbSealRecord>>("seals.json", {});
