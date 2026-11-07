@@ -115,7 +115,7 @@ flowchart TD
 | **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM) | **Tier 2 Replay Detected** (Already dispensed to patient) |
 | **Pharmacy In-Stock Inventory** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **100% Verified** (Authentic, active dispensary custody; triggers Tier 3 Diversion if scanned at unauthorized vendor POS) |
 | **Quarantined Shipment** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **Tier 4 Quarantine / Rejected** (Temperature excursion; rejected in transit) |
-| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Sandbox simulation enabled) |
+| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Production hardened; preview simulation gated by VERCEL_ENV) |
 
 ---
 
