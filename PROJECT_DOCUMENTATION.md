@@ -296,6 +296,20 @@ To defend against exterior packaging photocopies, PharmaTree binds the digital b
 - In production and staging, Scheme 0 verification is rejected unless explicitly enabled via `ALLOW_LEGACY_SEALS=true`.
 - All production and demo units are provisioned with Scheme 1 high-entropy Crockford Base32 HMAC verifiers.
 
+### 8.3 Database Migration 002 & Multi-Contract Composite Key Architecture
+- **Script**: `database/migrations/002_composite_key_seal_secrets.sql`
+- **Schema Upgrade**: Upgraded primary key on `seal_secrets` from `(unit_id)` to composite `(chain_id, contract_address, unit_id)`.
+- **Columns & Indexes**:
+  - `chain_id BIGINT NOT NULL DEFAULT 11155111` (Sepolia testnet).
+  - `contract_address VARCHAR(42) NOT NULL DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc'`.
+  - `serial_hash VARCHAR(66) DEFAULT ''`.
+  - Secondary indexes: `idx_seals_chain_contract_unit` and `idx_seals_chain_contract_serial`.
+- **Dual Execution Architecture**:
+  1. **Standalone SQL**: Direct execution script for `psql` or Neon Console database migrations.
+  2. **Runtime Bootstrap Runner**: Mirrored in `frontend/src/lib/db.ts:initDbSchema()`, executing the DDL idempotently on every serverless container initialization and health probe.
+- **Live Production Verification**: Verified operational on production Neon PostgreSQL via live health check probe `SELECT 1 FROM seal_secrets LIMIT 1;` (`sealStore: reachable`, 222ms baseline latency on `https://pharmatree.vercel.app/api/health`).
+- **Conflict Handling**: Enforced in `upsertSealRecord()` via `ON CONFLICT (chain_id, contract_address, unit_id) DO UPDATE SET ... WHERE seal_secrets.state <> 'active' OR EXCLUDED.state = 'VERIFIED'`.
+
 ---
 
 ## 9. GS1 Digital Link & Barcode Standardization
@@ -320,9 +334,17 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 - Dispensaries supply an `X-Tenant-Key` HTTP header.
 - The raw key is hashed using SHA-256 and matched against authorized records in Neon table `tenants` or `PHARMA_TENANTS_CONFIG` using constant-time comparison.
 - **Tier Quota Matrix**:
-  - `sandbox` / `demo-public-sandbox`: 10 tx/day (partitioned per client IP to prevent evaluation starvation).
+  - `sandbox` / `demo-public-sandbox`: 10 tx/day (rate-limited evaluation tier strictly partitioned per client IP via hashed suffix `:${hashClientIp(clientIp).slice(0, 16)}` to prevent evaluation starvation, with zero bypass capabilities).
   - `starter` / `standard`: 100 tx/day.
   - `enterprise`: 1,000 tx/day.
+- **Single-Line Demo Fallback Security Gate**:
+  - Gated in `frontend/src/lib/tenantAuth.ts:181`:
+    ```typescript
+    if (options.allowDemoFallback && getAppEnv() === "test")
+    ```
+  - Strictly confines `DEFAULT_DEMO_SANDBOX_TENANT` auto-injection to test environments (`getAppEnv() === "test"`).
+  - In production (`getAppEnv() === "production"`), missing tenant keys fail closed with HTTP 401 `MISSING_TENANT_KEY`.
+- **Zero Bypass Capabilities**: Neither `tenantAuth.ts` nor `rateLimit.ts` contains bypass headers or override parameters. Rate limiting (30 IP / 120 tenant req/min) and daily quotas apply unconditionally to all callers.
 - **Fail-Closed Quota Enforcement**: Unrecognized or missing tier configurations map strictly to `null`, causing the authentication layer to fail closed (`allowed: false`) with HTTP 403.
 - **Reverse Proxy IP Trust & IPv6 Subnet Bucketing**:
   - Evaluated via `TRUSTED_PROXY` (`vercel`, `cloudflare`, or `disabled`).
@@ -407,7 +429,7 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 
 | Endpoint | Method | Purpose | Authentication | Standard Status Codes |
 | :--- | :---: | :--- | :--- | :--- |
-| `/api/health` | `GET` | Infrastructure & relayer solvency monitoring | Public | `200 OK`, `503 Service Unavailable` |
+| `/api/health` | `GET` | Infrastructure, relayer solvency & sealStore reachability telemetry (Sepolia RPC latency, block height, contract v2 status & 14 units, relayer 0.1000 ETH solvency, sealStore reachable 222ms baseline verifying migration 002 composite key schema, and security hardening enforcement) | Public | `200 OK`, `503 Service Unavailable` |
 | `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit (direct serial-only resolution via `contract.unitBySerialHash`, or `(id, serial)` consistency check, and HMAC v2 domain separation; resilient architecture decouples Tiers 1-4 from DB, returning 200 with `sealStoreDegraded: true` on DB blips) | Optional `X-Tenant-Key` | `200 OK`, `400 Bad Request`, `429 Rate Limited`, `502 RPC Failover` |
 | `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Tenant Auth | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
 | `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
@@ -497,16 +519,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **336 passing automated tests** (93 Hardhat contract & invariant tests + 243 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, environment, error catalog, and evaluator tests across 21 test files):
+The monorepo features **327 passing automated tests** (93 Hardhat contract & invariant tests + 234 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, environment, error catalog, and evaluator tests across 21 test files):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (243 tests)
+# Run frontend API security, tenant auth, and evaluator tests (234 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (336 tests)
+# Run full test suite across both packages (327 tests)
 npm run test:all
 
 # Run linter and type-checking

@@ -83,6 +83,14 @@ flowchart TD
 - **Database Layer (Neon PostgreSQL)**: Manages rate quotas, used reset nonces, scratch-off HMAC verifiers behind server-side peppers, and atomic sales concurrency locks. Enforces PostgreSQL partial unique index `one_inflight_sale_per_unit ON sales (chain_id, contract_address, unit_id) WHERE status IN ('PENDING', 'SUBMITTED')` with lazy reconciliation on request, event-driven confirmation on `UnitSold` topic `0xb8da...d5c1`, relayer nonce progression invariant before freeing units, and POS client 409 exponential backoff retries.
 - **Physical Boundary**: Protected via tamper-evident scratch seals. The digital ledger tracks custody transitions, while the physical seal proves packaging has not been unboxed or duplicated.
 
+### Multi-Tenant Architecture & Sandbox Quota Tier
+- **Authentication**: Tenant endpoints enforce constant-time SHA-256 API key verification.
+- **Sandbox Evaluation Tier**: The `sandbox` / `demo-public-sandbox` tier is confirmed as a strictly rate-limited evaluation tier of **10 tx/day**, partitioned per client IP via hashed key suffix (`:${hashClientIp(clientIp).slice(0, 16)}`).
+- **1-Line Security Gate**: Verified single-line gate in `frontend/src/lib/tenantAuth.ts:181`:
+  `if (options.allowDemoFallback && getAppEnv() === "test")`
+  This ensures demo fallback is strictly confined to test environments (`getAppEnv() === "test"`) and eliminated from live production.
+- **Zero Bypass Capabilities**: In production (`getAppEnv() === "production"`), missing tenant keys fail closed (HTTP 401 `MISSING_TENANT_KEY`). Sliding-window rate limiters (30 req/min per IP, 120 req/min per tenant) execute unconditionally with zero bypass headers or overrides.
+
 ---
 
 ## 📍 Live Deployment (Ethereum Sepolia)
@@ -116,6 +124,16 @@ flowchart TD
 | **Pharmacy In-Stock Inventory** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **100% Verified** (Authentic, active dispensary custody; triggers Tier 3 Diversion if scanned at unauthorized vendor POS) |
 | **Quarantined Shipment** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **Tier 4 Quarantine / Rejected** (Temperature excursion; rejected in transit) |
 | **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Production hardened; preview simulation gated by VERCEL_ENV) |
+
+### 🩺 Production Monitoring & Live Health Check (`/api/health`)
+
+The production application provides real-time telemetry across all system tiers via `GET /api/health` ([Live Health Endpoint](https://pharmatree.vercel.app/api/health)):
+- **Network Probe**: Ethereum Sepolia RPC connection status and round-trip latency (`66ms`, block #`12123952`).
+- **Contract Probe**: PharmaTree v2 contract operational status and registered unit count (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`, 14 registered units).
+- **Relayer Probe**: Gasless meta-transaction relayer balance and solvency check (`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`, 0.1000 ETH solvent).
+- **Seal Store Probe (`sealStore`)**: Active database reachability ping (`SELECT 1 FROM seal_secrets LIMIT 1;`) confirming Neon PostgreSQL connectivity and composite-key schema integrity (`reachable`, 222ms baseline latency).
+- **Security Hardening**: Content Security Policy (`enforced`), Upstash sliding-window rate limiting (`active`), input sanitization (`enforced`), and cryptographic anti-replay defense (`active`).
+- **Database Migration 002 Live Execution Verification**: Migration script `database/migrations/002_composite_key_seal_secrets.sql` establishing composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`, executed dual-track via standalone SQL and runtime bootstrap in `initDbSchema()` in `frontend/src/lib/db.ts`, verified operational live on production Neon DB via the `sealStore` probe.
 
 ---
 
@@ -213,7 +231,7 @@ npm run test:all
 # Run linter and type-checking
 npm run lint
 
-# Run production Turbopack build (17/17 routes)
+# Run production Turbopack build (19 routes: 17 static page worker targets)
 npm run build
 ```
 
@@ -246,6 +264,27 @@ To grant roles to an authorized handler:
 ```bash
 cd backend && npx hardhat run scripts/grant-roles.ts --network sepolia
 ```
+
+---
+
+## 🚀 Open Roadmap & Upcoming Milestones
+
+1. **`/api/ready` Deployment Gate (Gate 4)**:
+   - Automated CI/CD deployment check & pre-traffic readiness gate.
+   - Evaluates all 4 dependencies simultaneously (Neon DB connection + migrations current, Upstash Redis rate limiter connected, Sepolia RPC responsive < 1500ms, Relayer balance > 0.01 ETH).
+   - Returns `200 OK` only when 100% ready; returns `503 Service Unavailable` with sub-system breakdown on partial readiness, preventing traffic routing during cold boots or database maintenance.
+   - Target: Integrated into Vercel Deployment Checks and GitHub Actions workflow.
+
+2. **Preview Deployment Protection (Gate 4 / Security)**:
+   - Infrastructure security hardening on Vercel preview environments.
+   - Restrict public access to PR preview URLs (`*.vercel.app`) using Vercel Authentication or password protection, ensuring environments with `VERCEL_ENV !== 'production'` cannot be probed externally.
+   - Target: Configured in Vercel Project Settings with CI bypass headers for automated integration tests.
+
+3. **Sepolia Safe 2-of-3 Multisig Admin Handover (Step 1.8 / Gate 2)**:
+   - Smart contract governance decentralization on Sepolia.
+   - Transfer `DEFAULT_ADMIN_ROLE` from deployer EOA to Safe 2-of-3 multisig address via `PharmaTree.setAdmin(safeAddress)`.
+   - Invariant: Strictly zero private keys staged or handled.
+   - Status: Ready for execution upon operator provisioning of the 3 signer addresses and Safe 2-of-3 contract address.
 
 ---
 
