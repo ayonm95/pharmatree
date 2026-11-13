@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // Enforce tenant authentication (no demo sandbox fallback on incident read)
+  // Enforce tenant authentication
   const tenantAuth = await resolveTenantFromHeadersAsync(req.headers, { allowDemoFallback: false });
   if (!tenantAuth.authenticated || !tenantAuth.tenant) {
     const errorType =

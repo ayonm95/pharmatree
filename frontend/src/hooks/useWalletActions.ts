@@ -77,32 +77,69 @@ export function useWalletActions({
         if (createdId) {
           saveKnownSerial(createdId, autoSerial, name, serialHash);
 
-          // Issue durable server-side seal in PostgreSQL Neon
+          // Issue durable server-side seal in PostgreSQL Neon authorized by manufacturer EIP-712 signature
           try {
             const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
             const headers: Record<string, string> = { "Content-Type": "application/json" };
             if (tenantKey) headers["X-Tenant-Key"] = tenantKey;
 
-            const issueRes = await fetch("/api/units/issue-seal", {
-              method: "POST",
-              headers,
-              body: JSON.stringify({
-                unitId: String(createdId),
-                serialHash,
-                chainId: Number(process.env.NEXT_PUBLIC_CHAIN_ID ?? "11155111"),
-                contractAddress: process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT,
-              }),
-            });
+            const targetChainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID ?? "11155111");
+            const targetContract = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase();
+            const nonce = ethers.hexlify(ethers.randomBytes(32));
+            const deadline = Math.floor(Date.now() / 1000) + 300; // 5 min deadline
 
-            if (issueRes.ok) {
-              const resData = await issueRes.json();
-              console.info(`[Mint] Durable seal issued for Unit #${createdId} (Secret: ${resData.secret ? resData.secret.slice(0, 4) : ""}****)`);
-            } else {
-              const err = await issueRes.json().catch(() => ({}));
-              console.warn(`[Mint] Seal issuance failed for Unit #${createdId}:`, err?.error);
+            const domain = {
+              name: "PharmaTree",
+              version: "2",
+              chainId: targetChainId,
+              verifyingContract: targetContract,
+            };
+            const types = {
+              IssueSeal: [
+                { name: "unitId", type: "uint256" },
+                { name: "serialHash", type: "bytes32" },
+                { name: "nonce", type: "bytes32" },
+                { name: "deadline", type: "uint256" },
+              ],
+            };
+            const value = {
+              unitId: createdId,
+              serialHash,
+              nonce,
+              deadline,
+            };
+
+            let signature = "";
+            if (contract && contract.runner && typeof (contract.runner as any).signTypedData === "function") {
+              signature = await (contract.runner as any).signTypedData(domain, types, value);
+            }
+
+            if (signature) {
+              const issueRes = await fetch("/api/units/issue-seal", {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                  unitId: String(createdId),
+                  serialHash,
+                  chainId: targetChainId,
+                  contractAddress: targetContract,
+                  callerAddress: account,
+                  signature,
+                  nonce,
+                  deadline,
+                }),
+              });
+
+              if (issueRes.ok) {
+                const resData = await issueRes.json();
+                console.info(`[Mint] Durable seal issued for Unit #${createdId} (Secret: ${resData.secret ? resData.secret.slice(0, 4) : ""}****)`);
+              } else {
+                const err = await issueRes.json().catch(() => ({}));
+                console.warn(`[Mint] Seal issuance failed for Unit #${createdId}:`, err?.error);
+              }
             }
           } catch (sealErr) {
-            console.warn("[Mint] Seal issuance network error:", sealErr);
+            console.warn("[Mint] Seal issuance network or signature error:", sealErr);
           }
         }
 
@@ -320,7 +357,7 @@ export function useWalletActions({
         setLoading(false);
       }
     },
-    [account, contract, notify, refreshData]
+    [account, contract, notify, readonlyContract, refreshData]
   );
 
   const reclaimUnit = useCallback(

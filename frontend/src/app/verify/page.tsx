@@ -105,9 +105,10 @@ function VerifyContent() {
 
   // Scratch seal verification state
   const [scratchInput, setScratchInput] = useState("");
-  const [sealStatus, setSealStatus] = useState<"unverified" | "verified" | "consumed" | "invalid" | "locked">("unverified");
+  const [sealStatus, setSealStatus] = useState<"unverified" | "verified" | "consumed" | "invalid" | "locked" | "unavailable" | "not_provisioned">("unverified");
   const [sealMessage, setSealMessage] = useState<string | null>(null);
   const [sealVerifying, setSealVerifying] = useState(false);
+  const [sealStoreDegraded, setSealStoreDegraded] = useState(false);
 
   // Role-adaptive wallet & sound state
   const [account, setAccount] = useState<string | null>(null);
@@ -387,6 +388,41 @@ function VerifyContent() {
         setUnit(loadedUnit);
         setLineage(lineageUnits);
 
+        // Query initial seal provisioning & degradation state
+        try {
+          const vRes = await fetch("/api/pos/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              unitId: Number(activeUnitId),
+              serial: effectiveSerial,
+              audience: "consumer",
+            }),
+          });
+          if (vRes.ok) {
+            const vData = await vRes.json();
+            if (vData.sealStoreDegraded) {
+              setSealStoreDegraded(true);
+              setSealStatus("unavailable");
+              setSealMessage("Tamper seal database is temporarily offline. Blockchain provenance (Tiers 1-4) is cryptographically verified.");
+            } else if (vData.sealProvisioned === false || vData.tamperSealStatus === "not_provisioned") {
+              setSealStatus("not_provisioned");
+              setSealMessage("Seal: not provisioned. This unit was registered on-chain prior to physical scratch-seal provisioning.");
+            } else if (vData.tamperSealStatus === "consumed") {
+              setSealStatus("consumed");
+              setSealMessage("✓ Security scratch seal verified authentic against manufacturer cryptographic HMAC.");
+            } else if (vData.tamperSealStatus === "verified") {
+              setSealStatus("verified");
+              setSealMessage("✓ Security scratch seal verified authentic against manufacturer cryptographic HMAC.");
+            } else if (vData.tamperSealStatus === "locked") {
+              setSealStatus("locked");
+              setSealMessage("Tamper seal is locked due to multiple failed verification attempts.");
+            }
+          }
+        } catch (vErr) {
+          console.warn("[Consumer Verify] Could not prefetch seal status:", vErr);
+        }
+
         // Never read secrets from URL searchParams (?secret= is dropped to prevent server log leaks).
         // Only accept client-side hash fragment (#secret=) which is never transmitted to web servers.
         if (typeof window !== "undefined" && window.location.hash.startsWith("#secret=")) {
@@ -621,6 +657,17 @@ function VerifyContent() {
         }),
       });
       const data = await res.json();
+      if (data.sealStoreDegraded) {
+        setSealStoreDegraded(true);
+        setSealStatus("unavailable");
+        setSealMessage("Tamper seal verification store is temporarily offline. Blockchain provenance (Tiers 1-4) is cryptographically verified.");
+        return;
+      }
+      if (data.sealProvisioned === false || data.tamperSealStatus === "not_provisioned") {
+        setSealStatus("not_provisioned");
+        setSealMessage("Seal: not provisioned. This unit was registered on-chain prior to physical scratch-seal provisioning.");
+        return;
+      }
       if (res.ok) {
         if (data.tamperSealStatus === "verified" || data.tamperSealStatus === "consumed") {
           setSealStatus(data.tamperSealStatus);
@@ -721,6 +768,20 @@ function VerifyContent() {
         variant: "success",
         icon: CheckCircle2,
       };
+    } else if (sealStatus === "unavailable" || sealStoreDegraded) {
+      verdict = {
+        title: "On-Chain Verified (Tier 5 Store Offline)",
+        description: `Cryptographically verified on Ethereum Sepolia. Blockchain provenance is intact, but physical scratch seal store is temporarily offline.`,
+        variant: "warning",
+        icon: AlertTriangle,
+      };
+    } else if (sealStatus === "not_provisioned") {
+      verdict = {
+        title: "On-Chain Verified (Seal: Not Provisioned)",
+        description: `Cryptographically verified on Ethereum Sepolia. This legacy unit was dispensed under unbroken chain provenance, but was registered prior to scratch seal provisioning.`,
+        variant: "info",
+        icon: CheckCircle2,
+      };
     } else if (sealStatus === "locked") {
       verdict = {
         title: "⚠️ Security Lockout: Tamper Seal Verification Locked",
@@ -745,15 +806,31 @@ function VerifyContent() {
       };
     }
   } else if (isActive) {
-    const isParentDispensed = unit && unit.parentId === "0" && Number(unit.quantity) > 0;
-    verdict = {
-      title: "Verified Authentic Pharmaceutical - In Stock",
-      description: isParentDispensed
-        ? `Direct unbroken provenance from certified manufacturer. Authorized pharmacy stock (${unit.quantity} active units remaining in inventory).`
-        : "Direct unbroken provenance from certified manufacturer. Available in authorized retail stock, ready for patient purchase.",
-      variant: "success",
-      icon: CheckCircle2,
-    };
+    if (sealStatus === "unavailable" || sealStoreDegraded) {
+      verdict = {
+        title: "On-Chain Verified (Tier 5 Store Offline)",
+        description: `Cryptographically verified on Ethereum Sepolia. Direct unbroken provenance from certified manufacturer. Physical scratch verification is temporarily unavailable.`,
+        variant: "warning",
+        icon: AlertTriangle,
+      };
+    } else if (sealStatus === "not_provisioned") {
+      verdict = {
+        title: "Verified Authentic Pharmaceutical (Seal: Not Provisioned)",
+        description: `Direct unbroken provenance from certified manufacturer. Available in authorized retail stock. Physical scratch seal was not provisioned for this legacy unit.`,
+        variant: "info",
+        icon: CheckCircle2,
+      };
+    } else {
+      const isParentDispensed = unit && unit.parentId === "0" && Number(unit.quantity) > 0;
+      verdict = {
+        title: "Verified Authentic Pharmaceutical - In Stock",
+        description: isParentDispensed
+          ? `Direct unbroken provenance from certified manufacturer. Authorized pharmacy stock (${unit.quantity} active units remaining in inventory).`
+          : "Direct unbroken provenance from certified manufacturer. Available in authorized retail stock, ready for patient purchase.",
+        variant: "success",
+        icon: CheckCircle2,
+      };
+    }
   }
 
   const getTierIcon = (level: number) => {
@@ -1134,12 +1211,20 @@ function VerifyContent() {
                   border:
                     sealStatus === "verified" || sealStatus === "consumed"
                       ? "1px solid var(--color-success-border)"
+                      : sealStatus === "unavailable"
+                      ? "1px solid var(--color-warning-border)"
+                      : sealStatus === "not_provisioned"
+                      ? "1px solid var(--color-border-default)"
                       : sealStatus === "locked" || sealStatus === "invalid"
                       ? "1px solid var(--color-danger-border)"
                       : "1px solid var(--color-primary-border)",
                   backgroundColor:
                     sealStatus === "verified" || sealStatus === "consumed"
                       ? "var(--color-success-subtle)"
+                      : sealStatus === "unavailable"
+                      ? "var(--color-warning-subtle)"
+                      : sealStatus === "not_provisioned"
+                      ? "var(--color-bg-surface)"
                       : sealStatus === "locked" || sealStatus === "invalid"
                       ? "var(--color-danger-subtle)"
                       : "var(--color-bg-surface)",
@@ -1154,6 +1239,10 @@ function VerifyContent() {
                           color:
                             sealStatus === "verified" || sealStatus === "consumed"
                               ? "var(--color-success)"
+                              : sealStatus === "unavailable"
+                              ? "var(--color-warning)"
+                              : sealStatus === "not_provisioned"
+                              ? "var(--color-text-muted)"
                               : sealStatus === "locked" || sealStatus === "invalid"
                               ? "var(--color-danger)"
                               : "var(--color-primary)",
@@ -1172,12 +1261,20 @@ function VerifyContent() {
                         backgroundColor:
                           sealStatus === "verified" || sealStatus === "consumed"
                             ? "#dcfce7"
+                            : sealStatus === "unavailable"
+                            ? "#fef3c7"
+                            : sealStatus === "not_provisioned"
+                            ? "#f3f4f6"
                             : sealStatus === "locked" || sealStatus === "invalid"
                             ? "#fee2e2"
                             : "#dbeafe",
                         color:
                           sealStatus === "verified" || sealStatus === "consumed"
                             ? "var(--color-success)"
+                            : sealStatus === "unavailable"
+                            ? "#92400e"
+                            : sealStatus === "not_provisioned"
+                            ? "#4b5563"
                             : sealStatus === "locked" || sealStatus === "invalid"
                             ? "var(--color-danger)"
                             : "#1e40af",
@@ -1187,6 +1284,10 @@ function VerifyContent() {
                         ? "Seal Authenticated"
                         : sealStatus === "verified"
                         ? "Verified Genuine"
+                        : sealStatus === "unavailable"
+                        ? "Tier 5 Unavailable"
+                        : sealStatus === "not_provisioned"
+                        ? "Seal: Not Provisioned"
                         : sealStatus === "locked"
                         ? "Security Lockout"
                         : sealStatus === "invalid"
@@ -1198,6 +1299,10 @@ function VerifyContent() {
                   <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)", lineHeight: 1.5 }}>
                     {sealStatus === "consumed" || sealStatus === "verified"
                       ? "This packaging's single-use scratch-off seal has been cryptographically matched against the manufacturer's HMAC verifier. Replay or photocopy attempts on this carton are blocked."
+                      : sealStatus === "not_provisioned"
+                      ? "This unit was registered on Ethereum Sepolia prior to physical scratch-seal provisioning. Blockchain provenance (Tiers 1-4) is cryptographically verified."
+                      : sealStatus === "unavailable"
+                      ? "The physical scratch-seal verification database is temporarily offline. Blockchain provenance (Tiers 1-4) is intact, but Tier 5 scratch code cannot be validated at this time."
                       : "To eliminate photocopy attacks where counterfeiters photocopy a legitimate packaging QR code, scratch off the silver security seal on your box to reveal the secret code, then verify it below:"}
                   </p>
 
@@ -1211,14 +1316,26 @@ function VerifyContent() {
                         backgroundColor:
                           sealStatus === "verified" || sealStatus === "consumed"
                             ? "var(--color-success-bg)"
+                            : sealStatus === "unavailable"
+                            ? "var(--color-warning-subtle)"
+                            : sealStatus === "not_provisioned"
+                            ? "var(--color-bg-subtle)"
                             : "var(--color-danger-subtle)",
                         color:
                           sealStatus === "verified" || sealStatus === "consumed"
                             ? "var(--color-success)"
+                            : sealStatus === "unavailable"
+                            ? "var(--color-warning)"
+                            : sealStatus === "not_provisioned"
+                            ? "var(--color-text-main)"
                             : "var(--color-danger)",
                         border:
                           sealStatus === "verified" || sealStatus === "consumed"
                             ? "1px solid var(--color-success-border)"
+                            : sealStatus === "unavailable"
+                            ? "1px solid var(--color-warning-border)"
+                            : sealStatus === "not_provisioned"
+                            ? "1px solid var(--color-border-default)"
                             : "1px solid var(--color-danger-border)",
                       }}
                     >
@@ -1226,7 +1343,7 @@ function VerifyContent() {
                     </div>
                   )}
 
-                  {sealStatus !== "verified" && sealStatus !== "consumed" && sealStatus !== "locked" && (
+                  {sealStatus !== "verified" && sealStatus !== "consumed" && sealStatus !== "locked" && sealStatus !== "not_provisioned" && (
                     <form
                       onSubmit={handleVerifySeal}
                       style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-1)", flexWrap: "wrap" }}

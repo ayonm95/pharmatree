@@ -14,6 +14,58 @@ import { ethers } from "ethers";
 const TEST_SERIAL = "CD360DWJZHAXPCNRDVF7";
 const TEST_SERIAL_HASH = ethers.keccak256(ethers.toUtf8Bytes(TEST_SERIAL));
 
+const mfrWallet = ethers.Wallet.createRandom();
+const MFR_ADDR = mfrWallet.address;
+const CONTRACT_ADDR = "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc";
+
+async function createSignedIssuePayload(
+  unitId: number | string,
+  wallet: any,
+  overrides: Record<string, any> = {}
+) {
+  const chainId = overrides.chainId ?? 11155111;
+  const contractAddress = (overrides.contractAddress ?? CONTRACT_ADDR).toLowerCase();
+  const serialHash = overrides.serialHash ?? TEST_SERIAL_HASH;
+  const nonce = overrides.nonce ?? ethers.hexlify(ethers.randomBytes(32));
+  const deadline = overrides.deadline ?? (Math.floor(Date.now() / 1000) + 300);
+
+  const domain = {
+    name: "PharmaTree",
+    version: "2",
+    chainId,
+    verifyingContract: contractAddress,
+  };
+  const types = {
+    IssueSeal: [
+      { name: "unitId", type: "uint256" },
+      { name: "serialHash", type: "bytes32" },
+      { name: "nonce", type: "bytes32" },
+      { name: "deadline", type: "uint256" },
+    ],
+  };
+  const value = {
+    unitId: BigInt(unitId),
+    serialHash,
+    nonce,
+    deadline,
+  };
+
+  const signature = overrides.signature !== undefined
+    ? overrides.signature
+    : await wallet.signTypedData(domain, types, value);
+
+  return {
+    unitId,
+    serialHash,
+    chainId,
+    contractAddress,
+    callerAddress: overrides.callerAddress ?? wallet.address,
+    signature,
+    nonce,
+    deadline,
+  };
+}
+
 // Mock contract for posVerify tests
 vi.mock("@/lib/pharmaTree", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/pharmaTree")>();
@@ -31,7 +83,7 @@ vi.mock("@/lib/pharmaTree", async (importOriginal) => {
           rootId: BigInt(unitId),
           level: BigInt(4),
           quantity: BigInt(1),
-          manufacturer: "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+          manufacturer: MFR_ADDR,
           currentOwner: "0xe88a5608b536bcc9d557823234baca9a00f2540b",
           pendingReceiver: ethers.ZeroAddress,
           metadata: "Amoxicillin 500mg - Minted Unit",
@@ -49,10 +101,24 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
   const TEST_TENANT_KEY = "pt_live_test_manufacturer_key_999";
 
   let inMemoryDb: Record<string, any> = {};
+  const inMemoryUsedNonces: Set<string> = new Set();
 
   const mockDbPool: any = {
     query: vi.fn(async (sql: string, params: any[]) => {
       const cleanSql = sql.replace(/\s+/g, " ").trim();
+
+      // Handle used nonces
+      if (cleanSql.includes("INSERT INTO used_reset_nonces")) {
+        const chainId = Number(params[0]);
+        const contract = String(params[1]).toLowerCase();
+        const nonce = String(params[2]);
+        const nonceKey = `${chainId}:${contract}:${nonce}`;
+        if (inMemoryUsedNonces.has(nonceKey)) {
+          return { rows: [], rowCount: 0 };
+        }
+        inMemoryUsedNonces.add(nonceKey);
+        return { rows: [{ nonce }], rowCount: 1 };
+      }
 
       // Handle SELECT 1 FROM seal_secrets (health check ping)
       if (cleanSql.includes("SELECT 1 FROM seal_secrets")) {
@@ -130,6 +196,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
 
   beforeEach(() => {
     inMemoryDb = {};
+    inMemoryUsedNonces.clear();
     resetRateLimitStore();
     resetTenantQuotaMemory();
     setMockNeonPool(mockDbPool);
@@ -158,6 +225,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
   });
 
   it("1. should return 201 with a valid 12-character Crockford secret for a newly minted unit", async () => {
+    const signedPayload = await createSignedIssuePayload(101, mfrWallet);
     const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
       method: "POST",
       headers: {
@@ -165,12 +233,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
         "x-vercel-forwarded-for": "198.51.100.10",
         "x-tenant-key": TEST_TENANT_KEY,
       },
-      body: JSON.stringify({
-        unitId: 101,
-        serialHash: TEST_SERIAL_HASH,
-        chainId: 11155111,
-        contractAddress: "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc",
-      }),
+      body: JSON.stringify(signedPayload),
     });
 
     const res = await issueSealPost(req);
@@ -221,6 +284,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
       serialHash: TEST_SERIAL_HASH,
     };
 
+    const signedPayload = await createSignedIssuePayload(101, mfrWallet);
     const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
       method: "POST",
       headers: {
@@ -228,10 +292,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
         "x-vercel-forwarded-for": "198.51.100.11",
         "x-tenant-key": TEST_TENANT_KEY,
       },
-      body: JSON.stringify({
-        unitId: 101,
-        serialHash: TEST_SERIAL_HASH,
-      }),
+      body: JSON.stringify(signedPayload),
     });
 
     const res = await issueSealPost(req);
@@ -308,6 +369,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
 
   it("6. should return HTTP 200 on /api/pos/verify for minted unit with durable row in production (proves no 503)", async () => {
     // 1. Issue seal for unit #105
+    const signedPayload = await createSignedIssuePayload(105, mfrWallet);
     const issueReq = new NextRequest("http://localhost:3000/api/units/issue-seal", {
       method: "POST",
       headers: {
@@ -315,7 +377,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
         "x-vercel-forwarded-for": "198.51.100.20",
         "x-tenant-key": TEST_TENANT_KEY,
       },
-      body: JSON.stringify({ unitId: 105, serialHash: TEST_SERIAL_HASH }),
+      body: JSON.stringify(signedPayload),
     });
     const issueRes = await issueSealPost(issueReq);
     expect(issueRes.status).toBe(201);
@@ -411,16 +473,14 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
 
   it("10. should reject seal issuance when requested serialHash does not match on-chain serialHash", async () => {
     const mismatchedHash = ethers.keccak256(ethers.toUtf8Bytes("DIFFERENT_SERIAL"));
+    const signedPayload = await createSignedIssuePayload(102, mfrWallet, { serialHash: mismatchedHash });
     const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "x-tenant-key": TEST_TENANT_KEY,
       },
-      body: JSON.stringify({
-        unitId: 102,
-        serialHash: mismatchedHash,
-      }),
+      body: JSON.stringify(signedPayload),
     });
 
     const res = await issueSealPost(req);
@@ -440,16 +500,14 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
       status: "active",
     });
 
+    const signedPayload = await createSignedIssuePayload(103, mfrWallet);
     const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "x-tenant-key": "pt_restricted_key",
       },
-      body: JSON.stringify({
-        unitId: 103,
-        serialHash: TEST_SERIAL_HASH,
-      }),
+      body: JSON.stringify(signedPayload),
     });
 
     const res = await issueSealPost(req);

@@ -265,7 +265,8 @@ export async function POST(req: NextRequest) {
           message: evalResult.message,
           tiers: evalResult.tiers,
           diversionDetected: evalResult.diversionDetected,
-          tamperSealStatus: sealStoreDegraded ? "unverified" : evalResult.tamperSealStatus,
+          tamperSealStatus: sealStoreDegraded ? "unavailable" : (sealRecord === null ? "not_provisioned" : evalResult.tamperSealStatus),
+          sealProvisioned: sealStoreDegraded ? undefined : sealRecord !== null,
           sealStoreDegraded: sealStoreDegraded ? true : undefined,
           unit: {
             id: unitId,
@@ -315,9 +316,14 @@ export async function POST(req: NextRequest) {
         },
         tiers: evalResult.tiers,
         diversionDetected: evalResult.diversionDetected,
-        tamperSealStatus: sealStoreDegraded ? "unverified" : evalResult.tamperSealStatus,
-        tamperSealMessage: sealResult?.message || (sealRecord?.consumedAt ? `Seal authenticated on ${sealRecord.consumedAt}` : undefined),
+        tamperSealStatus: sealStoreDegraded ? "unavailable" : (sealRecord === null ? "not_provisioned" : evalResult.tamperSealStatus),
+        tamperSealMessage: sealStoreDegraded
+          ? "Seal verification store temporarily degraded. On-chain authenticity verified."
+          : (sealRecord === null
+            ? "Seal: not provisioned. This unit was registered on-chain prior to physical scratch-seal provisioning."
+            : (sealResult?.message || (sealRecord?.consumedAt ? `Seal authenticated on ${sealRecord.consumedAt}` : undefined))),
         consumedAt: sealRecord?.consumedAt || null,
+        sealProvisioned: sealStoreDegraded ? undefined : sealRecord !== null,
         sealStoreDegraded: sealStoreDegraded ? true : undefined,
         scanRecord: scanRec,
         sealResult: sealResult || undefined,

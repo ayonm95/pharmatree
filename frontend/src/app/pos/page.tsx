@@ -111,7 +111,6 @@ export default function VendorPosPage() {
   // Sound toggle
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  // Sandbox state
   // Scanner states
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraLoading, setCameraLoading] = useState(false);
@@ -135,7 +134,6 @@ export default function VendorPosPage() {
     isFractional?: boolean;
     childSerial?: string;
     isMined?: boolean;
-    isSimulated?: boolean;
   } | null>(null);
   const [incidentLoggedId, setIncidentLoggedId] = useState<string | null>(null);
   const [tenantInfo, setTenantInfo] = useState<{ id: string; tier: string; quotaRemaining?: number } | null>(null);
@@ -257,7 +255,7 @@ export default function VendorPosPage() {
         if (tId) {
           setTenantInfo({
             id: tId,
-            tier: tTier || "sandbox",
+            tier: tTier || "standard",
             quotaRemaining: tQuota !== null ? Number(tQuota) : undefined,
           });
         }
@@ -487,7 +485,7 @@ export default function VendorPosPage() {
         if (tId) {
           setTenantInfo({
             id: tId,
-            tier: tTier || "sandbox",
+            tier: tTier || "standard",
             quotaRemaining: tQuota !== null ? Number(tQuota) : undefined,
           });
         }
@@ -512,17 +510,14 @@ export default function VendorPosPage() {
         const soldUnitId = data.soldUnitId || data.unitId || unitId;
         const isFractional = data.isFractional || dispenseQty < totalAvail;
 
-        const isSimulated = !!data.simulated;
-
         setDispenseResult({
           txHash: data.txHash || null,
           dispensedQty: data.dispensedQuantity || dispenseQty,
           remainingQty: data.remainingQuantity ?? (totalAvail - dispenseQty),
           soldUnitId,
           isFractional,
-          childSerial: isSimulated ? undefined : data.childSerial,
-          isMined: !isSimulated,
-          isSimulated,
+          childSerial: data.childSerial,
+          isMined: true,
         });
 
         setCurrentVerification((prev) => {
@@ -547,13 +542,9 @@ export default function VendorPosPage() {
             id: `${Date.now()}-${unitId}-sold`,
             unitId,
             type: "DISPENSED",
-            title: isSimulated
-              ? `[Sandbox Simulation] Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`
-              : `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
+            title: `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
             timestamp: Date.now(),
-            details: isSimulated
-              ? `Simulation verified on-chain via eth_call (Rem: ${data.remainingQuantity})`
-              : `Tx: ${formatAddress(data.txHash)} (Rem: ${data.remainingQuantity})`,
+            details: `Tx: ${formatAddress(data.txHash)} (Rem: ${data.remainingQuantity})`,
             txHash: data.txHash || undefined,
           },
           ...prev,
@@ -591,9 +582,7 @@ export default function VendorPosPage() {
           isMined: receipt.status === 1,
         });
       } else {
-        if (data.error === "DEMO_QUOTA_EXCEEDED") {
-          alert(`ℹ️ Demo Dispensing Allowance Reached\n\n${data.message}`);
-        } else if (data.error === "IN_TRANSIT_PENDING_ACCEPTANCE") {
+        if (data.error === "IN_TRANSIT_PENDING_ACCEPTANCE") {
           alert(`ℹ️ Unit In Transit\n\n${data.message}`);
         } else if (data.error === "REJECTED_QUARANTINE") {
           alert(`⚠️ Unit Quarantined\n\n${data.message}`);
@@ -1981,33 +1970,14 @@ export default function VendorPosPage() {
                             <div
                               style={{
                                 marginTop: "var(--space-4)",
-                                backgroundColor: dispenseResult.isSimulated ? "var(--color-warning-bg)" : "var(--color-success-bg)",
-                                border: `1px solid ${dispenseResult.isSimulated ? "var(--color-warning-border)" : "var(--color-success-border)"}`,
+                                backgroundColor: "var(--color-success-bg)",
+                                border: "1px solid var(--color-success-border)",
                                 borderRadius: "var(--radius-control)",
                                 padding: "var(--space-3)",
                               }}
                             >
-                              {dispenseResult.isSimulated && (
-                                <div
-                                  style={{
-                                    display: "inline-block",
-                                    background: "rgba(234, 88, 12, 0.15)",
-                                    color: "#c2410c",
-                                    border: "1px solid rgba(234, 88, 12, 0.3)",
-                                    borderRadius: "4px",
-                                    padding: "2px 8px",
-                                    fontSize: "10px",
-                                    fontWeight: 800,
-                                    letterSpacing: "0.05em",
-                                    textTransform: "uppercase",
-                                    marginBottom: "6px",
-                                  }}
-                                >
-                                  ⚡ Sandbox Simulation Mode (eth_call Verified · Shared State Preserved)
-                                </div>
-                              )}
-                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: dispenseResult.isSimulated ? "#c2410c" : "var(--color-success)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
-                                <CheckCircle2 size={16} /> {dispenseResult.isSimulated ? "Dispense Verified via On-Chain Simulation!" : "Dispensing Confirmed On-Chain!"}
+                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-success)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                                <CheckCircle2 size={16} /> Dispensing Confirmed On-Chain!
                               </div>
                               <p style={{ margin: "4px 0 8px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                                 {dispenseResult.isFractional ? (
@@ -2040,7 +2010,7 @@ export default function VendorPosPage() {
                                   </a>
                                 )}
 
-                                {!dispenseResult.isSimulated && dispenseResult.soldUnitId && dispenseResult.isMined && (
+                                {dispenseResult.soldUnitId && dispenseResult.isMined && (
                                   <Link
                                     href={`/verify?unitId=${dispenseResult.soldUnitId}${dispenseResult.childSerial ? `&serial=${encodeURIComponent(dispenseResult.childSerial)}` : ""}`}
                                     target="_blank"
