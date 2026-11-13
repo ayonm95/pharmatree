@@ -1,14 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
 } from "@/lib/pharmaTree";
 import { getReadonlyProvider } from "@/lib/rpc";
+import { getAppEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req?: NextRequest) {
   const startTime = Date.now();
   let rpcHealthy = false;
   let contractHealthy = false;
@@ -16,6 +17,11 @@ export async function GET() {
   let currentBlock: number | null = null;
   let totalUnits: number | null = null;
   let rpcLatencyMs: number | null = null;
+
+  // Authorization check for detailed diagnostic disclosure
+  const readyToken = process.env.READY_TOKEN?.trim();
+  const authHeader = req?.headers?.get("x-ready-token") || req?.headers?.get("authorization")?.replace(/^Bearer\s+/i, "");
+  const isAuthorized = Boolean(readyToken && authHeader && authHeader === readyToken);
 
   let relayerInfo: {
     configured: boolean;
@@ -91,43 +97,51 @@ export async function GET() {
   const httpStatus = isHealthy ? 200 : 503;
   const memoryUsage = process.memoryUsage();
 
-  return NextResponse.json(
-    {
-      status: isHealthy ? "healthy" : "degraded",
-      timestamp: new Date().toISOString(),
+  const publicResponse: Record<string, any> = {
+    status: isHealthy ? "healthy" : "degraded",
+    timestamp: new Date().toISOString(),
+    environment: getAppEnv(),
+    checks: {
+      rpc: rpcHealthy ? "connected" : "unreachable",
+      contract: contractHealthy ? "operational" : "unresponsive",
+      relayer: relayerHealthy ? "solvent" : relayerInfo.configured ? "low_funds_or_offline" : "unconfigured",
+      sealStore: sealStoreHealthy ? "reachable" : "unreachable",
+    },
+    sealStore: {
+      status: sealStoreHealthy ? "reachable" : "unreachable",
+      latencyMs: sealStoreLatencyMs,
+    },
+    securityHardening: {
+      contentSecurityPolicy: "enforced",
+      rateLimiting: "active",
+      inputSanitization: "enforced",
+      antiReplayDefense: "active",
+    },
+  };
+
+  if (isAuthorized) {
+    publicResponse.diagnostics = {
       latencyMs: Date.now() - startTime,
-      environment: process.env.NODE_ENV || "production",
       network: {
         chain: "ethereum-sepolia",
-        rpcStatus: rpcHealthy ? "connected" : "unreachable",
         rpcLatencyMs,
         latestBlockNumber: currentBlock,
       },
       contract: {
         address: PHARMA_TREE_CONTRACT,
-        status: contractHealthy ? "operational" : "unresponsive",
         totalUnitsRegistered: totalUnits,
       },
       relayer: {
-        status: relayerHealthy ? "solvent" : relayerInfo.configured ? "low_funds_or_offline" : "unconfigured",
-        ...relayerInfo,
-      },
-      sealStore: {
-        status: sealStoreHealthy ? "reachable" : "unreachable",
-        latencyMs: sealStoreLatencyMs,
+        address: relayerInfo.address,
+        balanceEth: relayerInfo.balanceEth,
       },
       system: {
         uptimeSeconds: Math.floor(process.uptime()),
         memoryRssMb: Math.round(memoryUsage.rss / 1024 / 1024),
         memoryHeapUsedMb: Math.round(memoryUsage.heapUsed / 1024 / 1024),
       },
-      securityHardening: {
-        contentSecurityPolicy: "enforced",
-        rateLimiting: "active",
-        inputSanitization: "enforced",
-        antiReplayDefense: "active",
-      },
-    },
-    { status: httpStatus }
-  );
+    };
+  }
+
+  return NextResponse.json(publicResponse, { status: httpStatus });
 }

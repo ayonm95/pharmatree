@@ -21,6 +21,7 @@ import { evaluateTiers } from "@/lib/tierEvaluator";
 import { verifyUnitSeal } from "@/lib/sealVerifier";
 import { normalizeSerial, computeSerialHash } from "@/lib/serial";
 import { resolveTenantFromHeaders } from "@/lib/tenantAuth";
+import { getAppEnv } from "@/lib/env";
 
 export async function POST(req: NextRequest) {
   // Rate limiting: 120 verification queries/min per IP
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
   });
   const rateHeaders = getRateLimitHeaders(rateLimit);
 
-  if (rateLimit.redisError && process.env.NODE_ENV === "production") {
+  if (rateLimit.redisError && getAppEnv() === "production") {
     return NextResponse.json(
       {
         authentic: false,

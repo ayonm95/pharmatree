@@ -6,6 +6,7 @@ import {
   getClientIp,
 } from "@/lib/rateLimit";
 import { recordScanAtomic, getScanRecord, getSealRecord } from "@/lib/db";
+import { getAppEnv } from "@/lib/env";
 
 export async function GET(req: NextRequest) {
   const rateLimit = await checkRateLimitAsync(req, {
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
   });
   const rateHeaders = getRateLimitHeaders(rateLimit);
 
-  if (rateLimit.redisError && process.env.NODE_ENV === "production") {
+  if (rateLimit.redisError && getAppEnv() === "production") {
     return NextResponse.json(
       { error: "SERVICE_UNAVAILABLE", message: "Scan lookup rate limiter temporarily unavailable." },
       { status: 503, headers: rateHeaders }
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
   });
   const rateHeaders = getRateLimitHeaders(rateLimit);
 
-  if (rateLimit.redisError && process.env.NODE_ENV === "production") {
+  if (rateLimit.redisError && getAppEnv() === "production") {
     return NextResponse.json(
       { error: "SERVICE_UNAVAILABLE", message: "Scan recording rate limiter temporarily unavailable." },
       { status: 503, headers: rateHeaders }

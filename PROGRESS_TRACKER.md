@@ -26,6 +26,14 @@ To ensure complete transparency and eliminate claims drift between repository so
 > - **Frontend Security & Logic Suite (Vitest)**: 240 passing tests across 22 test files (including 6 automated tests in `readinessGate.test.ts`).
 > *(Reconciliation: An earlier interim report cited 336 tests before `demoSelectorAndRotation.test.ts` with 12 demo tests was deleted as part of the demo sandbox purge, and 3 degraded-mode tests were added in `consumerDegradedVerification.test.ts`: $243 - 12 + 3 = 234$. With 6 new tests in `readinessGate.test.ts`, the total is now $234 + 6 = 240$ Vitest tests. Zero security or adversarial tests were removed).*
 
+> [!NOTE]
+> **Security Audit & Bug Remediation (Nov 13, 2026)**:
+> A comprehensive multi-vector audit was performed:
+> - **Slither Static Analysis (v0.11.6)**: 25 contracts analyzed, 102 detectors, 0 High findings, 0 reentrancy or access control flaws.
+> - **Telemetry Leak Plugged**: `/api/health` sensitive diagnostics (relayer address & balance, process memory, block number) gated behind `READY_TOKEN`.
+> - **Platform Environment Gating**: Unified rate limit fail-closed guards to `getAppEnv() === "production"`, protecting preview environments.
+> - **Audit Artifact Generated**: Detailed report saved in `audit-and-bug-remediation-report.md`.
+
 ---
 
 ## 2. Hardening Roadmap & Verification Matrix
