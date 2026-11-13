@@ -433,11 +433,13 @@ To eliminate single-point-of-failure risks associated with a single deployer EOA
   1. `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537` (Deployer / Manufacturer)
   2. `0xe88a5608B536BCc9d557823234BacA9a00F2540B` (Security Officer)
   3. `0x1589df48e9F04926E260Bf813c42dFb4a71893A3` (Operations Lead)
-- **Two-Step On-Chain Handover**:
+- **Two-Step On-Chain Handover (Completed & Verified)**:
   1. Deployer EOA called `PharmaTree.proposeNewAdmin(0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)` (`tx: 0x13a3febbe3789688d38e7fbd4aff9e78277111f41000c8dd8c65701fe6b5d1e8`, mined in block 12124349).
-  2. Contract state sets `pendingAdmin` to the Safe address.
-  3. Handover is finalized when the Safe executes `acceptAdmin()`, requiring signatures from at least 2 of the 3 owners.
-- **Automated Script**: `backend/scripts/deploy-safe-and-propose-admin.ts`.
+  2. Safe Rehearsal executed on Sepolia: 2-of-3 multisig transaction (`tx: 0x710b71e9bb910cf6227fdd1777c900751a80a635025d9f871c334a802873d026`, block 12124615) verifying multisig authorization.
+  3. Safe executed `PharmaTree.acceptAdmin()` via `safe.execTransaction` signed by Signers 1 and 2 (`tx: 0x62c35f7eba508a34062079f6c5dd9fbff701e5b7d93174215ef507d40cf9c6cc`, mined in block 12124617).
+  4. Confirmed on-chain: `PharmaTree.admin()` is `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811` and `hasRole(DEFAULT_ADMIN_ROLE, Safe)` is `true`.
+- **Security Notice on Signer Keys**: Current Signer 1 (`0x6537...1537`) corresponds to the testnet deployer key in `backend/.env`. Prior to Contract v3 deployment and production mainnet cutover, this hot signer will be replaced with a dedicated cold/hardware signer via Safe's native `swapOwner` function.
+- **Automated Scripts**: `backend/scripts/deploy-safe-and-propose-admin.ts` and `backend/scripts/execute-safe-accept-admin.ts`.
 - **Infrastructure Security**: Preview Deployment Protection (Step 1.17) is active via Vercel Authentication across all PR preview builds, preventing public exposure and gas exhaustion of the sponsored relayer.
 
 ---
@@ -536,16 +538,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **327 passing automated tests** (93 Hardhat contract & invariant tests + 234 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, environment, error catalog, and evaluator tests across 21 test files):
+The monorepo features **333 passing automated tests** (93 Hardhat contract & invariant tests + 240 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, deployment readiness gate, environment, error catalog, and evaluator tests across 22 test files):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (234 tests)
+# Run frontend API security, tenant auth, and evaluator tests (240 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (327 tests)
+# Run full test suite across both packages (333 tests)
 npm run test:all
 
 # Run linter and type-checking

@@ -1,0 +1,179 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+// Mock RPC provider
+const mockProvider = {
+  getNetwork: vi.fn(),
+  getCode: vi.fn(),
+  getBalance: vi.fn(),
+};
+
+vi.mock("@/lib/rpc", () => ({
+  getReadonlyProvider: () => mockProvider,
+}));
+
+// Mock ethers
+vi.mock("ethers", async (importOriginal) => {
+  const actual: any = await importOriginal();
+
+  function MockContract() {
+    return {
+      unitCounter: vi.fn().mockResolvedValue(BigInt(14)),
+    };
+  }
+
+  function MockWallet() {
+    return {
+      address: "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
+    };
+  }
+
+  return {
+    ...actual,
+    ethers: {
+      ...actual.ethers,
+      Contract: MockContract,
+      Wallet: MockWallet,
+    },
+  };
+});
+
+// Mock database
+const mockQuery = vi.fn();
+const mockInitDbSchema = vi.fn().mockResolvedValue(undefined);
+
+vi.mock("@/lib/db", () => ({
+  neonPool: {
+    query: (...args: any[]) => mockQuery(...args),
+  },
+  initDbSchema: () => mockInitDbSchema(),
+}));
+
+// Mock rateLimit / Upstash
+const mockPing = vi.fn().mockResolvedValue("PONG");
+
+vi.mock("@/lib/rateLimit", () => ({
+  isUpstashConfigured: () => true,
+}));
+
+vi.mock("@upstash/redis", () => ({
+  Redis: {
+    fromEnv: () => ({
+      ping: () => mockPing(),
+    }),
+  },
+}));
+
+describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.READY_TOKEN = "test-secret-token-12345";
+    process.env.SEPOLIA_CHAIN_ID = "11155111";
+    process.env.RELAYER_PRIVATE_KEY = "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.APP_ENV = "test";
+
+    mockProvider.getNetwork.mockResolvedValue({ chainId: BigInt(11155111) });
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50"); // valid bytecode
+    mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000")); // 0.1 ETH
+    mockQuery.mockResolvedValue({ rows: [{ "?column?": 1 }], rowCount: 1 });
+  });
+
+  it("1. Public Access: returns 200 and clean booleans without leaking relayer balance or addresses", async () => {
+    // Clear cache by importing fresh module or advancing time
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.ready).toBe(true);
+    expect(json.checks).toEqual({
+      rpc: "ok",
+      database: "ok",
+      redis: "ok",
+      relayer: "ok",
+    });
+
+    // Verify ZERO public leakage
+    expect(json.details).toBeUndefined();
+    expect(json.relayerAddress).toBeUndefined();
+    expect(json.balanceEth).toBeUndefined();
+  });
+
+  it("2. Gated Telemetry: discloses full diagnostics when valid x-ready-token is supplied", async () => {
+    // Advance time past 10s cache TTL to trigger fresh probe
+    vi.setSystemTime(Date.now() + 15_000);
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const json = await res.json();
+    expect(json.ready).toBe(true);
+    expect(json.details).toBeDefined();
+    expect(json.details.relayer.address).toBe("0x335684Cfb813f673fed3f2bb87BF2778D4E96A72");
+    expect(json.details.relayer.balanceEth).toBe("0.1000");
+    expect(json.details.rpc.chainId).toBe(11155111);
+    expect(json.details.rpc.totalUnits).toBe(14);
+    expect(json.details.database.connected).toBe(true);
+  });
+
+  it("3. In-Memory Caching: serves cached result within 10s to prevent database pool exhaustion", async () => {
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+
+    const res1 = await GET(req);
+    expect(res1.status).toBe(200);
+
+    // Call again immediately within TTL
+    const res2 = await GET(req);
+    const json2 = await res2.json();
+    expect(json2.cached).toBe(true);
+  });
+
+  it("4. RPC Failure Mode: returns 503 when contract bytecode is missing on chain", async () => {
+    vi.setSystemTime(Date.now() + 20_000);
+    mockProvider.getCode.mockResolvedValue("0x"); // Empty code
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    expect(res.status).toBe(503);
+
+    const json = await res.json();
+    expect(json.ready).toBe(false);
+    expect(json.checks.rpc).toBe("fail");
+  });
+
+  it("5. Database Failure Mode: returns 503 when Neon seal_secrets query fails", async () => {
+    vi.setSystemTime(Date.now() + 35_000);
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+    mockQuery.mockRejectedValue(new Error("Connection terminated unexpectedly"));
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    expect(res.status).toBe(503);
+
+    const json = await res.json();
+    expect(json.ready).toBe(false);
+    expect(json.checks.database).toBe("fail");
+  });
+
+  it("6. Relayer Solvency Gate: returns 503 when relayer balance is below 0.01 ETH", async () => {
+    vi.setSystemTime(Date.now() + 50_000);
+    mockQuery.mockResolvedValue({ rows: [{ "?column?": 1 }], rowCount: 1 });
+    mockProvider.getBalance.mockResolvedValue(BigInt("5000000000000000")); // 0.005 ETH (< 0.01 threshold)
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    expect(res.status).toBe(503);
+
+    const json = await res.json();
+    expect(json.ready).toBe(false);
+    expect(json.checks.relayer).toBe("fail");
+  });
+});

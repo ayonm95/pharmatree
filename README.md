@@ -100,7 +100,7 @@ flowchart TD
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
 | **PharmaTree Contract (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
-| **Pending Admin Safe (2-of-3)** | [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811) ([Safe App Portal](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)) |
+| **PharmaTree Admin (Safe 2-of-3)** | [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811) ([Safe App Portal](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)) |
 | **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **ERC-2771 Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
 | **Hot Relayer (0 Roles)** | [`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`](https://sepolia.etherscan.io/address/0x335684Cfb813f673fed3f2bb87BF2778D4E96A72) |
@@ -271,22 +271,22 @@ cd backend && npx hardhat run scripts/grant-roles.ts --network sepolia
 
 ## 🚀 Open Roadmap & Upcoming Milestones
 
-1. **`/api/ready` Deployment Gate (Gate 4)**:
+1. **`/api/ready` Automated Deployment Gate (Step 1.16 / Gate 4)**:
    - Automated CI/CD deployment check & pre-traffic readiness gate.
-   - Evaluates all 4 dependencies simultaneously (Neon DB connection + migrations current, Upstash Redis rate limiter connected, Sepolia RPC responsive < 1500ms, Relayer balance > 0.01 ETH).
-   - Returns `200 OK` only when 100% ready; returns `503 Service Unavailable` with sub-system breakdown on partial readiness, preventing traffic routing during cold boots or database maintenance.
-   - Target: Integrated into Vercel Deployment Checks and GitHub Actions workflow.
+   - Evaluates all 4 dependencies simultaneously: Sepolia RPC (< 1500ms), Neon PostgreSQL `seal_secrets`, Upstash Redis rate limiter, Relayer balance (warn < 0.05 ETH, fail < 0.01 ETH).
+   - In-memory 10-second cache to prevent connection pool exhaustion; public boolean response with telemetry details gated behind `READY_TOKEN`.
+   - Target: Integrated into GitHub Actions CI promotion workflow with Vercel protection bypass headers.
 
-2. **Preview Deployment Protection (Gate 4 / Security)**:
+2. **Preview Deployment Protection (Step 1.17 / Gate 4)**:
    - Infrastructure security hardening on Vercel preview environments.
-   - Restrict public access to PR preview URLs (`*.vercel.app`) using Vercel Authentication or password protection, ensuring environments with `VERCEL_ENV !== 'production'` cannot be probed externally.
-   - Target: Configured in Vercel Project Settings with CI bypass headers for automated integration tests.
+   - Restricts public access to PR preview URLs (`*.vercel.app`) using Vercel Authentication, ensuring non-production environments cannot be probed externally.
+   - Status: Active in Vercel project settings; CI workflow configured with bypass secret.
 
 3. **Sepolia Safe 2-of-3 Multisig Admin Handover (Step 1.8 / Gate 2)**:
    - Smart contract governance decentralization on Sepolia.
-   - Transfer `DEFAULT_ADMIN_ROLE` from deployer EOA to Safe 2-of-3 multisig address via `PharmaTree.setAdmin(safeAddress)`.
-   - Invariant: Strictly zero private keys staged or handled.
-   - Status: Ready for execution upon operator provisioning of the 3 signer addresses and Safe 2-of-3 contract address.
+   - Deployed canonical Gnosis Safe v1.3.0 at [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811).
+   - On-chain two-step handover completed: `PharmaTree.proposeNewAdmin(safeAddress)` (block `12124349`) and `PharmaTree.acceptAdmin()` executed via Safe 2-of-3 multisig (block `12124617`, tx `0x62c35f7eba508a34062079f6c5dd9fbff701e5b7d93174215ef507d40cf9c6cc`).
+   - Status: Completed & Verified Live on Sepolia. PharmaTree v2 `DEFAULT_ADMIN_ROLE` and `admin()` are held by Safe 2-of-3 multisig.
 
 ---
 
