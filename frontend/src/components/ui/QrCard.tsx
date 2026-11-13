@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import { Download, Copy, Check, ExternalLink } from "lucide-react";
 import { generateQrDataUrl } from "@/lib/qr";
 import { getKnownSerial } from "@/lib/clientUnits";
-import demoFixtures from "@/fixtures/demo-fixtures.json";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 
@@ -34,7 +33,6 @@ export function QrCard({
   const resolvedSerial =
     serial ||
     (typeof window !== "undefined" ? getKnownSerial(unitId) : null) ||
-    (demoFixtures as any[]).find((d) => String(d.unitId) === String(unitId))?.serial ||
     null;
 
   const serialParam = resolvedSerial ? `&serial=${encodeURIComponent(resolvedSerial)}` : "";

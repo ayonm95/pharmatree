@@ -8,7 +8,6 @@ import {
   checkAndIncrementTenantQuotaDb,
   reserveSaleIdempotencyKey,
   getSealRecord,
-  isDemoSandboxUnit,
   DurableStoreUnavailable,
 } from "../src/lib/db";
 import { POST as sealResetPost } from "../src/app/api/pos/seal/reset/route";
@@ -270,7 +269,7 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.authentic).toBe(true);
-      expect(data.tamperSealStatus).toBe("unverified");
+      expect(data.tamperSealStatus).toBe("unavailable");
       expect(data.sealStoreDegraded).toBe(true);
     });
 
@@ -281,25 +280,6 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
       setMockNeonPool(emptyNeonPool as any);
       const seal = await getSealRecord("9999");
       expect(seal).toBeNull();
-    });
-
-    it("should enforce strict conditions for demo sandbox fixture loading (isDemoSandboxUnit)", () => {
-      process.env.DEMO_SANDBOX_ENABLED = "true";
-      // Unit 1 on demo allowlist, matching chain and contract
-      expect(isDemoSandboxUnit(1, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 11155111)).toBe(true);
-
-      // Non-allowlist unit
-      expect(isDemoSandboxUnit(999, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 11155111)).toBe(false);
-
-      // Wrong contract
-      expect(isDemoSandboxUnit(1, "0x000000000000000000000000000000000000dEaD", 11155111)).toBe(false);
-
-      // Wrong chain
-      expect(isDemoSandboxUnit(1, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 1)).toBe(false);
-
-      // When DEMO_SANDBOX_ENABLED is false, even unit 1 returns false
-      process.env.DEMO_SANDBOX_ENABLED = "false";
-      expect(isDemoSandboxUnit(1, "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc", 11155111)).toBe(false);
     });
   });
 });

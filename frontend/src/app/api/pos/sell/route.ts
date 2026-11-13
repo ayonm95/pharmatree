@@ -567,21 +567,11 @@ export async function POST(req: NextRequest) {
 
     if (!tenantQuota.allowed) {
       await releaseSaleReservation(effectiveIdempotencyKey);
-      if (tenant.tier === "sandbox") {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "DEMO_QUOTA_EXCEEDED",
-            message: `Demo Dispensing Daily Allowance Reached for this device/IP (${tenantDailyLimit}/${tenantDailyLimit} demo transactions used today). This limit protects testnet relayer gas. Connect a dispensary wallet to sign directly, or try again tomorrow.`,
-          },
-          { status: 429, headers: rateHeaders }
-        );
-      }
       return NextResponse.json(
         {
           success: false,
           error: "TENANT_DAILY_QUOTA_EXCEEDED",
-          message: `Daily transaction quota exceeded for tenant '${tenant.name}' (${tenantDailyLimit} tx/day limit). Contact sales to upgrade your tier.`,
+          message: `Daily transaction quota exceeded for tenant '${tenant.name}' (${tenantDailyLimit} tx/day limit). Contact your administrator to increase quota.`,
         },
         { status: 429, headers: rateHeaders }
       );

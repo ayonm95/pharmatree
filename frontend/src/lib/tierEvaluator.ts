@@ -49,7 +49,7 @@ export interface EvaluateTiersResult {
     tier5_tamperValid: boolean;
   };
   diversionDetected: boolean;
-  tamperSealStatus: "verified" | "unverified" | "invalid" | "consumed" | "locked" | "not_required";
+  tamperSealStatus: "verified" | "unverified" | "invalid" | "consumed" | "locked" | "not_required" | "unavailable" | "not_provisioned";
 }
 
 /**
@@ -326,7 +326,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   }
 
   // 5. Tier 5: Tamper Seal Verification
-  let tamperSealStatus: "verified" | "unverified" | "invalid" | "consumed" | "locked" = "unverified";
+  let tamperSealStatus: "verified" | "unverified" | "invalid" | "consumed" | "locked" | "unavailable" | "not_provisioned" =
+    sealRecord ? "unverified" : "not_provisioned";
 
   // Check if previously consumed or verified
   if (sealRecord?.consumedAt) {

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import { upsertSealRecord, getSealRecord } from "@/lib/db";
 import { generateCrockfordSecret, computeSealVerifier } from "@/lib/sealVerifier";
-import { resolveTenantFromHeadersAsync, isVendorAllowedForTenant } from "@/lib/tenantAuth";
+import { resolveTenantFromHeadersAsync, isVendorAllowedForTenant, consumeResetNonce } from "@/lib/tenantAuth";
 import { checkRateLimitAsync, getRateLimitHeaders } from "@/lib/rateLimit";
 import { getPharmaTreeContract } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
   // 3. Body validation
   const body = await req.json().catch(() => null);
-  const { unitId, serialHash, chainId, contractAddress, callerAddress } = body ?? {};
+  const { unitId, serialHash, chainId, contractAddress, callerAddress, signature, nonce, deadline } = body ?? {};
 
   const cleanUnitId = unitId !== undefined && unitId !== null ? String(unitId).trim() : "";
   if (!/^\d+$/.test(cleanUnitId) || BigInt(cleanUnitId) <= BigInt(0)) {
@@ -48,6 +48,47 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  const rawSig = typeof signature === "string" ? signature.trim() : "";
+  const rawNonce = typeof nonce === "string" ? nonce.trim() : "";
+  const numDeadline = typeof deadline === "number" ? deadline : (deadline ? Number(deadline) : 0);
+
+  if (!rawSig || !rawNonce || !numDeadline || isNaN(numDeadline)) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "INVALID_PARAMETERS",
+        message: "unitId, serialHash, EIP-712 signature, bytes32 nonce, and deadline are required.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (nowSec > numDeadline) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "EXPIRED_SIGNATURE",
+        message: "Seal issuance signature deadline has expired. Please sign a fresh challenge.",
+      },
+      { status: 401 }
+    );
+  }
+  if (numDeadline - nowSec > 10 * 60) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "INVALID_DEADLINE",
+        message: "Signature deadline cannot exceed 10 minutes from creation.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const cleanNonce = rawNonce.startsWith("0x") && rawNonce.length === 66
+    ? rawNonce.toLowerCase()
+    : ethers.keccak256(ethers.toUtf8Bytes(rawNonce)).toLowerCase();
 
   const effectiveChainId = chainId !== undefined && chainId !== null
     ? Number(chainId)
@@ -117,33 +158,95 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Caller authorization: verified on-chain manufacturer or current owner
-  const unitManufacturer = String(unitData.manufacturer || "").toLowerCase();
-  const unitCurrentOwner = String(unitData.currentOwner || "").toLowerCase();
+  // EIP-712 IssueSeal signature verification (Manufacturer-only)
+  const domain = {
+    name: "PharmaTree",
+    version: "2",
+    chainId: effectiveChainId,
+    verifyingContract: effectiveContract,
+  };
+  const types = {
+    IssueSeal: [
+      { name: "unitId", type: "uint256" },
+      { name: "serialHash", type: "bytes32" },
+      { name: "nonce", type: "bytes32" },
+      { name: "deadline", type: "uint256" },
+    ],
+  };
+  const value = {
+    unitId: cleanUnitId,
+    serialHash: normalizedRequestedHash,
+    nonce: cleanNonce,
+    deadline: numDeadline,
+  };
 
-  const declaredCaller = (callerAddress || req.headers.get("x-caller-address") || "").trim().toLowerCase();
-
-  let isAuthorized = false;
-  if (declaredCaller) {
-    if (declaredCaller === unitManufacturer || declaredCaller === unitCurrentOwner) {
-      if (isVendorAllowedForTenant(auth.tenant, declaredCaller)) {
-        isAuthorized = true;
-      }
-    }
-  } else {
-    if (isVendorAllowedForTenant(auth.tenant, unitManufacturer) || isVendorAllowedForTenant(auth.tenant, unitCurrentOwner)) {
-      isAuthorized = true;
-    }
+  let recovered = "";
+  try {
+    recovered = ethers.verifyTypedData(domain, types, value, rawSig).toLowerCase();
+  } catch {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "INVALID_SIGNATURE",
+        message: "EIP-712 IssueSeal signature verification failed. Domain, types, or parameters mismatch.",
+      },
+      { status: 400 }
+    );
   }
 
-  if (!isAuthorized) {
+  if (!recovered || recovered === ethers.ZeroAddress.toLowerCase()) {
+    return NextResponse.json(
+      { success: false, error: "INVALID_SIGNATURE", message: "Recovered signer is null or zero address." },
+      { status: 400 }
+    );
+  }
+
+  // Caller authorization: STRICTLY unit manufacturer only
+  const unitManufacturer = String(unitData.manufacturer || "").toLowerCase();
+  if (recovered !== unitManufacturer) {
     return NextResponse.json(
       {
         success: false,
         error: "FORBIDDEN",
-        message: "Caller or tenant is not authorized to issue seals for this unit's manufacturer or owner.",
+        message: "Only the genesis unit manufacturer can authorize seal issuance. Distributors, current owners, or third parties cannot obtain scratch secrets.",
       },
       { status: 403 }
+    );
+  }
+
+  if (callerAddress && String(callerAddress).trim().toLowerCase() !== recovered) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "SIGNER_MISMATCH",
+        message: `Recovered signer (${recovered}) does not match declared caller address (${callerAddress}).`,
+      },
+      { status: 403 }
+    );
+  }
+
+  if (!isVendorAllowedForTenant(auth.tenant, unitManufacturer)) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "FORBIDDEN",
+        message: "Tenant is not authorized for this unit's manufacturer.",
+      },
+      { status: 403 }
+    );
+  }
+
+  // Single-use nonce replay defense scoped across chain, contract, and nonce
+  const issueNonceKey = ethers.keccak256(ethers.toUtf8Bytes(`issue:${cleanNonce}`)).toLowerCase();
+  const nonceResult = await consumeResetNonce(issueNonceKey, Number(cleanUnitId), effectiveChainId, effectiveContract);
+  if (!nonceResult.success) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "REPLAYED_SIGNATURE",
+        message: "This seal issuance signature or nonce has already been consumed. Please generate a fresh nonce.",
+      },
+      { status: 409 }
     );
   }
 

@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { getAppEnv, isLive } from "./env";
+import { getAppEnv } from "./env";
 import {
   checkAndIncrementTenantQuotaDb,
   refundTenantQuotaDb,
@@ -158,7 +158,7 @@ function findTenantByApiKey(apiKey: string): TenantRecord | null {
  */
 export function resolveTenantFromHeaders(
   headers: Headers,
-  options: { allowDemoFallback?: boolean } = { allowDemoFallback: true }
+  options: { allowDemoFallback?: boolean } = { allowDemoFallback: false }
 ): TenantResolutionResult {
   let extractedKey: string | null = null;
 
@@ -178,35 +178,16 @@ export function resolveTenantFromHeaders(
 
   // 3. If no key is provided
   if (!extractedKey) {
-    if (options.allowDemoFallback) {
-      const isDemoEnabled =
-        getAppEnv() === "test" ||
-        (!isLive && options.allowDemoFallback);
-
-      const network = (process.env.NEXT_PUBLIC_NETWORK || process.env.CHAIN_NAME || "sepolia").toLowerCase();
-      const isSepoliaOrLocal =
-        getAppEnv() === "test" ||
-        network.includes("sepolia") ||
-        network.includes("localhost") ||
-        network.includes("hardhat") ||
-        network.includes("test");
-
-      if (isDemoEnabled && isSepoliaOrLocal) {
-        return {
-          authenticated: true,
-          tenant: DEFAULT_DEMO_SANDBOX_TENANT,
-        };
-      }
+    if (options.allowDemoFallback && getAppEnv() === "test") {
       return {
-        authenticated: false,
-        error: "MISSING_TENANT_KEY",
-        message: "Tenant authentication required. An X-Tenant-Key or Authorization Bearer header is required.",
+        authenticated: true,
+        tenant: DEFAULT_DEMO_SANDBOX_TENANT,
       };
     }
     return {
       authenticated: false,
       error: "MISSING_TENANT_KEY",
-      message: "An X-Tenant-Key or Bearer token is required to access privileged POS endpoints.",
+      message: "An X-Tenant-Key or Authorization Bearer header is required.",
     };
   }
 
@@ -291,7 +272,7 @@ export async function resolveTenantFromHeadersAsync(
 
 /**
  * Checks and increments daily quota for a tenant.
- * When clientIp is provided (for demo sandbox), limits are partitioned per-IP.
+ * When clientIp is provided, limits are partitioned per-IP.
  */
 export async function checkTenantDailyQuota(
   tenantId: string,
