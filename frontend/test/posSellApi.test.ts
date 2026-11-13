@@ -192,20 +192,5 @@ describe("POS Sell API Security Policies", () => {
       const isCollisionQty = existing?.quantity !== 10;
       expect(isCollisionQty).toBe(true);
     });
-
-    it("should configure sandbox simulation mode without private key requirement", () => {
-      // In sandbox mode, simulation executes via eth_call without DEMO_DISPENSER_KEY
-      const simulatedPayload = {
-        success: true,
-        simulated: true,
-        isSandbox: true,
-        txHash: null,
-        message: "SANDBOX SIMULATION: Dispensing verified on-chain via eth_call without mutating shared state.",
-      };
-
-      expect(simulatedPayload.simulated).toBe(true);
-      expect(simulatedPayload.txHash).toBeNull();
-      expect(simulatedPayload.isSandbox).toBe(true);
-    });
   });
 });

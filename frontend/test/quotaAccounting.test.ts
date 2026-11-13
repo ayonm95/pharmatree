@@ -113,11 +113,9 @@ vi.mock("@/lib/rpc", () => {
 describe("Step 1.9: Correct Quota Accounting (SEC-P2-012)", () => {
   const origEnv = process.env.NODE_ENV;
   const origRelayerKey = process.env.RELAYER_PRIVATE_KEY;
-  const origSandbox = process.env.DEMO_SANDBOX_ENABLED;
 
   beforeEach(() => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "test";
-    process.env.DEMO_SANDBOX_ENABLED = "false";
     // Hardhat test key 0 (relayer)
     process.env.RELAYER_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
     resetTenantQuotaMemory();
@@ -172,8 +170,6 @@ describe("Step 1.9: Correct Quota Accounting (SEC-P2-012)", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
     if (origRelayerKey) process.env.RELAYER_PRIVATE_KEY = origRelayerKey;
     else delete process.env.RELAYER_PRIVATE_KEY;
-    if (origSandbox) process.env.DEMO_SANDBOX_ENABLED = origSandbox;
-    else delete process.env.DEMO_SANDBOX_ENABLED;
     resetTenantQuotaMemory();
     resetRateLimitStore();
     resetInMemorySales();

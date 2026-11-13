@@ -273,7 +273,7 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
   // 4. Scheme 1/2: Crockford Base32 HMAC check with timingSafeEqual & version parsing (v1 & v2)
   if (seal?.verifier) {
     const isDemoUnit = numId >= 1 && numId <= 10;
-    const isTestMode = getAppEnv() === "test" || process.env.NODE_ENV === "test" || process.env.DEMO_SANDBOX_ENABLED === "true";
+    const isTestMode = getAppEnv() === "test" || process.env.NODE_ENV === "test";
     const allowTestLegacyV1 = isDemoUnit && isTestMode && !isLive;
 
     // Restrict legacy v1: HMAC verifiers strictly to tests for units 1-10; disallow in production/staging

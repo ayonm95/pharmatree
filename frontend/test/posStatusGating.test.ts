@@ -132,7 +132,6 @@ describe("POS Status Gating & In-Transit Handling (Step 1.12)", () => {
   beforeEach(() => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "test";
     process.env.RELAYER_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
-    process.env.DEMO_SANDBOX_ENABLED = "true";
     resetTenantQuotaMemory();
     resetInMemorySales();
 

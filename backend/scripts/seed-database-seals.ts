@@ -54,19 +54,21 @@ async function main() {
   const client = await pool.connect();
 
   try {
-    // Ensure table and contract_address column exist
+    // Ensure table and composite primary key exist
     await client.query(`
       CREATE TABLE IF NOT EXISTS seal_secrets (
-        unit_id VARCHAR(64) PRIMARY KEY,
-        contract_address VARCHAR(42),
+        chain_id BIGINT NOT NULL DEFAULT 11155111,
+        contract_address VARCHAR(42) NOT NULL DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc',
+        unit_id VARCHAR(64) NOT NULL,
         verifier VARCHAR(128) NOT NULL,
         scheme INTEGER NOT NULL DEFAULT 1,
         state VARCHAR(32) DEFAULT 'SEALED',
         failed_attempts INTEGER DEFAULT 0,
         locked_until TIMESTAMP WITH TIME ZONE,
-        consumed_at TIMESTAMP WITH TIME ZONE
+        consumed_at TIMESTAMP WITH TIME ZONE,
+        serial_hash VARCHAR(66) DEFAULT '',
+        PRIMARY KEY (chain_id, contract_address, unit_id)
       );
-      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42);
     `);
 
     const demoCodesRaw = process.env.DEMO_SEAL_CODES;
@@ -80,13 +82,13 @@ async function main() {
       }
       const verifier = computeSealVerifier(unit.unitId, secret, contractAddress, unit.serialHash);
       await client.query(
-        `INSERT INTO seal_secrets (unit_id, contract_address, verifier, scheme, state, failed_attempts)
-         VALUES ($1, $2, $3, 1, 'SEALED', 0)
-         ON CONFLICT (unit_id) DO UPDATE SET
-           contract_address = EXCLUDED.contract_address,
+        `INSERT INTO seal_secrets (chain_id, contract_address, unit_id, verifier, scheme, state, failed_attempts, serial_hash)
+         VALUES (11155111, $1, $2, $3, 1, 'SEALED', 0, $4)
+         ON CONFLICT (chain_id, contract_address, unit_id) DO UPDATE SET
            verifier = EXCLUDED.verifier,
-           scheme = EXCLUDED.scheme;`,
-        [String(unit.unitId), contractAddress, verifier]
+           scheme = EXCLUDED.scheme,
+           serial_hash = EXCLUDED.serial_hash;`,
+        [contractAddress, String(unit.unitId), verifier, unit.serialHash.toLowerCase()]
       );
       console.log(`✅ Seeded seal verifier for Unit #${unit.unitId}`);
     }
