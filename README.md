@@ -100,11 +100,13 @@ flowchart TD
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
 | **PharmaTree Contract (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
+| **Pending Admin Safe (2-of-3)** | [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811) ([Safe App Portal](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)) |
 | **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **ERC-2771 Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
 | **Hot Relayer (0 Roles)** | [`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`](https://sepolia.etherscan.io/address/0x335684Cfb813f673fed3f2bb87BF2778D4E96A72) |
 | **Deployment Block** | `12042702` |
 | **Solidity Compiler** | Pragma `^0.8.24` (Cancun EVM, `viaIR: true`) |
+| **Preview Protection** | Enforced (Vercel Authentication active across preview deployments) |
 
 ### Pre-Configured Test Wallets
 

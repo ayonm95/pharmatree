@@ -423,6 +423,23 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `AdminTransferProposed` | `address indexed currentAdmin`, `address indexed pendingAdmin` | None |
 | `AdminTransferCompleted` | `address indexed previousAdmin`, `address indexed newAdmin` | None |
 
+### 11.3 Gnosis Safe 2-of-3 Multisig Governance (Step 1.8)
+
+To eliminate single-point-of-failure risks associated with a single deployer EOA, administrative governance is decoupled into a canonical Gnosis Safe v1.3.0 2-of-3 multisig:
+- **Sepolia Safe Address**: `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`
+- **Safe Web App Portal**: [app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)
+- **Quorum Threshold**: 2 of 3 authorized signers
+- **Configured Signer EOAs**:
+  1. `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537` (Deployer / Manufacturer)
+  2. `0xe88a5608B536BCc9d557823234BacA9a00F2540B` (Security Officer)
+  3. `0x1589df48e9F04926E260Bf813c42dFb4a71893A3` (Operations Lead)
+- **Two-Step On-Chain Handover**:
+  1. Deployer EOA called `PharmaTree.proposeNewAdmin(0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)` (`tx: 0x13a3febbe3789688d38e7fbd4aff9e78277111f41000c8dd8c65701fe6b5d1e8`, mined in block 12124349).
+  2. Contract state sets `pendingAdmin` to the Safe address.
+  3. Handover is finalized when the Safe executes `acceptAdmin()`, requiring signatures from at least 2 of the 3 owners.
+- **Automated Script**: `backend/scripts/deploy-safe-and-propose-admin.ts`.
+- **Infrastructure Security**: Preview Deployment Protection (Step 1.17) is active via Vercel Authentication across all PR preview builds, preventing public exposure and gas exhaustion of the sponsored relayer.
+
 ---
 
 ## 12. API Endpoint & Status Code Reference

@@ -47,7 +47,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 | **Step 1.5: Atomic Seal Guess Lockout (SEC-P1-06)**<br>• Atomic `INSERT ... ON CONFLICT DO UPDATE` in PostgreSQL<br>• Threshold locks (3 fails: 30s, 4 fails: 2m, 5 fails: 24h)<br>• Timing-safe HMAC comparison; non-existence oracle defense | `9bafcf9` (PR #5) | `41996093681` (100% Green) | Deployed (`66ee29f`) | Verified live: atomic UPSERT and non-existence oracle defense active on live Vercel verify endpoint |
 | **Step 1.6: Fail-Closed Security State (SEC-P2-003/007)**<br>• `DurableStoreUnavailable` thrown on all security-critical DB paths in production<br>• Return 503 `STORE_UNAVAILABLE` on POS sell/verify/reset routes<br>• `isDemoSandboxUnit()` strict gating (allowlist × chain × contract × sandbox flag)<br>• Pool config: `max: 2`, `connectionTimeoutMillis: 3000` | `862391e` (PR #6) | `42040199284` (100% Green) | Deployed (`66ee29f`) | Verified live: production fail-closed security active; live /api/health reports reachable DB store |
 | **Step 1.7: Remove Downgrade Paths & Bind Reset Signatures**<br>• Disallow `v1:` verifiers for non-demo units<br>• EIP-712 `ResetSeal(uint256 unitId, bytes32 nonce, uint256 deadline)`<br>• Validate signer is root manufacturer on same contract | `0d9f797` (PR #7) | `42042955497` (100% Green) | Deployed (`66ee29f`) | Verified live: EIP-712 ResetSeal typed data verification and root manufacturer signature binding active |
-| **Step 1.8: Sepolia Safe 2-of-3 Multisig Admin Handover**<br>• Sepolia Safe 2-of-3 configured as Admin for Contract v3<br>• Receive signer addresses from operator (no private keys staged)<br>• Multi-sig governance configuration for v3 cutover | Pending | — | Pending | Paused awaiting operator provision of Sepolia Safe 2-of-3 address and signer EOAs |
+| **Step 1.8: Sepolia Safe 2-of-3 Multisig Admin Handover**<br>• Gnosis Safe 2-of-3 deployed on Sepolia (`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`)<br>• Signers: `0x6537...1537`, `0xe88a...540B`, `0x1589...93A3`<br>• `proposeNewAdmin` called on PharmaTree contract (`0x3f8E...07Cc`)<br>• Multi-sig governance prepared for Contract v2 & v3 admin accept | Completed (`deploy-safe-and-propose-admin.ts`) | `41810341444` (93 passing) | Sepolia Safe `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811` | Verified live (Nov 13, 2026): Safe deployed (`0x1746...ff07`, blk 12124343); `proposeNewAdmin` mined (`0x13a3...d1e8`, blk 12124349); `pendingAdmin` verified on-chain |
 | **Step 1.9: Correct Quota Accounting (SEC-P2-012)**<br>• Refund quota only on pre-broadcast infrastructure failure<br>• No refund if transaction was broadcast and reverted (gas burned)<br>• Static revert treated as client error | `fb7fc7b` (PR #8) | `42046653311` (100% Green) | Deployed (`66ee29f`) | Verified live: quota accounting policy active; gas-loss retention active |
 | **Step 1.10: POS Confirmation & Pre-Sale Card (P3-01/03)**<br>• Visible 48px Confirm button alongside `Ctrl/Cmd + Enter`<br>• Pre-sale modal with 400ms activation delay bound to unit<br>• Prevent barcode scanner Enter from triggering checkout | `9237d91` (PR #9) | `42060604631` (100% Green) | Deployed (`66ee29f`) | Verified live: POS scanner confirmation modal and 400ms delay active on live pos kiosk |
 | **Step 1.11: Demo Selector from Fixtures & Immediate Seal Rotation**<br>• Build quick selector dynamically from `demo-fixtures.json` (all 10 units including #7 Azithromycin)<br>• Completely delete hardcoded seal codes from client source (`verify/page.tsx`, `pos/page.tsx`)<br>• Server-side route `GET /api/demo/seal-code` sourcing from `DEMO_SEAL_CODES` env var<br>• Immediate CSPRNG seal rotation; regenerate `v2:` verifiers in `sepolia-units.json`<br>• Gated by `isDemoSandboxUnit()`; uniform 404 anti-enumeration defense preserved when sandbox is off<br>• Query parameter aliases (`?id=` and `?unitId=`) accepted across verification and scan routes | `27b0583` (PR #11) | `42062198041` (100% Green) | Deployed (`66ee29f`) | Verified live: client bundle completely purged of seal secrets; CSPRNG rotation verified |
@@ -142,6 +142,26 @@ To ensure complete transparency and eliminate claims drift between repository so
     - Verified Sepolia RPC connection (66ms latency, block #12123952), PharmaTree v2 contract operational (14 registered units at `0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`), and relayer solvency (0.1000 ETH at `0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`).
     - Verified security hardening active: CSP enforced, sliding-window rate limiting active, input sanitization enforced, anti-replay defense active.
     - Verified migration 002 (`database/migrations/002_composite_key_seal_secrets.sql`) execution: dual architecture (standalone SQL + runtime bootstrap in `initDbSchema()` in `frontend/src/lib/db.ts`) confirmed active with composite primary key `(chain_id, contract_address, unit_id)`.
+- **Step 1.8: Sepolia Safe 2-of-3 Multisig Admin Handover & Step 1.17: Preview Protection [COMPLETED & VERIFIED]**:
+  - **Sepolia Safe 2-of-3 Multisig Deployment**:
+    - Deployed Gnosis Safe v1.3.0 proxy via canonical `SafeProxyFactory` (`0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2`) on Ethereum Sepolia.
+    - Contract Address: `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`.
+    - Signers:
+      1. `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537`
+      2. `0xe88a5608B536BCc9d557823234BacA9a00F2540B`
+      3. `0x1589df48e9F04926E260Bf813c42dFb4a71893A3`
+    - Threshold: 2 of 3.
+    - Deployment Tx Hash: `0x174651417968e457669e84244a71f80d7a441682e0368a64fd9626c9442fff07` (mined in block 12124343).
+    - Verified on-chain: `getOwners()` returned 3 signers, `getThreshold()` returned 2.
+    - Safe Web App Portal: `https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`.
+  - **On-Chain Two-Step Admin Handover**:
+    - Executed `proposeNewAdmin(0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)` from current admin wallet `0x65371f...1537` on `PharmaTree` (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`).
+    - Propose Tx Hash: `0x13a3febbe3789688d38e7fbd4aff9e78277111f41000c8dd8c65701fe6b5d1e8` (mined in block 12124349).
+    - Confirmed on-chain: `pharmaTree.pendingAdmin()` equals `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`.
+    - Automated script: `backend/scripts/deploy-safe-and-propose-admin.ts`.
+  - **Step 1.17: Vercel Preview Deployment Protection**:
+    - Enabled Vercel Authentication for preview deployments in project settings by operator.
+    - Prevents public probing of preview deployments and protects sponsored relayer gas against abuse.
   - **Monorepo Test Suite**:
     - Smart contract tests: **93/93 passing** (Hardhat).
     - Frontend security & API tests: **234/234 passing** across 21 test files (Vitest, including `consumerDegradedVerification.test.ts`).
@@ -160,13 +180,18 @@ To ensure complete transparency and eliminate claims drift between repository so
 2. **Preview Deployment Protection (Gate 4 / Security)**:
    - **Type**: Infrastructure security hardening on Vercel preview environments.
    - **Specification**: Restrict public access to PR preview URLs (`*.vercel.app`) using Vercel Authentication or password protection, ensuring environments with `VERCEL_ENV !== 'production'` cannot be probed externally.
-   - **Target**: Configured in Vercel Project Settings with CI bypass headers for automated integration tests.
+   - **Status**: ✅ **Enabled and verified active** in Vercel Project Settings by operator (Nov 13, 2026). Prevents public scraping and gas drainage on preview deployments.
 
 3. **Sepolia Safe 2-of-3 Multisig Admin Handover (Step 1.8 / Gate 2)**:
    - **Type**: Smart contract governance decentralization.
-   - **Specification**: Deploy or bind a 2-of-3 Gnosis Safe multisig on Ethereum Sepolia. Transfer `DEFAULT_ADMIN_ROLE` from deployer EOA to Safe address via `PharmaTree.setAdmin(safeAddress)`.
-   - **Invariant**: Strictly zero private keys staged or handled.
-   - **Status**: Ready for execution upon operator provisioning of the 3 signer addresses and Safe 2-of-3 contract address.
+   - **Specification**: Deploy a 2-of-3 Gnosis Safe multisig on Ethereum Sepolia. Transfer `DEFAULT_ADMIN_ROLE` from deployer EOA to Safe address via `PharmaTree.proposeNewAdmin(safeAddress)`.
+   - **Status**: ✅ **Deployed & Proposed On-Chain** (Nov 13, 2026).
+     - Safe Address: `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`
+     - Signers: `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537`, `0xe88a5608B536BCc9d557823234BacA9a00F2540B`, `0x1589df48e9F04926E260Bf813c42dFb4a71893A3`
+     - Threshold: 2 of 3
+     - Deployment Tx: `0x174651417968e457669e84244a71f80d7a441682e0368a64fd9626c9442fff07` (block 12124343)
+     - Propose Tx: `0x13a3febbe3789688d38e7fbd4aff9e78277111f41000c8dd8c65701fe6b5d1e8` (block 12124349)
+     - On-Chain `pendingAdmin`: `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`
 
 ### 📅 November 6, 2026
 - **POS Dispense Serial Forwarding, Created Unit QR Fix & Rate-Limiter Fail-Closed Resolution**:
