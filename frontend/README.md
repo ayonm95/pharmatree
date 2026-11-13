@@ -46,13 +46,20 @@ RELAYER_PRIVATE_KEY=your_unprivileged_relayer_private_key
 DATABASE_URL=postgresql://user:password@endpoint.neon.tech/neondb?sslmode=require
 SEAL_PEPPER=your-server-side-seal-pepper
 TRUSTED_PROXY=vercel
-DEMO_SANDBOX_ENABLED=false
 ALLOW_LEGACY_SEALS=false
+UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
+UPSTASH_REDIS_REST_TOKEN=your_upstash_rest_token
 ```
 
 ---
 
-## 🧪 Testing (67 Automated Tests)
+## 🧪 Testing (234 Automated Tests)
+
+Run the full frontend test suite:
+
+```bash
+npm test
+```
 
 Run frontend unit and integration tests with Vitest:
 

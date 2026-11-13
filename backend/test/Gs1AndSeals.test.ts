@@ -330,8 +330,9 @@ describe("Plan E: Dual-Scheme Seal Hardening & Cooldown Lockout", function () {
   });
 
   it("Should support versioned HMAC verifiers (v1: on demo unit, v2: domain-separated) with constant-time equality", async function () {
+    const origEnv = process.env.NODE_ENV;
     try {
-      process.env.DEMO_SANDBOX_ENABLED = "true";
+      process.env.NODE_ENV = "test";
       const demoUnit = "1";
       const secret1 = "HMACVER1TEST";
       const verifier1 = computeSealVerifier(demoUnit, secret1, "v1");
@@ -369,7 +370,7 @@ describe("Plan E: Dual-Scheme Seal Hardening & Cooldown Lockout", function () {
       expect(res2.valid).to.be.true;
       expect(res2.state).to.equal("verified");
     } finally {
-      delete process.env.DEMO_SANDBOX_ENABLED;
+      process.env.NODE_ENV = origEnv;
       delete process.env.ALLOW_LEGACY_SEALS;
     }
   });

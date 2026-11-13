@@ -108,26 +108,37 @@ To ensure complete transparency and eliminate claims drift between repository so
 ## 4. Chronological Work Completed Log
 
 ### 📅 November 13, 2026
-- **Milestone M1.15: Review Remediation, On-Chain Verification Decoupling & Demo Elimination [COMPLETED & VERIFIED]**:
-  - **Decoupled On-Chain Verification (Tiers 1-4) from Database**:
-    - Updated `frontend/src/lib/db.ts`: `getSealRecord` immediately returns `null` when 0 rows are returned (`res.rows.length === 0`), completely eliminating spurious `DurableStoreUnavailable` exceptions on unsealed or freshly minted units.
-    - Updated `frontend/src/app/api/pos/verify/route.ts`: Evaluates Tiers 1-4 directly from Sepolia RPC (`unitData`) regardless of PostgreSQL database availability. DB lookups are isolated in try/catch; if the database is degraded or a seal row is absent, `sealStoreDegraded` is flagged and active units (`status === 0`) return HTTP 200 with `authentic: true`, `dispensable: true`, and `tamperSealStatus: "unverified"`. Never returns 503 `STORE_UNAVAILABLE` on verification.
-    - Created unified `frontend/src/lib/errorCatalog.ts` standardizing all platform errors, failure reasons, HTTP status codes, and remediation instructions.
-  - **Seal Issuance Authorization & Multi-Contract Table Key**:
-    - Updated `frontend/src/app/api/units/issue-seal/route.ts`: Enforces strict on-chain validation via `readonlyProvider` and `getPharmaTreeContract().getUnitDetails()`. Validates unit existence (404), rejects Sold (status 2) and Rejected (status 3) units (400), asserts that requested `serialHash` strictly matches the on-chain recorded hash (400 `SERIAL_HASH_MISMATCH`), and validates caller/tenant authorization against unit manufacturer or current owner (403 `FORBIDDEN`). Preserves single-use 409 idempotency conflict on already active seals.
-    - Updated `frontend/src/lib/db.ts`: Migrated `seal_secrets` primary key to composite `(chain_id, contract_address, unit_id)` with idempotent schema migration. Updated `upsertSealRecord`, `getSealRecord`, `markSealVerified`, and `resetSealLockDb` to scope operations across chain and contract address.
-  - **Sandbox & Demo Code Removal**:
-    - Created `frontend/src/lib/env.ts` with explicit `APP_ENV` environment resolution (`production`, `staging`, `development`, `test`).
-    - Deleted obsolete demo API routes: `frontend/src/app/api/demo/seal-code/route.ts` and `frontend/src/app/api/demo/sandbox-status/route.ts`.
-    - Purged `DEMO_SANDBOX_ENABLED` bypasses across `tenantAuth.ts`, `rateLimit.ts`, `pos/sell/route.ts`, `sealVerifier.ts`, and `tierEvaluator.ts`.
-    - Stripped demo fixture scenario selector, fixture imports, and "Demo Seal" buttons from `pos/page.tsx` and `verify/page.tsx`.
-  - **Comprehensive Monorepo Verification & Adversarial Verification Suite**:
-    - Created `frontend/test/adversarialRemediationVerification.test.ts` (16 adversarial challenger tests covering DB 100% outage, null pool, missing row resilience, in-transit / sold / quarantined states, non-manufacturer seal issuance rejection, tenant mismatch, serial hash mismatch, and multi-contract composite key collision defense).
-    - Hardhat: **93/93 tests passing** (5 test suites).
-    - Vitest: **243/243 tests passing** across 21 test files (+16 adversarial tests in `adversarialRemediationVerification.test.ts`, +12 new tests in `env.test.ts` and `errorCatalog.test.ts`, updated `failClosed.test.ts`, `rateLimit.test.ts`, `demoSelectorAndRotation.test.ts`, `sealIssuancePipeline.test.ts`).
-    - Next.js Turbopack: **17/17 routes compiled cleanly** (316ms).
-    - ESLint: **0 errors**.
-    - Total Monorepo Suite: **336 tests passing (100% green)**.
+- **Manufacturer-Only EIP-712 Seal Issuance, Composite Key Schema, Sandbox Purge & Production Hardening [COMPLETED & VERIFIED]**:
+  - **Manufacturer-Only EIP-712 Seal Issuance (Item 1)**:
+    - Implemented strict EIP-712 typed data verification (`IssueSeal(uint256 unitId, bytes32 serialHash, bytes32 nonce, uint256 deadline)`) in `POST /api/units/issue-seal`.
+    - Enforced that the recovered signer MUST strictly match `unit.manufacturer` from on-chain genesis data. Rejected distributors, current owners, and unprivileged third parties with HTTP 403 `FORBIDDEN`.
+    - Integrated single-use nonce replay protection via `consumeResetNonce` domain-separated key (`issue:${nonce}`).
+    - Enforced signature deadline bounds ($\le 10$ minutes).
+    - Updated `useWalletActions.ts` (`createMedicine`) to prompt manufacturer wallet EIP-712 typed data signature and pass credentials to issuance pipeline.
+  - **Database Migration 002 & Composite Key Architecture (Item 2)**:
+    - Backfilled `chain_id = 11155111` and `contract_address = '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc'` across all existing seal rows.
+    - Upgraded `seal_secrets` primary key to composite `(chain_id, contract_address, unit_id)`. Settled table name universally to `seal_secrets` across documentation and schema.
+    - Authored migration script `database/migrations/002_composite_key_seal_secrets.sql`.
+  - **Degraded Mode & Unprovisioned Units Handling (Item 3)**:
+    - When database store is offline, `/api/pos/verify` returns `authentic: true`, `dispensable: true`, and `tamperSealStatus: "unavailable"`.
+    - Consumer UI (`/verify`) displays amber notice `"On-Chain Verified (Tier 5 Store Offline)"` and NEVER displays `"100% genuine"`.
+    - Units without registered seal records display `"Seal: not provisioned"` without triggering siren alarms or counterfeit incident reports.
+  - **Sandbox & Demo Code Purge (Item 4)**:
+    - Completely purged `isDemoSandboxUnit`, simulation banners, and demo fallbacks from production routes and components.
+    - Deleted obsolete `frontend/test/demoSelectorAndRotation.test.ts` test file.
+    - Purged `DEMO_SEAL_CODES` and `DEMO_SANDBOX_ENABLED` from documentation and environment variable configurations.
+  - **Route Count & Turbopack Reconciliation (Item 5)**:
+    - Reconciled exact route count: 19 application routes total (10 static pages/metadata routes + 9 dynamic server-rendered API/resolver routes).
+    - Turbopack compiles 17 static page generation workers cleanly in 310ms.
+  - **Branch Protection & Verification Rigor (Item 6)**:
+    - Branch protection enabled on `main` across both GitHub remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`), enforcing required CI status checks before merge.
+    - Merged PR #13 via verified GitHub Actions CI run `43368627830` (100% Green).
+  - **Monorepo Test Suite**:
+    - Smart contract tests: **93/93 passing** (Hardhat).
+    - Frontend security & API tests: **234/234 passing** across 21 test files (Vitest, including `consumerDegradedVerification.test.ts`).
+    - ESLint: **0 errors, 0 warnings**.
+    - Turbopack Next.js production build: **Compiled successfully (17/17 routes)**.
+    - Total Monorepo Suite: **327 tests passing (100% green)**.
 
 ### 📅 November 6, 2026
 - **POS Dispense Serial Forwarding, Created Unit QR Fix & Rate-Limiter Fail-Closed Resolution**:
@@ -205,33 +216,6 @@ To ensure complete transparency and eliminate claims drift between repository so
   - Updated `.gitignore` to strictly ignore `.agents/`, `scratch/`, and `.codebase-memory/`.
   - Confirmed zero absolute paths in `AGENTS.md` and `CLAUDE.md`.
 
-### 📅 November 13, 2026
-- **Manufacturer-Only EIP-712 Seal Issuance & Pre-Deployment Hardening (`feat/manufacturer-eip712-seal-issuance`)**:
-  - **Manufacturer-Only EIP-712 Seal Issuance (Item 1)**:
-    - Implemented strict EIP-712 typed data verification (`IssueSeal(uint256 unitId, bytes32 serialHash, bytes32 nonce, uint256 deadline)`) in `POST /api/units/issue-seal`.
-    - Enforced that the recovered signer MUST strictly match `unit.manufacturer` from on-chain genesis data. Rejected distributors, current owners, and unprivileged third parties with HTTP 403 `FORBIDDEN`.
-    - Integrated single-use nonce replay protection via `consumeResetNonce` domain-separated key (`issue:${nonce}`).
-    - Enforced signature deadline bounds ($\le 10$ minutes).
-    - Updated `useWalletActions.ts` (`createMedicine`) to prompt manufacturer wallet EIP-712 typed data signature and pass credentials to issuance pipeline.
-  - **Database Migration 002 & Composite Key Architecture (Item 2)**:
-    - Backfilled `chain_id = 11155111` and `contract_address = '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc'` across all existing seal rows.
-    - Upgraded `seal_secrets` primary key to composite `(chain_id, contract_address, unit_id)`.
-    - Authored migration script `database/migrations/002_composite_key_seal_secrets.sql`.
-  - **Degraded Mode & Unprovisioned Units Handling (Item 3)**:
-    - When database store is offline, `/api/pos/verify` returns `authentic: true`, `dispensable: true`, and `tamperSealStatus: "unavailable"`.
-    - Consumer UI (`/verify`) displays amber notice `"On-Chain Verified (Tier 5 Store Offline)"` and NEVER displays `"100% genuine"`.
-    - Units without registered seal records display `"Seal: not provisioned"` without triggering siren alarms or counterfeit incident reports.
-  - **Sandbox & Demo Code Purge (Item 4)**:
-    - Completely purged `isDemoSandboxUnit`, simulation banners, and demo fallbacks from production routes and components.
-  - **Branch Protection & Verification Rigor (Item 6)**:
-    - Branch protection enabled on `main` across both GitHub remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`), enforcing required CI status checks before merge.
-  - **Monorepo Test Suite**:
-    - Smart contract tests: **93/93 passing** (Hardhat).
-    - Frontend security & API tests: **244/244 passing** across 21 test files (Vitest).
-    - ESLint: **0 errors, 0 warnings**.
-    - Turbopack Next.js production build: **17/17 routes compiled cleanly**.
-    - Total Monorepo Suite: **337 tests passing (100% green)**.
-
 ### 📅 November 4, 2026
 - **Phase 1 Remediation Execution [COMPLETED & VERIFIED]**:
   - **SEC-P1-01 [Smart Contract]**: Added `isAdministrativeReassignment` tracking in `backend/contracts/PharmaTree.sol`. Enforced that revoked custodians cannot call `cancelTransfer` to abort administrative timelocked custody recoveries. Flag is set on `executeReassignment` and cleared on `acceptTransfer` / `rejectTransfer`.
@@ -299,33 +283,6 @@ To ensure complete transparency and eliminate claims drift between repository so
   - **Remote Synchronization**:
     - All PRs (#2, #3, #4, #5, #6, #7, #8, #9, #10) cleanly merged into `main`.
     - Both GitHub remotes (`origin` and `public-repo`) synchronized byte-for-byte.
-
-### 📅 November 13, 2026
-- **Manufacturer-Only EIP-712 Seal Issuance & Pre-Deployment Hardening (`feat/manufacturer-eip712-seal-issuance`)**:
-  - **Manufacturer-Only EIP-712 Seal Issuance (Item 1)**:
-    - Implemented strict EIP-712 typed data verification (`IssueSeal(uint256 unitId, bytes32 serialHash, bytes32 nonce, uint256 deadline)`) in `POST /api/units/issue-seal`.
-    - Enforced that the recovered signer MUST strictly match `unit.manufacturer` from on-chain genesis data. Rejected distributors, current owners, and unprivileged third parties with HTTP 403 `FORBIDDEN`.
-    - Integrated single-use nonce replay protection via `consumeResetNonce` domain-separated key (`issue:${nonce}`).
-    - Enforced signature deadline bounds ($\le 10$ minutes).
-    - Updated `useWalletActions.ts` (`createMedicine`) to prompt manufacturer wallet EIP-712 typed data signature and pass credentials to issuance pipeline.
-  - **Database Migration 002 & Composite Key Architecture (Item 2)**:
-    - Backfilled `chain_id = 11155111` and `contract_address = '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc'` across all existing seal rows.
-    - Upgraded `seal_secrets` primary key to composite `(chain_id, contract_address, unit_id)`.
-    - Authored migration script `database/migrations/002_composite_key_seal_secrets.sql`.
-  - **Degraded Mode & Unprovisioned Units Handling (Item 3)**:
-    - When database store is offline, `/api/pos/verify` returns `authentic: true`, `dispensable: true`, and `tamperSealStatus: "unavailable"`.
-    - Consumer UI (`/verify`) displays amber notice `"On-Chain Verified (Tier 5 Store Offline)"` and NEVER displays `"100% genuine"`.
-    - Units without registered seal records display `"Seal: not provisioned"` without triggering siren alarms or counterfeit incident reports.
-  - **Sandbox & Demo Code Purge (Item 4)**:
-    - Completely purged `isDemoSandboxUnit`, simulation banners, and demo fallbacks from production routes and components.
-  - **Branch Protection & Verification Rigor (Item 6)**:
-    - Branch protection enabled on `main` across both GitHub remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`), enforcing required CI status checks before merge.
-  - **Monorepo Test Suite**:
-    - Smart contract tests: **93/93 passing** (Hardhat).
-    - Frontend security & API tests: **244/244 passing** across 21 test files (Vitest).
-    - ESLint: **0 errors, 0 warnings**.
-    - Turbopack Next.js production build: **17/17 routes compiled cleanly**.
-    - Total Monorepo Suite: **337 tests passing (100% green)**.
 
 ### 📅 November 4, 2026
 - **Smart Contract v2 Deployment & Sepolia Verification**:

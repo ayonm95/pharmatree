@@ -59,13 +59,11 @@ vi.mock("@/lib/pharmaTree", async (importOriginal) => {
 
 describe("Step 1.7: Remove Downgrade Paths & Bind Reset Signatures", () => {
   const origEnv = process.env.NODE_ENV;
-  const origSandbox = process.env.DEMO_SANDBOX_ENABLED;
   const origContract = process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT;
   const origChainId = process.env.NEXT_PUBLIC_CHAIN_ID;
 
   beforeEach(() => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "test";
-    process.env.DEMO_SANDBOX_ENABLED = "false";
     process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = CONTRACT_A;
     process.env.NEXT_PUBLIC_CHAIN_ID = String(CHAIN_ID);
     resetInMemoryResetNonces();
@@ -74,8 +72,6 @@ describe("Step 1.7: Remove Downgrade Paths & Bind Reset Signatures", () => {
 
   afterEach(() => {
     (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
-    if (origSandbox) process.env.DEMO_SANDBOX_ENABLED = origSandbox;
-    else delete process.env.DEMO_SANDBOX_ENABLED;
     if (origContract) process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = origContract;
     if (origChainId) process.env.NEXT_PUBLIC_CHAIN_ID = origChainId;
     resetInMemoryResetNonces();
@@ -101,8 +97,7 @@ describe("Step 1.7: Remove Downgrade Paths & Bind Reset Signatures", () => {
       expect(result.message).toContain("Legacy v1: verifier rejected");
     });
 
-    it("should allow v1: verifier for demo unit (#1) when DEMO_SANDBOX_ENABLED is true", async () => {
-      process.env.DEMO_SANDBOX_ENABLED = "true";
+    it("should allow v1: verifier for seeded unit (#1) during test suite execution", async () => {
       const demoUnit = "1";
       const secret = "DEMOSECRET12";
 

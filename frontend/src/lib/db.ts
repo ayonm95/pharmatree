@@ -437,9 +437,8 @@ export async function initDbSchema(): Promise<void> {
       WHERE status IN ('PENDING', 'SUBMITTED');
 
       -- Ensure multi-contract scoping columns exist on existing deployments
-      ALTER TABLE units ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '0xa51fe74519ffdd2f167e74780be7aad155eef345';
-      ALTER TABLE unit_events ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '0xa51fe74519ffdd2f167e74780be7aad155eef345';
-      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '0xa51fe74519ffdd2f167e74780be7aad155eef345';
+      ALTER TABLE units ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc';
+      ALTER TABLE unit_events ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc';
     `);
     schemaInitialized = true;
   } catch (err) {

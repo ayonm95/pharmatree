@@ -386,7 +386,6 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
     // 2. Set strict production mode
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     (process.env as Record<string, string | undefined>).VERCEL_ENV = "production";
-    process.env.DEMO_SANDBOX_ENABLED = "false";
 
     // 3. Verify unit #105 at /api/pos/verify
     const verifyReq = new NextRequest("http://localhost:3000/api/pos/verify", {

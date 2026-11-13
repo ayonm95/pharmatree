@@ -74,7 +74,7 @@ The repository is organized as a clean enterprise monorepo:
 | `frontend/src/app/verify/page.tsx` | Role-adaptive medicine provenance verification, 4-stage visual journey stepper & nuanced scan telemetry |
 | `frontend/src/app/error.tsx` | Route-level React 19 error boundary with diagnostics modal and retry action |
 | `frontend/src/app/global-error.tsx` | Root layout catastrophic error boundary with standalone recovery HTML |
-| `frontend/src/lib/db.ts` | Serverless Postgres (Neon) client managing `tenants`, `tenant_daily_quotas`, `used_reset_nonces`, and `tamper_seals` |
+| `frontend/src/lib/db.ts` | Serverless Postgres (Neon) client managing `tenants`, `tenant_daily_quotas`, `used_reset_nonces`, and `seal_secrets` |
 | `frontend/src/lib/rateLimit.ts` | Hybrid rate limiting: Upstash Redis sliding window (when configured) with local in-memory fallback |
 | `frontend/src/lib/tenantAuth.ts` | Constant-time SHA-256 API key verification, vendor whitelisting, and per-IP sandbox partitioning |
 | `frontend/src/lib/gs1.ts` | GS1 Digital Link builder/parser, GTIN-14 Luhn check digit, and 2D DataMatrix generator |
@@ -108,7 +108,7 @@ flowchart TD
     subgraph State["Durable Data Layer (Neon PostgreSQL)"]
         Tenants["tenants & tenant_daily_quotas"]
         UsedNonces["used_reset_nonces (Anti-Replay)"]
-        Seals["tamper_seals (HMAC Verifiers)"]
+        Seals["seal_secrets (HMAC Verifiers)"]
         Incidents["pos_incidents (Forensic Logs)"]
     end
 
@@ -339,9 +339,9 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 - **Tenant-Scoped Idempotency & Partial Sales**:
   - POS dispensing requests scope idempotency keys per tenant: `${tenant.id}:${idempotencyKey}`.
   - Transaction receipts are parsed on partial sales to extract `soldUnitId` of newly detached child units, returning it to POS for patient QR label generation.
-- **Demo Sandbox Gating**:
-  - Keyless demonstration access in `/api/pos/sell` and `/api/pos/incident` requires `DEMO_SANDBOX_ENABLED=true`.
-  - In production and staging environments without this flag, unauthenticated requests are refused.
+- **Production Authentication & Quota Gating**:
+  - All dispensing (`/api/pos/sell`) and incident telemetry (`/api/pos/incident`) requests strictly require tenant authentication via `X-Tenant-Key` or `Authorization: Bearer <key>`.
+  - Unauthenticated requests in production and staging are rejected with HTTP 401 `UNAUTHORIZED_TENANT`.
 - **Rate Headers**:
   - `X-Tenant-ID`: Identifies active tenant context.
   - `X-Tenant-Tier`: Returns tenant tier.
@@ -421,7 +421,7 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 - `UNAUTHORIZED_TENANT`: Invalid or absent `X-Tenant-Key`.
 - `UNAUTHORIZED_TENANT_VENDOR`: Scanned vendor address does not belong to authorized tenant whitelist.
 - `VENDOR_DAILY_QUOTA_EXCEEDED`: Daily 50 tx gasless allowance exhausted for specific vendor.
-- `DEMO_QUOTA_EXCEEDED`: Per-IP 10 tx/day public demonstration allowance exhausted.
+- `TENANT_QUOTA_EXCEEDED`: Tenant daily transaction allowance exhausted.
 - `RELAYER_INSUFFICIENT_GAS`: Relayer balance dropped below circuit-breaker safety threshold (< 0.001 ETH).
 - `REPLAYED_SIGNATURE`: Cryptographic challenge nonce already consumed in database.
 - `LOCKED_REVIEW`: Tamper seal locked after 5 consecutive failed verification attempts.
@@ -457,11 +457,9 @@ SEAL_PEPPER=your-high-entropy-server-seal-pepper-secret
 
 # Security Policies & Operational Toggles
 TRUSTED_PROXY=vercel               # vercel | cloudflare | disabled
-DEMO_SANDBOX_ENABLED=false         # true enables keyless staging POS sell/incident
 ALLOW_LEGACY_SEALS=false           # true permits Scheme 0 4-digit PINs (deprecated)
-DEMO_SEAL_CODES={"1":"...","2":"..."} # Server-only JSON map of demo scratch seals for sandbox verification
 
-# Distributed Rate Limiting (Upstash Redis)
+# Distributed Rate Limiting (Upstash Redis - Required in Production)
 UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
 UPSTASH_REDIS_REST_TOKEN=your_upstash_rest_token
 

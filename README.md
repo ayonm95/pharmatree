@@ -53,7 +53,7 @@ flowchart TD
     subgraph State["Durable Data Layer (Neon PostgreSQL)"]
         Tenants["tenants & tenant_daily_quotas"]
         UsedNonces["used_reset_nonces (Anti-Replay)"]
-        Seals["tamper_seals (HMAC Verifiers)"]
+        Seals["seal_secrets (HMAC Verifiers)"]
         Incidents["pos_incidents (Forensic Logs)"]
         Sales["sales (one_inflight_sale_per_unit Index)"]
     end
@@ -166,9 +166,8 @@ Ensure the following variables are configured:
 - `DATABASE_URL`: Connection string for Neon PostgreSQL (`neondb?sslmode=require`).
 - `SEAL_PEPPER`: Secret cryptographic pepper for Tier 5 HMAC verifiers.
 - `TRUSTED_PROXY`: Reverse proxy trust mode (`vercel` for Vercel edge, `cloudflare`, or `disabled`).
-- `DEMO_SANDBOX_ENABLED`: Set to `true` for staging demo sandbox simulation.
-- `UPSTASH_REDIS_REST_URL`: (Optional) Distributed rate limiting URL.
-- `UPSTASH_REDIS_REST_TOKEN`: (Optional) Upstash REST API token.
+- `UPSTASH_REDIS_REST_URL`: (Required in Production) Distributed sliding-window rate limiting endpoint URL.
+- `UPSTASH_REDIS_REST_TOKEN`: (Required in Production) Upstash REST API token.
 
 ### 3. Run Development Server
 
@@ -183,20 +182,20 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (336 Automated Tests Passing)
+## 🧪 Testing & Validation (327 Automated Tests Passing)
 
-The monorepo maintains **336 automated tests passing** (93 Hardhat smart contract & invariant tests + 243 Vitest frontend API security, concurrency, evaluator, adversarial resilience, demo fixtures & UI/UX tests across 21 test files):
+The monorepo maintains **327 automated tests passing** (93 Hardhat smart contract & invariant tests + 234 Vitest frontend API security, concurrency, evaluator, adversarial resilience & UI/UX tests across 21 test files):
 
+- **Consumer Degraded Mode & PostgreSQL Integration (`consumerDegradedVerification.test.ts`)**: Decoupled consumer tier verification verifying that under 100% database outage `/api/pos/verify` returns `authentic: true, dispensable: true, sealStoreDegraded: true`, correctly mapping to warning status "On-Chain Verified (Tier 5 Store Offline)" rather than claiming 100% genuine; verifies unprovisioned legacy units return `tamperSealStatus: "not_provisioned"` without triggering siren alarms; and validates composite primary key `(chain_id, contract_address, unit_id)` upsert and multi-contract isolation.
 - **Decoupled Verification & Standardized Error Catalog (`failClosed.test.ts`, `errorCatalog.test.ts`, `env.test.ts`)**: Decoupled on-chain verification (Tiers 1-4) from database availability in `/api/pos/verify`; DB outages or missing seal rows flag `sealStoreDegraded: true` and return HTTP 200 with `authentic: true, dispensable: true` for active Sepolia stock, eliminating 503 verification failures; unified `errorCatalog.ts` with standardized error codes, HTTP statuses, and client remediation; multi-contract composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`; on-chain manufacturer authentication and serialHash validation in `issue-seal`; complete removal of demo sandbox endpoints and client bypasses.
 - **Server-Side Seal Issuance Pipeline & Tamper Durability (`sealIssuancePipeline.test.ts`)**: Server-side `POST /api/units/issue-seal` endpoint generating 12-character Crockford Base32 secrets via CSPRNG (`crypto.randomBytes`), computing domain-separated HMAC v2 verifiers, and atomically persisting into PostgreSQL `seal_secrets`; idempotent conflict handling (`WHERE seal_secrets.state <> 'active'`) preventing silent overwrites of printed labels; write-once / print-once security (POST returns secret once; GET blocked with 405 Method Not Allowed); client cache demotion ensuring newly minted units (Unit #11+) immediately have backing database rows, permanently resolving the Unit #11 503 error class; removal of weak `Math.random()` fallbacks in `serial.ts` enforcing strict CSPRNG error-throws; and `/api/health` seal store reachability ping and round-trip latency instrumentation.
-- **Production Sandbox Isolation & `VERCEL_ENV` Hardening (`rateLimit.test.ts`)**: Strict `VERCEL_ENV === "production"` checks replacing ambiguous `NODE_ENV` evaluations across rate limiting, tenant auth, and POS sell route; fail-closed startup warnings when Upstash credentials are missing in production; demo quick-selector panel gated behind `NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true"`; and complete disallowance of `ALLOW_LEGACY_SEALS` in production environments.
+- **Production Sandbox Isolation & `VERCEL_ENV` Hardening (`rateLimit.test.ts`)**: Strict `VERCEL_ENV === "production"` checks replacing ambiguous `NODE_ENV` evaluations across rate limiting, tenant auth, and POS sell route; fail-closed startup warnings when Upstash credentials are missing in production; and complete disallowance of `ALLOW_LEGACY_SEALS` in production environments.
 - **In-Transit & Quarantine Handling at POS Scanner (`posStatusGating.test.ts`)**: Status gating for in-transit (`status == 1`) and rejected (`status == 3`) units at POS scanner; dual audience support (`audience: "pos"` locks dispensing while `audience: "consumer"` renders clear custody notice); anti-probing defense in `/api/pos/sell` with uniform 404 for wrong serials and 403 for unauthorized callers before disclosing unit status; non-retryable HTTP 400 error codes (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); frees unit-scoped index via `recordSaleFailed`; zero quota burn on client validation rejections; elimination of false counterfeit sirens, incident rows, and replay warnings on legitimate in-transit units.
-- **Demo Selector from Fixtures & Secret Rotation (`demoSelectorAndRotation.test.ts`)**: Dynamic demo selector built from `demo-fixtures.json` (all 10 units including #7 Azithromycin with zero client secrets), server-only route `GET /api/demo/seal-code` sourcing from `DEMO_SEAL_CODES` environment variable, immediate CSPRNG seal rotation, `v2:` verifiers updated in `sepolia-units.json`, old seal codes invalidated, sandbox-gated auto-fill with uniform 404 anti-enumeration defense preserved when sandbox is inactive, and `id`/`unitId` query aliases.
 - **Transfer Status Semantics & Dark Alert Contrast (`statusBadgeAndAlert.test.ts`)**: Role-adaptive status badge state machine ("Awaiting Transfer Acceptance" for pending receiver vs "Pending Transfer Acceptance" for sender), elimination of premature "Transferred" displays, dark-mode semantic warning tokens in `tokens.css`, non-glare container luminance ($L \le 0.15$), and WCAG 2.1 AA text contrast validation ($\ge 4.5:1$).
 - **Smart Contract & Invariant Suite (Hardhat)**: Mass conservation ($\Sigma Q \le parentQty$), EIP-712 meta-transactions, ERC-2771 trusted forwarder isolation, custody transfer two-party handshakes, QA audit rejected state clearances, and GS1 Digital Link parsing.
 - **Sales Concurrency & Event-Driven MINED (`salesConcurrency.test.ts`)**: PostgreSQL partial unique index `one_inflight_sale_per_unit`, 10-concurrent-request mutex, 90s lease lazy reconciliation, event-driven confirmation on `UnitSold` topic `0xb8da...d5c1`, relayer nonce advancement invariant before freeing units, and POS 409 exponential backoff retries.
 - **POS Kiosk Confirmation & Scanner Protection (`posConfirmation.test.ts`)**: Hardware barcode scanner trailing Enter key suppression, pre-sale verification card (`data-testid="pos-presale-card"`), 400ms activation safety delay, and accessible 48px touch kiosk buttons.
-- **Fail-Closed Security & Sandbox Gating (`failClosed.test.ts`)**: Production database fail-closed 503 `STORE_UNAVAILABLE` enforcement on `/api/pos/sell`, `/api/pos/verify`, `/api/pos/seal/reset`, and strict multi-condition `isDemoSandboxUnit()` gating.
+- **Fail-Closed Security (`failClosed.test.ts`)**: Production database fail-closed 503 `STORE_UNAVAILABLE` enforcement on `/api/pos/sell`, `/api/pos/verify`, `/api/pos/seal/reset`.
 - **Atomic Seal Guess Lockout (`sealSecurity.test.ts`)**: Atomic `INSERT ... ON CONFLICT DO UPDATE` UPSERT, tiered threshold lockout (3 fails: 30s, 4 fails: 2m, 5 fails: 24h), and non-existence oracle defense.
 - **Quota Accounting (`quotaAccounting.test.ts`)**: Strict refund only on pre-broadcast RPC failure; gas-burned on-chain reverts retain quotas; static simulation reverts treated as client errors.
 - **GS1 Digital Link & Incident Telemetry (`gs1Resolver.test.ts`, `incidentApi.test.ts`)**: GS1 resolver URI parsing, domain-separated serial hashing, unified 404 responses, authenticated incident reads, and GPS redaction.
@@ -205,10 +204,10 @@ The monorepo maintains **336 automated tests passing** (93 Hardhat smart contrac
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run frontend API security, concurrency, evaluator, and UI/UX tests (243 tests)
+# Run frontend API security, concurrency, evaluator, and UI/UX tests (234 tests)
 npm run test:frontend
 
-# Run full monorepo test suite (336 tests)
+# Run full monorepo test suite (327 tests)
 npm run test:all
 
 # Run linter and type-checking
