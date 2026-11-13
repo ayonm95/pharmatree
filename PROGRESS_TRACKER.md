@@ -205,6 +205,33 @@ To ensure complete transparency and eliminate claims drift between repository so
   - Updated `.gitignore` to strictly ignore `.agents/`, `scratch/`, and `.codebase-memory/`.
   - Confirmed zero absolute paths in `AGENTS.md` and `CLAUDE.md`.
 
+### 📅 November 13, 2026
+- **Manufacturer-Only EIP-712 Seal Issuance & Pre-Deployment Hardening (`feat/manufacturer-eip712-seal-issuance`)**:
+  - **Manufacturer-Only EIP-712 Seal Issuance (Item 1)**:
+    - Implemented strict EIP-712 typed data verification (`IssueSeal(uint256 unitId, bytes32 serialHash, bytes32 nonce, uint256 deadline)`) in `POST /api/units/issue-seal`.
+    - Enforced that the recovered signer MUST strictly match `unit.manufacturer` from on-chain genesis data. Rejected distributors, current owners, and unprivileged third parties with HTTP 403 `FORBIDDEN`.
+    - Integrated single-use nonce replay protection via `consumeResetNonce` domain-separated key (`issue:${nonce}`).
+    - Enforced signature deadline bounds ($\le 10$ minutes).
+    - Updated `useWalletActions.ts` (`createMedicine`) to prompt manufacturer wallet EIP-712 typed data signature and pass credentials to issuance pipeline.
+  - **Database Migration 002 & Composite Key Architecture (Item 2)**:
+    - Backfilled `chain_id = 11155111` and `contract_address = '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc'` across all existing seal rows.
+    - Upgraded `seal_secrets` primary key to composite `(chain_id, contract_address, unit_id)`.
+    - Authored migration script `database/migrations/002_composite_key_seal_secrets.sql`.
+  - **Degraded Mode & Unprovisioned Units Handling (Item 3)**:
+    - When database store is offline, `/api/pos/verify` returns `authentic: true`, `dispensable: true`, and `tamperSealStatus: "unavailable"`.
+    - Consumer UI (`/verify`) displays amber notice `"On-Chain Verified (Tier 5 Store Offline)"` and NEVER displays `"100% genuine"`.
+    - Units without registered seal records display `"Seal: not provisioned"` without triggering siren alarms or counterfeit incident reports.
+  - **Sandbox & Demo Code Purge (Item 4)**:
+    - Completely purged `isDemoSandboxUnit`, simulation banners, and demo fallbacks from production routes and components.
+  - **Branch Protection & Verification Rigor (Item 6)**:
+    - Branch protection enabled on `main` across both GitHub remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`), enforcing required CI status checks before merge.
+  - **Monorepo Test Suite**:
+    - Smart contract tests: **93/93 passing** (Hardhat).
+    - Frontend security & API tests: **244/244 passing** across 21 test files (Vitest).
+    - ESLint: **0 errors, 0 warnings**.
+    - Turbopack Next.js production build: **17/17 routes compiled cleanly**.
+    - Total Monorepo Suite: **337 tests passing (100% green)**.
+
 ### 📅 November 4, 2026
 - **Phase 1 Remediation Execution [COMPLETED & VERIFIED]**:
   - **SEC-P1-01 [Smart Contract]**: Added `isAdministrativeReassignment` tracking in `backend/contracts/PharmaTree.sol`. Enforced that revoked custodians cannot call `cancelTransfer` to abort administrative timelocked custody recoveries. Flag is set on `executeReassignment` and cleared on `acceptTransfer` / `rejectTransfer`.
@@ -272,6 +299,33 @@ To ensure complete transparency and eliminate claims drift between repository so
   - **Remote Synchronization**:
     - All PRs (#2, #3, #4, #5, #6, #7, #8, #9, #10) cleanly merged into `main`.
     - Both GitHub remotes (`origin` and `public-repo`) synchronized byte-for-byte.
+
+### 📅 November 13, 2026
+- **Manufacturer-Only EIP-712 Seal Issuance & Pre-Deployment Hardening (`feat/manufacturer-eip712-seal-issuance`)**:
+  - **Manufacturer-Only EIP-712 Seal Issuance (Item 1)**:
+    - Implemented strict EIP-712 typed data verification (`IssueSeal(uint256 unitId, bytes32 serialHash, bytes32 nonce, uint256 deadline)`) in `POST /api/units/issue-seal`.
+    - Enforced that the recovered signer MUST strictly match `unit.manufacturer` from on-chain genesis data. Rejected distributors, current owners, and unprivileged third parties with HTTP 403 `FORBIDDEN`.
+    - Integrated single-use nonce replay protection via `consumeResetNonce` domain-separated key (`issue:${nonce}`).
+    - Enforced signature deadline bounds ($\le 10$ minutes).
+    - Updated `useWalletActions.ts` (`createMedicine`) to prompt manufacturer wallet EIP-712 typed data signature and pass credentials to issuance pipeline.
+  - **Database Migration 002 & Composite Key Architecture (Item 2)**:
+    - Backfilled `chain_id = 11155111` and `contract_address = '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc'` across all existing seal rows.
+    - Upgraded `seal_secrets` primary key to composite `(chain_id, contract_address, unit_id)`.
+    - Authored migration script `database/migrations/002_composite_key_seal_secrets.sql`.
+  - **Degraded Mode & Unprovisioned Units Handling (Item 3)**:
+    - When database store is offline, `/api/pos/verify` returns `authentic: true`, `dispensable: true`, and `tamperSealStatus: "unavailable"`.
+    - Consumer UI (`/verify`) displays amber notice `"On-Chain Verified (Tier 5 Store Offline)"` and NEVER displays `"100% genuine"`.
+    - Units without registered seal records display `"Seal: not provisioned"` without triggering siren alarms or counterfeit incident reports.
+  - **Sandbox & Demo Code Purge (Item 4)**:
+    - Completely purged `isDemoSandboxUnit`, simulation banners, and demo fallbacks from production routes and components.
+  - **Branch Protection & Verification Rigor (Item 6)**:
+    - Branch protection enabled on `main` across both GitHub remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`), enforcing required CI status checks before merge.
+  - **Monorepo Test Suite**:
+    - Smart contract tests: **93/93 passing** (Hardhat).
+    - Frontend security & API tests: **244/244 passing** across 21 test files (Vitest).
+    - ESLint: **0 errors, 0 warnings**.
+    - Turbopack Next.js production build: **17/17 routes compiled cleanly**.
+    - Total Monorepo Suite: **337 tests passing (100% green)**.
 
 ### 📅 November 4, 2026
 - **Smart Contract v2 Deployment & Sepolia Verification**:

@@ -1787,33 +1787,6 @@ export interface DbSealRecord {
   serialHash?: string;
 }
 
-export const DEMO_ALLOWLIST_IDS = new Set(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
-
-export function isDemoSandboxUnit(
-  unitId: string | number,
-  contractAddress?: string,
-  chainId?: number
-): boolean {
-  // Demo sandbox units are NEVER allowed in production deployment
-  if (process.env.VERCEL_ENV === "production") return false;
-
-  const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
-  if (!isSandbox) return false;
-
-  const idStr = String(unitId);
-  if (!DEMO_ALLOWLIST_IDS.has(idStr)) return false;
-
-  const expectedChain = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
-  const effectiveChain = chainId !== undefined ? Number(chainId) : expectedChain;
-  if (effectiveChain !== expectedChain) return false;
-
-  const expectedContract = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase();
-  const effectiveContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase().trim();
-  if (effectiveContract !== expectedContract) return false;
-
-  return true;
-}
-
 /**
  * Get scratch seal record scoped by chain and contract
  */
@@ -1858,25 +1831,20 @@ export async function getSealRecord(
         };
       }
       // Query succeeded with 0 rows:
-      // Missing seal row is normal (e.g. pre-issuance, or product without scratch seal).
+      // Missing seal row is normal (e.g. unprovisioned legacy unit, or product without scratch seal).
       // Return null directly; NEVER throw DurableStoreUnavailable on missing seal rows!
       return null;
     } catch (err) {
-      if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+      if (isProdEnvironment) {
         throw new DurableStoreUnavailable(`Durable database unavailable to retrieve seal for unit #${unitId}.`);
       }
       console.warn("[Database] Postgres getSealRecord failed, falling back to disk/memory:", err);
     }
-  } else if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
+  } else if (isProdEnvironment) {
     throw new DurableStoreUnavailable(`Durable database required for unit #${unitId} seal in production.`);
   }
 
-  // Disallow memory and disk fallbacks in production for non-demo units
-  if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
-    throw new DurableStoreUnavailable(`Durable database required for non-demo unit #${unitId} seal in production.`);
-  }
-
-  // Fallback to in-memory / fixture / disk cache
+  // Fallback to in-memory / fixture / disk cache in development/test
   const scopedKey = `${effectiveChainId}:${normContract}:${unitId}`;
   let fallback = inMemorySeals[scopedKey] || inMemorySeals[unitId];
   if (!fallback) {
@@ -2357,7 +2325,7 @@ const inMemoryUsedResetNonces = new Set<string>();
 
 /**
  * Checks and increments the daily transaction/gas quota for an authenticated SaaS tenant.
- * When clientIp is provided (such as for the demo sandbox), partitions quota per-IP so single users cannot DoS others.
+ * When clientIp is provided, partitions quota per-IP so single clients cannot exhaust shared quotas.
  * Supported by Neon PostgreSQL table `tenant_daily_quotas` with atomic ON CONFLICT DO UPDATE
  */
 export async function checkAndIncrementTenantQuotaDb(

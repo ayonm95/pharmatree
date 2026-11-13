@@ -412,7 +412,7 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Tenant Auth | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
 | `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
 | `/api/pos/seal/reset`| `POST`| Administrative seal lockout reset | Manufacturer EIP-712 Signature | `200 OK`, `400 Invalid Nonce`, `403 Unauthorized`, `409 Replayed Signature` |
-| `/api/units/issue-seal` | `POST` | CSPRNG Crockford Base32 physical seal issuance with on-chain manufacturer auth and composite `(chain_id, contract_address, unit_id)` storage | Verified Manufacturer / Owner | `201 Created`, `400 Bad Request`, `403 Forbidden`, `404 Not Found`, `409 Conflict` |
+| `/api/units/issue-seal` | `POST` | CSPRNG Crockford Base32 physical seal issuance with strict EIP-712 manufacturer signature verification, single-use nonce replay defense, and composite `(chain_id, contract_address, unit_id)` storage | Genesis Manufacturer Only (EIP-712 `IssueSeal`) | `201 Created`, `400 Bad Request`, `403 Forbidden`, `404 Not Found`, `409 Conflict` |
 | `/api/scan` | `POST` | Consumer verification telemetry | Rate-Limited Public | `200 OK`, `400 Bad Request`, `429 Rate Limited` |
 | `/api/units` | `GET` | Cursor-paginated indexed unit projections | Public | `200 OK`, `500 Server Error` |
 

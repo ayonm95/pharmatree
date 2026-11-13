@@ -4,7 +4,6 @@ import demoFixtures from "@/fixtures/demo-fixtures.json";
 import sepoliaUnits from "@/fixtures/sepolia-units.json";
 import { GET as getScanRoute } from "@/app/api/scan/route";
 import { verifyCrockfordCode } from "@/lib/sealVerifier";
-import { isDemoSandboxUnit } from "@/lib/db";
 import { getAppEnv } from "@/lib/env";
 
 const OLD_SEAL_CODES: Record<number, string> = {
@@ -162,18 +161,6 @@ describe("Step 1.11 — Demo Selector from Fixtures & Secret Rotation", () => {
       expect(res.status).toBe(200);
       const json = await res.json();
       expect(json.unitId).toBe("1");
-    });
-
-    it("should identify demo units correctly via isDemoSandboxUnit()", () => {
-      process.env.DEMO_SANDBOX_ENABLED = "true";
-      expect(isDemoSandboxUnit(7)).toBe(true);
-      expect(isDemoSandboxUnit(1)).toBe(true);
-      expect(isDemoSandboxUnit(10)).toBe(true);
-      expect(isDemoSandboxUnit(11)).toBe(false);
-      expect(isDemoSandboxUnit(999)).toBe(false);
-
-      process.env.DEMO_SANDBOX_ENABLED = "false";
-      expect(isDemoSandboxUnit(7)).toBe(false);
     });
   });
 });
