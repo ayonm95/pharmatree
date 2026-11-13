@@ -1,0 +1,692 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { POST as posVerifyPost } from "@/app/api/pos/verify/route";
+import { POST as issueSealPost } from "@/app/api/units/issue-seal/route";
+import { setMockNeonPool, getSealRecord } from "@/lib/db";
+import { registerTenantInMemory, hashApiKey, resetTenantQuotaMemory } from "@/lib/tenantAuth";
+import { resetRateLimitStore } from "@/lib/rateLimit";
+import { ethers } from "ethers";
+
+const VALID_SERIAL_500 = "CD360DWJZHAXPCNRDVF7";
+const VALID_SERIAL_HASH_500 = ethers.keccak256(ethers.toUtf8Bytes(VALID_SERIAL_500));
+
+const VALID_SERIAL_501 = "INTRANSIT501SERIALXX";
+const VALID_SERIAL_HASH_501 = ethers.keccak256(ethers.toUtf8Bytes(VALID_SERIAL_501));
+
+const VALID_SERIAL_502 = "SOLDSPEC502SERIALXX";
+const VALID_SERIAL_HASH_502 = ethers.keccak256(ethers.toUtf8Bytes(VALID_SERIAL_502));
+
+const VALID_SERIAL_503 = "QUARANT503SERIALXX";
+const VALID_SERIAL_HASH_503 = ethers.keccak256(ethers.toUtf8Bytes(VALID_SERIAL_503));
+
+const CONTRACT_A = "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc";
+const CONTRACT_B = "0x1111111111111111111111111111111111111111";
+
+const MANUFACTURER_ADDR = "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537";
+const OWNER_ADDR = "0xe88a5608b536bcc9d557823234baca9a00f2540b";
+const STRANGER_ADDR = "0x9999999999999999999999999999999999999999";
+
+let mockUnitsOnChain: Record<string | number, any> = {};
+
+vi.mock("@/lib/pharmaTree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pharmaTree")>();
+  return {
+    ...actual,
+    getPharmaTreeContract: (target: string, runner?: any) => {
+      return {
+        target,
+        runner,
+        unitCounter: () => Promise.resolve(BigInt(1000)),
+        recalledRoots: (rootId: number) => {
+          if (rootId === 99) return Promise.resolve(true);
+          return Promise.resolve(false);
+        },
+        unitBySerialHash: (hash: string) => {
+          for (const [id, u] of Object.entries(mockUnitsOnChain)) {
+            if (u.serialHash && u.serialHash.toLowerCase() === hash.toLowerCase()) {
+              return Promise.resolve(BigInt(id));
+            }
+          }
+          return Promise.resolve(BigInt(0));
+        },
+        getUnitDetails: (unitId: number | bigint | string) => {
+          const idStr = String(unitId);
+          const u = mockUnitsOnChain[idStr];
+          if (!u) {
+            const err: any = new Error(`execution reverted: Unit does not exist: #${idStr}`);
+            err.shortMessage = "Unit does not exist";
+            return Promise.reject(err);
+          }
+          return Promise.resolve({
+            parentId: BigInt(u.parentId ?? 0),
+            rootId: BigInt(u.rootId ?? idStr),
+            level: BigInt(u.level ?? 4),
+            quantity: BigInt(u.quantity ?? 1),
+            manufacturer: u.manufacturer ?? MANUFACTURER_ADDR,
+            currentOwner: u.currentOwner ?? OWNER_ADDR,
+            pendingReceiver: u.pendingReceiver ?? ethers.ZeroAddress,
+            metadata: u.metadata ?? "Test Drug Amoxicillin 500mg",
+            status: u.status ?? 0,
+            serialHash: u.serialHash ?? VALID_SERIAL_HASH_500,
+            expiry: u.expiry ?? Math.floor(Date.now() / 1000) + 86400 * 365,
+          });
+        },
+      } as unknown as ethers.Contract;
+    },
+  };
+});
+
+describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance Auth", () => {
+  const originalEnv = { ...process.env };
+  const TEST_TENANT_KEY = "pt_live_challenger_key_secret_2026";
+  let inMemoryDbSeals: Record<string, any> = {};
+
+  const mockDbPool: any = {
+    query: vi.fn(async (sql: string, params: any[]) => {
+      const cleanSql = sql.replace(/\s+/g, " ").trim();
+
+      // Scans table
+      if (cleanSql.includes("INSERT INTO scans")) {
+        return {
+          rows: [{ scan_count: 1, first_scan: Math.floor(Date.now() / 1000), last_scan: Math.floor(Date.now() / 1000) }],
+          rowCount: 1,
+        };
+      }
+      if (cleanSql.includes("INSERT INTO scan_logs")) {
+        return { rows: [{ scan_date: new Date().toISOString() }], rowCount: 1 };
+      }
+
+      // SELECT getSealRecord
+      if (cleanSql.includes("SELECT unit_id, verifier, scheme, state")) {
+        const unitId = String(params[0]);
+        const contract = String(params[1]).toLowerCase();
+        const chainId = Number(params[2]);
+        const compositeKey = `${chainId}:${contract}:${unitId}`;
+        const record = inMemoryDbSeals[compositeKey];
+        if (record) {
+          return {
+            rows: [{
+              unit_id: record.unitId,
+              verifier: record.verifier,
+              scheme: record.scheme,
+              state: record.state,
+              failed_attempts: record.failedAttempts,
+              locked_until: record.lockedUntil || null,
+              consumed_at: record.consumedAt || null,
+              chain_id: record.chainId,
+              contract_address: record.contractAddress,
+              serial_hash: record.serialHash,
+            }],
+            rowCount: 1,
+          };
+        }
+        return { rows: [], rowCount: 0 };
+      }
+
+      // INSERT upsertSealRecord
+      if (cleanSql.includes("INSERT INTO seal_secrets")) {
+        const unitId = String(params[0]);
+        const chainId = Number(params[1]);
+        const contract = String(params[2]).toLowerCase();
+        const compositeKey = `${chainId}:${contract}:${unitId}`;
+        const existing = inMemoryDbSeals[compositeKey];
+        const newState = params[6];
+        if (existing && existing.state === "active" && newState === "active") {
+          return { rows: [], rowCount: 0 };
+        }
+        inMemoryDbSeals[compositeKey] = {
+          unitId,
+          chainId,
+          contractAddress: contract,
+          serialHash: params[3],
+          verifier: params[4],
+          scheme: params[5],
+          state: params[6],
+          failedAttempts: params[7],
+          lockedUntil: params[8],
+          consumedAt: params[9],
+        };
+        return { rows: [], rowCount: 1 };
+      }
+
+      // Seal attempts
+      if (cleanSql.includes("INSERT INTO seal_attempts")) {
+        return { rows: [{ failed: 1, locked_until: null }], rowCount: 1 };
+      }
+      if (cleanSql.includes("SELECT failed, locked_until")) {
+        return { rows: [], rowCount: 0 };
+      }
+
+      return { rows: [], rowCount: 0 };
+    }),
+  };
+
+  const failingPool: any = {
+    query: vi.fn().mockRejectedValue(new Error("FATAL: Neon connection terminated abruptly (simulated 100% DB outage)")),
+    connect: vi.fn().mockRejectedValue(new Error("FATAL: Neon connection terminated abruptly (simulated 100% DB outage)")),
+  };
+
+  beforeEach(() => {
+    inMemoryDbSeals = {};
+    mockUnitsOnChain = {};
+    resetRateLimitStore();
+    resetTenantQuotaMemory();
+
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    (process.env as Record<string, string | undefined>).VERCEL_ENV = "production";
+    process.env.DEMO_SANDBOX_ENABLED = "false";
+    process.env.NEXT_PUBLIC_CHAIN_ID = "11155111";
+    process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT = CONTRACT_A;
+    process.env.SEAL_PEPPER = "adversarial-test-pepper-1234567890";
+
+    registerTenantInMemory({
+      id: "tenant-enterprise-main",
+      name: "Enterprise Pharma Corp",
+      apiKeyHash: hashApiKey(TEST_TENANT_KEY),
+      tier: "enterprise",
+      dailyQuota: 50000,
+      allowedVendors: ["*"],
+      status: "active",
+    });
+
+    // Seed unit #500: Active stock on Sepolia
+    mockUnitsOnChain["500"] = {
+      parentId: 0,
+      rootId: 500,
+      level: 4,
+      quantity: 1,
+      manufacturer: MANUFACTURER_ADDR,
+      currentOwner: OWNER_ADDR,
+      pendingReceiver: ethers.ZeroAddress,
+      status: 0, // Active
+      serialHash: VALID_SERIAL_HASH_500,
+      expiry: Math.floor(Date.now() / 1000) + 86400 * 365,
+    };
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    setMockNeonPool(null);
+    resetRateLimitStore();
+    resetTenantQuotaMemory();
+    vi.restoreAllMocks();
+  });
+
+  // =========================================================================
+  // DOMAIN 1: On-Chain Verification Decoupling & DB Outage Resilience
+  // =========================================================================
+  describe("Domain 1: On-Chain Verification Decoupling", () => {
+    it("1.1 should return HTTP 200 with authentic: true, dispensable: true and sealStoreDegraded: true under 100% database outage", async () => {
+      setMockNeonPool(failingPool);
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.101",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serial: VALID_SERIAL_500,
+          vendorAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.authentic).toBe(true);
+      expect(body.dispensable).toBe(true);
+      expect(body.canDispense).toBe(true);
+      expect(body.sealStoreDegraded).toBe(true);
+      expect(body.tamperSealStatus).toBe("unverified");
+      expect(body.tiers.tier1_registered).toBe(true);
+      expect(body.tiers.tier2_unsold).toBe(true);
+      expect(body.tiers.tier3_custodyMatch).toBe(true);
+      expect(body.tiers.tier4_integrity).toBe(true);
+    });
+
+    it("1.2 should return HTTP 200 with authentic: true when Neon pool is null (completely unconfigured in production)", async () => {
+      setMockNeonPool(null);
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.102",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serial: VALID_SERIAL_500,
+          vendorAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.authentic).toBe(true);
+      expect(body.dispensable).toBe(true);
+      expect(body.sealStoreDegraded).toBe(true);
+      expect(body.tamperSealStatus).toBe("unverified");
+    });
+
+    it("1.3 should return null from getSealRecord when 0 rows are returned without throwing DurableStoreUnavailable", async () => {
+      setMockNeonPool(mockDbPool); // Pool returns 0 rows for unsealed unit
+      const rec = await getSealRecord("500", CONTRACT_A, 11155111);
+      expect(rec).toBeNull();
+    });
+
+    it("1.4 should return HTTP 200 with authentic: true, dispensable: true when seal record is missing from database", async () => {
+      setMockNeonPool(mockDbPool); // DB is healthy, but 0 seal rows
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.103",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serial: VALID_SERIAL_500,
+          vendorAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.authentic).toBe(true);
+      expect(body.dispensable).toBe(true);
+      expect(body.tamperSealStatus).toBe("unverified");
+      expect(body.sealStoreDegraded).toBeUndefined(); // Store was reachable
+    });
+
+    it("1.5 should evaluate In-Transit (status 1) correctly under database outage (authentic: true, dispensable: false)", async () => {
+      setMockNeonPool(failingPool);
+      mockUnitsOnChain["501"] = {
+        ...mockUnitsOnChain["500"],
+        status: 1, // IN_TRANSIT
+        serialHash: VALID_SERIAL_HASH_501,
+        pendingReceiver: "0x2222222222222222222222222222222222222222",
+      };
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.104",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 501,
+          serial: VALID_SERIAL_501,
+          vendorAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.authentic).toBe(true);
+      expect(body.dispensable).toBe(false);
+      expect(body.canDispense).toBe(false);
+      expect(body.blockReason).toBe("IN_TRANSIT_PENDING_ACCEPTANCE");
+      expect(body.sealStoreDegraded).toBe(true);
+    });
+
+    it("1.6 should evaluate Sold (status 2) correctly under database outage (authentic: false, dispensable: false)", async () => {
+      setMockNeonPool(failingPool);
+      mockUnitsOnChain["502"] = {
+        ...mockUnitsOnChain["500"],
+        status: 2, // ALREADY_SOLD
+        serialHash: VALID_SERIAL_HASH_502,
+      };
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.105",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 502,
+          serial: VALID_SERIAL_502,
+          vendorAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.authentic).toBe(false);
+      expect(body.dispensable).toBe(false);
+      expect(body.blockReason).toBe("ALREADY_SOLD_REPLAY");
+      expect(body.reason).toBe("ALREADY_SOLD_REPLAY");
+    });
+
+    it("1.7 should evaluate Quarantined (status 3) correctly under database outage (authentic: false, dispensable: false)", async () => {
+      setMockNeonPool(failingPool);
+      mockUnitsOnChain["503"] = {
+        ...mockUnitsOnChain["500"],
+        status: 3, // REJECTED_QUARANTINE
+        serialHash: VALID_SERIAL_HASH_503,
+      };
+
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.106",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 503,
+          serial: VALID_SERIAL_503,
+          vendorAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.authentic).toBe(false);
+      expect(body.dispensable).toBe(false);
+      expect(body.blockReason).toBe("REJECTED_QUARANTINE");
+      expect(body.reason).toBe("REJECTED_TRANSIT");
+    });
+  });
+
+  // =========================================================================
+  // DOMAIN 2: Seal Issuance Authorization & Multi-Contract Table Key
+  // =========================================================================
+  describe("Domain 2: Seal Issuance Authorization & Multi-Contract Isolation", () => {
+    it("2.1 should reject seal issuance with 403 FORBIDDEN when callerAddress is neither manufacturer nor currentOwner", async () => {
+      setMockNeonPool(mockDbPool);
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.110",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serialHash: VALID_SERIAL_HASH_500,
+          callerAddress: STRANGER_ADDR, // Not manufacturer or owner
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.success).toBe(false);
+      expect(body.error).toBe("FORBIDDEN");
+    });
+
+    it("2.2 should reject seal issuance with 403 FORBIDDEN when tenant vendor restriction excludes unit manufacturer and owner", async () => {
+      setMockNeonPool(mockDbPool);
+
+      // Register tenant with specific allowed vendor list that excludes MANUFACTURER_ADDR & OWNER_ADDR
+      registerTenantInMemory({
+        id: "tenant-vendor-restricted",
+        name: "Restricted Distributor",
+        apiKeyHash: hashApiKey("restricted_api_key_777"),
+        tier: "standard",
+        dailyQuota: 100,
+        allowedVendors: ["0x2222222222222222222222222222222222222222"],
+        status: "active",
+      });
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.111",
+          "x-tenant-key": "restricted_api_key_777",
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serialHash: VALID_SERIAL_HASH_500,
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.success).toBe(false);
+      expect(body.error).toBe("FORBIDDEN");
+    });
+
+    it("2.3 should reject seal issuance with 400 SERIAL_HASH_MISMATCH when serialHash does not match on-chain unit", async () => {
+      setMockNeonPool(mockDbPool);
+      const mismatchedHash = ethers.keccak256(ethers.toUtf8Bytes("ATTACKER_MISMATCHED_SERIAL_STRING"));
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.112",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serialHash: mismatchedHash,
+          callerAddress: MANUFACTURER_ADDR,
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.success).toBe(false);
+      expect(body.error).toBe("SERIAL_HASH_MISMATCH");
+    });
+
+    it("2.4 should reject seal issuance with 400 INVALID_SERIAL_HASH on malformed hex strings", async () => {
+      setMockNeonPool(mockDbPool);
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.113",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serialHash: "0x1234abcd_not_64_hex_chars",
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe("INVALID_SERIAL_HASH");
+    });
+
+    it("2.5 should reject seal issuance with 400 ALREADY_SOLD for units with status 2", async () => {
+      setMockNeonPool(mockDbPool);
+      mockUnitsOnChain["504"] = {
+        ...mockUnitsOnChain["500"],
+        status: 2, // ALREADY_SOLD
+      };
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.114",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 504,
+          serialHash: VALID_SERIAL_HASH_500,
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe("ALREADY_SOLD");
+    });
+
+    it("2.6 should reject seal issuance with 400 REJECTED_QUARANTINE for units with status 3", async () => {
+      setMockNeonPool(mockDbPool);
+      mockUnitsOnChain["505"] = {
+        ...mockUnitsOnChain["500"],
+        status: 3, // REJECTED_QUARANTINE
+      };
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.115",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 505,
+          serialHash: VALID_SERIAL_HASH_500,
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe("REJECTED_QUARANTINE");
+    });
+
+    it("2.7 should reject seal issuance with 404 UNIT_NOT_FOUND when unit does not exist on-chain", async () => {
+      setMockNeonPool(mockDbPool);
+
+      const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.116",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 8888, // Does not exist
+          serialHash: VALID_SERIAL_HASH_500,
+        }),
+      });
+
+      const res = await issueSealPost(req);
+      expect(res.status).toBe(404);
+      const body = await res.json();
+      expect(body.error).toBe("UNIT_NOT_FOUND");
+    });
+
+    it("2.8 should enforce single-use idempotency 409 Conflict without leaking the secret", async () => {
+      setMockNeonPool(mockDbPool);
+
+      // First issuance: should succeed with 201
+      const req1 = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.117",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serialHash: VALID_SERIAL_HASH_500,
+          callerAddress: MANUFACTURER_ADDR,
+        }),
+      });
+
+      const res1 = await issueSealPost(req1);
+      expect(res1.status).toBe(201);
+      const body1 = await res1.json();
+      expect(body1.success).toBe(true);
+      expect(body1.secret).toBeDefined();
+      expect(body1.secret).toHaveLength(12);
+
+      // Second issuance: MUST return 409 Conflict
+      const req2 = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.117",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          serialHash: VALID_SERIAL_HASH_500,
+          callerAddress: OWNER_ADDR,
+        }),
+      });
+
+      const res2 = await issueSealPost(req2);
+      expect(res2.status).toBe(409);
+      const body2 = await res2.json();
+      expect(body2.success).toBe(false);
+      expect(body2.error).toBe("ALREADY_ISSUED");
+      expect(body2.secret).toBeUndefined(); // Zero secret leakage
+    });
+
+    it("2.9 should allow same unitId across different contract addresses via composite key (chain_id, contract_address, unit_id)", async () => {
+      setMockNeonPool(mockDbPool);
+
+      // Issuance on CONTRACT_A
+      const reqContractA = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.118",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          contractAddress: CONTRACT_A,
+          serialHash: VALID_SERIAL_HASH_500,
+          callerAddress: MANUFACTURER_ADDR,
+        }),
+      });
+
+      const resA = await issueSealPost(reqContractA);
+      expect(resA.status).toBe(201);
+
+      // Issuance for same unitId 500 on CONTRACT_B: MUST succeed with 201 without collision!
+      const reqContractB = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.119",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 500,
+          contractAddress: CONTRACT_B,
+          serialHash: VALID_SERIAL_HASH_500,
+          callerAddress: MANUFACTURER_ADDR,
+        }),
+      });
+
+      const resB = await issueSealPost(reqContractB);
+      expect(resB.status).toBe(201);
+
+      // Verify both composite records coexist in DB
+      const sealA = await getSealRecord("500", CONTRACT_A, 11155111);
+      const sealB = await getSealRecord("500", CONTRACT_B, 11155111);
+
+      expect(sealA).not.toBeNull();
+      expect(sealB).not.toBeNull();
+      expect(sealA?.contractAddress?.toLowerCase()).toBe(CONTRACT_A.toLowerCase());
+      expect(sealB?.contractAddress?.toLowerCase()).toBe(CONTRACT_B.toLowerCase());
+    });
+  });
+});

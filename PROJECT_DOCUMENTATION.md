@@ -499,16 +499,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **320 passing automated tests** (93 Hardhat contract & invariant tests + 227 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, status gating, environment, error catalog, and evaluator tests across 20 test files):
+The monorepo features **336 passing automated tests** (93 Hardhat contract & invariant tests + 243 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, environment, error catalog, and evaluator tests across 21 test files):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (227 tests)
+# Run frontend API security, tenant auth, and evaluator tests (243 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (320 tests)
+# Run full test suite across both packages (336 tests)
 npm run test:all
 
 # Run linter and type-checking
