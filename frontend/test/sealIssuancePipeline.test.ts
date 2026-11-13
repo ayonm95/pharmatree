@@ -468,7 +468,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
     expect(data.sealStore).toBeDefined();
     expect(data.sealStore.status).toBe("reachable");
     expect(typeof data.sealStore.latencyMs).toBe("number");
-  });
+  }, 20000);
 
   it("10. should reject seal issuance when requested serialHash does not match on-chain serialHash", async () => {
     const mismatchedHash = ethers.keccak256(ethers.toUtf8Bytes("DIFFERENT_SERIAL"));

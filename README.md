@@ -202,10 +202,14 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (327 Automated Tests Passing)
+## 🧪 Testing & Validation (443 Automated Tests Passing)
 
-The monorepo maintains **327 automated tests passing** (93 Hardhat smart contract & invariant tests + 234 Vitest frontend API security, concurrency, evaluator, adversarial resilience & UI/UX tests across 21 test files):
+The monorepo maintains **443 automated tests passing** (93 Hardhat smart contract & invariant tests + 350 Vitest frontend API security, concurrency, evaluator, adversarial resilience & UI/UX tests across 25 test files):
 
+- **Decoupled Consumer Verification & Inspection (`unitNotFoundFix.test.ts`, `verify/page.tsx`, `tierEvaluator.ts`)**: Decoupled on-chain unit inspection from packaging serial requirements; when serial is omitted, full on-chain genesis, custody, and status details are rendered alongside an unverified packaging serial badge rather than clearing state or failing with `UNIT_NOT_FOUND`; added optional packaging serial input field in verification search UI.
+- **Bare Keccak256 Serial Hash Fallback (`unitNotFoundFix.test.ts`, `pos/verify/route.ts`, `tierEvaluator.ts`)**: Automatic bare UTF-8 hash fallback matching on `unitBySerialHash` for GS1 scans when units were minted with bare serial hashes, preventing false 404s on physical barcode sweeps while strictly conserving anti-probing cryptographic validation.
+- **Zero Data Leakage & Universal Error Sanitization (`errorSanitizer.ts`)**: Universal error sanitization utility `sanitizeErrorMessage` redacting RPC URLs, Postgres DB URIs, private keys, and local file paths across all API endpoints (`verify`, `scan`, `sell`, `units`, `seal/reset`), with clean constant fallbacks in production; masked plaintext serials in `GET /api/units`.
+- **Adversarial Stress & Sepolia Oracle Parity (`adversarialStressChallenger1.test.ts`, `adversarialSepoliaOracleChallenger2.test.ts`)**: 86 adversarial stress, boundary, negative, and live Sepolia hash oracle tests confirming timing equalization (250ms uniform rejection latency), forged serial rejection, tamper PIN validation, and live fixture parity across all 10 Sepolia units.
 - **Consumer Degraded Mode & PostgreSQL Integration (`consumerDegradedVerification.test.ts`)**: Decoupled consumer tier verification verifying that under 100% database outage `/api/pos/verify` returns `authentic: true, dispensable: true, sealStoreDegraded: true`, correctly mapping to warning status "On-Chain Verified (Tier 5 Store Offline)" rather than claiming 100% genuine; verifies unprovisioned legacy units return `tamperSealStatus: "not_provisioned"` without triggering siren alarms; and validates composite primary key `(chain_id, contract_address, unit_id)` upsert and multi-contract isolation.
 - **Decoupled Verification & Standardized Error Catalog (`failClosed.test.ts`, `errorCatalog.test.ts`, `env.test.ts`)**: Decoupled on-chain verification (Tiers 1-4) from database availability in `/api/pos/verify`; DB outages or missing seal rows flag `sealStoreDegraded: true` and return HTTP 200 with `authentic: true, dispensable: true` for active Sepolia stock, eliminating 503 verification failures; unified `errorCatalog.ts` with standardized error codes, HTTP statuses, and client remediation; multi-contract composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`; on-chain manufacturer authentication and serialHash validation in `issue-seal`; complete removal of demo sandbox endpoints and client bypasses.
 - **Server-Side Seal Issuance Pipeline & Tamper Durability (`sealIssuancePipeline.test.ts`)**: Server-side `POST /api/units/issue-seal` endpoint generating 12-character Crockford Base32 secrets via CSPRNG (`crypto.randomBytes`), computing domain-separated HMAC v2 verifiers, and atomically persisting into PostgreSQL `seal_secrets`; idempotent conflict handling (`WHERE seal_secrets.state <> 'active'`) preventing silent overwrites of printed labels; write-once / print-once security (POST returns secret once; GET blocked with 405 Method Not Allowed); client cache demotion ensuring newly minted units (Unit #11+) immediately have backing database rows, permanently resolving the Unit #11 503 error class; removal of weak `Math.random()` fallbacks in `serial.ts` enforcing strict CSPRNG error-throws; and `/api/health` seal store reachability ping and round-trip latency instrumentation.
@@ -224,10 +228,10 @@ The monorepo maintains **327 automated tests passing** (93 Hardhat smart contrac
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run frontend API security, concurrency, evaluator, and UI/UX tests (234 tests)
+# Run frontend API security, concurrency, evaluator, and UI/UX tests (350 tests)
 npm run test:frontend
 
-# Run full monorepo test suite (327 tests)
+# Run full monorepo test suite (443 tests)
 npm run test:all
 
 # Run linter and type-checking

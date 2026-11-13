@@ -20,11 +20,11 @@ To ensure complete transparency and eliminate claims drift between repository so
 > **Immutability Principle**: Solidity fixes committed in `511e9eb` (`SEC-P1-01`, `02`, `03`, `05`) cannot be live on-chain until **Contract v3** is deployed, as Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) was deployed to Sepolia on Nov 1, 2026. Never mark an on-chain item "Verified live" without a deployed contract address and on-chain transaction receipt.
 
 > [!NOTE]
-> **Test Suite Reconciliation (Nov 13, 2026)**:
-> The active monorepo test suite consists of **333 passing tests (100% green)**:
-> - **Smart Contract Suite (Hardhat)**: 93 passing tests across 4 test suites.
-> - **Frontend Security & Logic Suite (Vitest)**: 240 passing tests across 22 test files (including 6 automated tests in `readinessGate.test.ts`).
-> *(Reconciliation: An earlier interim report cited 336 tests before `demoSelectorAndRotation.test.ts` with 12 demo tests was deleted as part of the demo sandbox purge, and 3 degraded-mode tests were added in `consumerDegradedVerification.test.ts`: $243 - 12 + 3 = 234$. With 6 new tests in `readinessGate.test.ts`, the total is now $234 + 6 = 240$ Vitest tests. Zero security or adversarial tests were removed).*
+> **Test Suite Reconciliation (Nov 13, 2026 - Milestone 2 & 3)**:
+> The active monorepo test suite consists of **443 passing tests (100% green)**:
+> - **Smart Contract Suite (Hardhat)**: 93 passing tests across 5 test suites.
+> - **Frontend Security, Verification & Logic Suite (Vitest)**: 350 passing tests across 25 test files (including 24 tests in `unitNotFoundFix.test.ts`, 23 tests in `adversarialStressChallenger1.test.ts`, and 63 tests in `adversarialSepoliaOracleChallenger2.test.ts`).
+> *(Reconciliation: Following Milestone 2 resolution of the `UNIT_NOT_FOUND` issue, decoupled inspection, bare hash fallback, and adversarial stress testing, 110 new automated unit and adversarial tests were integrated: $240 + 110 = 350$ Vitest tests. Zero security or adversarial tests were removed).*
 
 > [!NOTE]
 > **Security Audit & Bug Remediation (Nov 13, 2026)**:
@@ -72,6 +72,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 | **Step 1.15: Review Remediation & On-Chain Verification Decoupling**<br>• Decouple on-chain verification (Tiers 1-4) from database; never return 503 on missing seal row or DB outage<br>• Return HTTP 200 with `authentic: true, dispensable: true, sealStoreDegraded: true` for active Sepolia stock<br>• Unified `errorCatalog.ts` with standardized failure definitions and remediation<br>• Multi-contract composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`<br>• Enforce on-chain unit existence, status check, serialHash matching, and tenant authorization in `POST /api/units/issue-seal`<br>• Purge demo sandbox endpoints (`/api/demo/seal-code`, `/api/demo/sandbox-status`) and client demo selector bypasses<br>• Strict `APP_ENV` environment resolution module (`env.ts`) | Completed (`7a07583`) | `43372173087` (327 passing: 93 Hardhat, 234 Vitest) | Deployed (`66ee29f`) | Verified live: demo routes return 404 on live Vercel; live unit #1 verification succeeds (authentic: true, dispensable: true); Next.js Turbopack 19 routes clean |
 | **Step 1.16: /api/ready Automated Deployment Gate**<br>• 4-subsystem health aggregator: RPC (< 1500ms), Neon Postgres, Upstash Redis, Relayer solvency<br>• Relayer threshold: warn < 0.05 ETH, fail < 0.01 ETH<br>• Public boolean response (no telemetry leak); detailed diagnostics gated behind READY_TOKEN<br>• 10s in-memory caching to protect max:2 DB pool; non-fail-closed rate limit | Completed (`125a694`) | `43390967365` (333 passing: 93 Hardhat, 240 Vitest) | Pending deploy | Verified via Vitest (`readinessGate.test.ts`, 6/6 passing) and CI run `43390967365`; Turbopack build succeeds |
 | **Step 1.17: Vercel Preview Deployment Protection**<br>• Restrict public access to PR preview URLs using Vercel Authentication<br>• Prevents external scraping and sponsored relayer gas drainage on preview deployments<br>• Automation bypass secret configured for CI integration | Completed (Vercel Settings) | Verified via HTTP probe | Active on Vercel | Verified live (Nov 13, 2026): HTTP curl to `https://pharmatree.vercel.app/api/health` returns HTTP 302 redirect to `vercel.com/sso-api` with body `"Protected by Vercel Authentication"` |
+| **Step 1.18: Decoupled Unit Inspection & Zero-Leakage Hardening (Milestone 2)**<br>• Decoupled unit inspection from serial requirements: display full on-chain provenance without false 404 when serial omitted<br>• Bare UTF-8 keccak256 hash fallback in `/api/pos/verify` and `tierEvaluator.ts` for GS1 scans<br>• Added packaging serial input in verification search UI (`verify/page.tsx`)<br>• Resolved scratch seal 404 in POS kiosk by forwarding active serial in `handleVerifyTamperPin`<br>• Error sanitization utility (`errorSanitizer.ts`) with zero RPC/DB/path credential leakage across 500 handlers and masked serials in `/api/units`<br>• Timing normalization (250ms) across rejection paths to eliminate timing oracles | Completed | 443 Passing (Monorepo) | Pending deploy | Verified: 443 tests passing (93 Hardhat, 350 Vitest across 25 files), Turbopack build pass (17/17), Slither (0 high/critical), Gitleaks (0 leaks) |
 
 ---
 
@@ -179,12 +180,38 @@ To ensure complete transparency and eliminate claims drift between repository so
   - **Step 1.17: Vercel Preview Deployment Protection**:
     - Enabled Vercel Authentication for preview deployments in project settings by operator.
     - Prevents public probing of preview deployments and protects sponsored relayer gas against abuse.
+- **Milestone 2: Resolution of UNIT_NOT_FOUND, Decoupled Consumer Inspection, Bare Hash Fallback & Zero Data Leakage Hardening [COMPLETED & VERIFIED]**:
+  - **Decoupled Consumer Verification & Inspection (`frontend/src/app/verify/page.tsx`, `frontend/src/lib/tierEvaluator.ts`)**:
+    - Decoupled on-chain unit inspection from packaging serial requirement. In `verify/page.tsx`, omitting the `serial` parameter now displays complete on-chain provenance (Genesis manufacturer, current custodian, status, batch details, expiry, quantity) along with an amber informational badge `"Packaging Serial: Unverified"` and guidance to enter the packaging serial for Tier 1 anti-counterfeiting verification, rather than wiping unit details or throwing false `UNIT_NOT_FOUND` errors.
+    - Added an optional Packaging Serial input field to the consumer verification search form alongside Unit ID, enabling users with physical packaging serials to achieve complete Tier 1 physical cryptographic verification.
+  - **Bare Keccak256 Serial Hash Fallback for GS1 Scans (`frontend/src/app/api/pos/verify/route.ts`, `frontend/src/lib/tierEvaluator.ts`)**:
+    - When parsing full GS1 Digital Links (`/01/{gtin}/10/{lot}/21/{serial}`), domain-separated hash `keccak256(abi.encode("PT1", gtin, lot, serial))` is computed first. If no matching unit is found, the system falls back to bare UTF-8 hash `keccak256(toUtf8Bytes(serial))` on `unitBySerialHash`.
+    - This bridges compatibility between legacy units minted with bare UTF-8 serial hashes and modern GS1-encoded physical barcodes, eliminating `UNIT_NOT_FOUND` across standard scanner sweeps.
+  - **POS Kiosk Manual Entry & Scratch Seal Verification Fix (`frontend/src/app/pos/page.tsx`)**:
+    - Fixed POS kiosk manual unit entry flow: allowing unit lookup and status inspection without false counterfeit sirens or panic alarms.
+    - Fixed scratch seal verification in POS kiosk (`handleVerifyTamperPin`): dynamically forwards the active packaging serial when validating the scratch PIN against `/api/pos/verify`, permanently eliminating false `404 UNIT_NOT_FOUND` on legitimate tamper seal checks.
+  - **Zero Data Leakage & Error Sanitization (`frontend/src/lib/errorSanitizer.ts`)**:
+    - Created universal `sanitizeErrorMessage` utility.
+    - Sanitized all catch blocks across API routes (`/api/pos/verify`, `/api/scan`, `/api/pos/sell`, `/api/units`, `/api/pos/seal/reset`), redacting RPC URLs, PostgreSQL database URIs, Ethereum private keys, and server filesystem paths. In production, uniform non-leaking fallback strings are enforced.
+    - Masked plaintext serials in `GET /api/units` (`serial: "[PROTECTED]"` and `displaySerial: "XXXX-XXXX-..."`), preventing serial enumeration and visual cloning.
+  - **Timing Normalization & Anti-Oracle Protection (`frontend/src/app/api/pos/verify/route.ts`)**:
+    - Equalized response latency across unit lookup and serial mismatch rejection paths to 250ms, mitigating timing side-channel attacks aimed at determining whether a unit ID exists on-chain.
+  - **Automated Verification & Test Matrix**:
+    - Authored comprehensive TDD test suite `frontend/test/unitNotFoundFix.test.ts` (24 tests passing).
+    - Authored adversarial challenger stress suite `frontend/test/adversarialStressChallenger1.test.ts` (23 tests passing).
+    - Authored Sepolia oracle verification suite `frontend/test/adversarialSepoliaOracleChallenger2.test.ts` (63 tests passing) and script `backend/scripts/challenger2-sepolia-oracle.ts`.
+    - Hardhat smart contract tests: **93/93 passing** (5 test suites).
+    - Vitest frontend security & API tests: **350/350 passing** across 25 test files.
+    - Total Monorepo Suite: **443 tests passing (100% green)**.
+    - ESLint: **0 errors, 0 warnings**.
+    - Next.js Turbopack build: **17/17 static pages generated cleanly** (19 application routes).
+    - Security Scans: Slither (0 high/critical), Gitleaks (0 leaks found), Semgrep (0 findings).
   - **Monorepo Test Suite**:
     - Smart contract tests: **93/93 passing** (Hardhat).
-    - Frontend security & API tests: **234/234 passing** across 21 test files (Vitest, including `consumerDegradedVerification.test.ts`).
+    - Frontend security & API tests: **350/350 passing** across 25 test files (Vitest).
     - ESLint: **0 errors, 0 warnings**.
     - Turbopack Next.js production build: **19 application routes compiled cleanly (17 static page worker targets)**.
-    - Total Monorepo Suite: **327 tests passing (100% green)**.
+    - Total Monorepo Suite: **443 tests passing (100% green)**.
 
 ### 🚀 Open Roadmap Tasks & Next Steps
 

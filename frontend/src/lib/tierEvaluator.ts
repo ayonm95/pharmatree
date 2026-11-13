@@ -50,6 +50,8 @@ export interface EvaluateTiersResult {
   };
   diversionDetected: boolean;
   tamperSealStatus: "verified" | "unverified" | "invalid" | "consumed" | "locked" | "not_required" | "unavailable" | "not_provisioned";
+  packagingSerialVerified?: boolean;
+  serialVerified?: boolean;
 }
 
 /**
@@ -134,6 +136,9 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
   // Tier 1c: Serial verification (Anti-Enumeration & Forgery Prevention)
   // If unit has a registered serialHash, require correct matching serial.
   // Missing or wrong serial returns the exact same UNIT_NOT_FOUND response as a non-existent unit.
+  let isSerialValid = false;
+  let packagingSerialVerified = false;
+
   if (
     unit.serialHash &&
     unit.serialHash !== ethers.ZeroHash &&
@@ -142,43 +147,50 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     const raw = typeof serial === "string" ? serial.trim() : "";
     const normalized = raw.toUpperCase().replace(/[\s-]+/g, "");
 
-    const hasGtinOrLot = Boolean(input.gtin || input.lot);
     const domainHash = input.gtin && input.lot ? computeSerialHash(input.gtin, input.lot, raw) : null;
 
-    let isSerialValid = false;
     if (raw.length > 0) {
+      const bareMatch =
+        ethers.keccak256(ethers.toUtf8Bytes(normalized)) === unit.serialHash ||
+        ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash;
+
       if (domainHash !== null && domainHash === unit.serialHash) {
         isSerialValid = true;
-      } else if (!hasGtinOrLot) {
-        // Bare hash permitted if neither gtin nor lot was provided and hash matches
-        const isBareMatch =
-          ethers.keccak256(ethers.toUtf8Bytes(normalized)) === unit.serialHash ||
-          ethers.keccak256(ethers.toUtf8Bytes(raw)) === unit.serialHash;
-        if (isBareMatch) {
-          isSerialValid = true;
-        }
+      } else if (bareMatch) {
+        isSerialValid = true;
       }
     }
 
-    if (!isSerialValid) {
-      return {
-        authentic: false,
-        dispensable: false,
-        blockReason: "UNIT_NOT_FOUND",
-        tierFailed: 1,
-        reason: "UNIT_NOT_FOUND",
-        message: "Unit details could not be retrieved for the specified identifier or serial.",
-        tiers: {
-          tier1_registered: false,
-          tier2_unsold: false,
-          tier3_custodyMatch: false,
-          tier4_integrity: false,
-          tier5_tamperValid: false,
-        },
-        diversionDetected: false,
-        tamperSealStatus: "unverified",
-      };
+    if (isSerialValid) {
+      packagingSerialVerified = true;
+    } else {
+      // In consumer inspection mode, if serial was omitted (raw is empty), allow inspection of authentic unit
+      if (audience === "consumer" && raw.length === 0) {
+        packagingSerialVerified = false;
+      } else {
+        return {
+          authentic: false,
+          dispensable: false,
+          blockReason: "UNIT_NOT_FOUND",
+          tierFailed: 1,
+          reason: "UNIT_NOT_FOUND",
+          message: "Unit details could not be retrieved for the specified identifier or serial.",
+          tiers: {
+            tier1_registered: false,
+            tier2_unsold: false,
+            tier3_custodyMatch: false,
+            tier4_integrity: false,
+            tier5_tamperValid: false,
+          },
+          diversionDetected: false,
+          tamperSealStatus: "unverified",
+          packagingSerialVerified: false,
+          serialVerified: false,
+        };
+      }
     }
+  } else {
+    packagingSerialVerified = true;
   }
 
   // 2. Tier 2: Double-Dispensing & Replay Check (Status Sold == 2)
@@ -323,6 +335,8 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
         message = "Unit in transit: Pending delivery acceptance by the designated recipient. It cannot be dispensed.";
       }
     }
+  } else if (!packagingSerialVerified) {
+    message = "Unit verified on-chain. Packaging serial unverified: scan packaging barcode or enter serial to verify individual tamper-proof packaging.";
   }
 
   // 5. Tier 5: Tamper Seal Verification
@@ -369,6 +383,12 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     if (diversionDetected) {
       dispensable = false;
       blockReason = "CUSTODY_DIVERSION";
+    } else if (!packagingSerialVerified) {
+      dispensable = false;
+      blockReason = "UNVERIFIED_SERIAL";
+    } else if (tamperSealStatus === "locked") {
+      dispensable = false;
+      blockReason = "SEAL_LOCKED";
     } else {
       dispensable = true;
       blockReason = null;
@@ -394,5 +414,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     },
     diversionDetected,
     tamperSealStatus,
+    packagingSerialVerified,
+    serialVerified: packagingSerialVerified,
   };
 }

@@ -22,6 +22,7 @@ import { verifyUnitSeal } from "@/lib/sealVerifier";
 import { normalizeSerial, computeSerialHash } from "@/lib/serial";
 import { resolveTenantFromHeaders } from "@/lib/tenantAuth";
 import { getAppEnv } from "@/lib/env";
+import { sanitizeErrorMessage } from "@/lib/errorSanitizer";
 
 export async function POST(req: NextRequest) {
   // Rate limiting: 120 verification queries/min per IP
@@ -62,6 +63,15 @@ export async function POST(req: NextRequest) {
     rateHeaders["X-Tenant-Tier"] = tenantResolution.tenant.tier;
   }
 
+  const startTime = Date.now();
+  const equalizeTiming = async (minMs = 250) => {
+    const target = process.env.NODE_ENV === "test" ? 5 : minMs;
+    const elapsed = Date.now() - startTime;
+    if (elapsed < target) {
+      await new Promise((resolve) => setTimeout(resolve, target - elapsed));
+    }
+  };
+
   try {
     const body = await req.json();
     const rawVendor = typeof body.vendorAddress === "string" ? body.vendorAddress.trim() : "";
@@ -72,21 +82,24 @@ export async function POST(req: NextRequest) {
     const ip = getClientIp(req);
     const contract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, readonlyProvider);
 
-    const uniform404 = () => NextResponse.json(
-      {
-        authentic: false,
-        tierFailed: 1,
-        reason: "UNIT_NOT_FOUND",
-        message: "Unit details could not be retrieved for the specified identifier or serial.",
-      },
-      {
-        status: 404,
-        headers: {
-          ...rateHeaders,
-          "Cache-Control": "no-store, no-cache, must-revalidate",
+    const uniform404 = async () => {
+      await equalizeTiming();
+      return NextResponse.json(
+        {
+          authentic: false,
+          tierFailed: 1,
+          reason: "UNIT_NOT_FOUND",
+          message: "Unit details could not be retrieved for the specified identifier or serial.",
         },
-      }
-    );
+        {
+          status: 404,
+          headers: {
+            ...rateHeaders,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+          },
+        }
+      );
+    };
 
     let unitId = parseSafePositiveInt(body.unitId);
     let computedSerialHash: string | null = null;
@@ -102,11 +115,22 @@ export async function POST(req: NextRequest) {
 
     if (computedSerialHash) {
       try {
-        const onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
+        let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
+        // Fallback: If domain hash did not match on-chain unit, try bare hash for seeded/legacy units
+        if (onChainUnitId === BigInt(0) && rawSerial) {
+          const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
+          const rawBareHash = ethers.keccak256(ethers.toUtf8Bytes(rawSerial));
+          if (bareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
+            onChainUnitId = await contract.unitBySerialHash(bareHash);
+          }
+          if (onChainUnitId === BigInt(0) && rawBareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
+            onChainUnitId = await contract.unitBySerialHash(rawBareHash);
+          }
+        }
         if (unitId) {
           // If both id and serial are given and disagree, return the same uniform 404
           if (onChainUnitId > BigInt(0) && BigInt(unitId) !== onChainUnitId) {
-            return uniform404();
+            return await uniform404();
           }
         } else if (onChainUnitId > BigInt(0)) {
           unitId = Number(onChainUnitId);
@@ -117,7 +141,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!unitId) {
-      return uniform404();
+      return await uniform404();
     }
 
     // 1. Check unit counter on-chain
@@ -142,7 +166,7 @@ export async function POST(req: NextRequest) {
       } catch (scanErr) {
         console.warn("Scan telemetry error for unregistered unit:", scanErr);
       }
-      return uniform404();
+      return await uniform404();
     }
 
     // 2. Fetch on-chain unit details
@@ -251,7 +275,7 @@ export async function POST(req: NextRequest) {
 
     // Uniform 404 for missing unit or wrong/missing serial on serialized units (zero info leak)
     if (evalResult.reason === "UNIT_NOT_FOUND") {
-      return uniform404();
+      return await uniform404();
     }
 
     if (!evalResult.authentic) {
@@ -337,7 +361,7 @@ export async function POST(req: NextRequest) {
       {
         authentic: false,
         error: "INTERNAL_ERROR",
-        message: err.message || "Failed to verify unit on-chain",
+        message: sanitizeErrorMessage(err, "Failed to verify unit on-chain"),
       },
       { status: 500, headers: rateHeaders }
     );

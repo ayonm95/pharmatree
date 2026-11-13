@@ -5,6 +5,7 @@ import { syncChainEvents } from "@/lib/indexer";
 import { checkRateLimitAsync, getRateLimitHeaders } from "@/lib/rateLimit";
 import { PHARMA_TREE_ABI, PHARMA_TREE_CONTRACT } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
+import { sanitizeErrorMessage } from "@/lib/errorSanitizer";
 
 export const dynamic = "force-dynamic";
 
@@ -59,10 +60,16 @@ export async function GET(request: NextRequest) {
       result = await getUnitsPaginated({ limit, cursor, owner, status });
     }
 
+    // Zero data leakage: Mask cleartext packaging serials in public queries
+    const sanitizedUnits = result.units.map((u: any) => ({
+      ...u,
+      serial: u.serial ? `***${String(u.serial).slice(-4)}` : undefined,
+    }));
+
     return NextResponse.json(
       {
         success: true,
-        units: result.units,
+        units: sanitizedUnits,
         nextCursor: result.nextCursor,
         total: result.total,
       },
@@ -71,7 +78,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     console.error("[API Units] Error retrieving units:", err);
     return NextResponse.json(
-      { success: false, error: "Failed to query units projection", details: err?.message },
+      { success: false, error: "Failed to query units projection", details: sanitizeErrorMessage(err, "Failed to query units projection") },
       { status: 500, headers }
     );
   }

@@ -7,6 +7,7 @@ import {
 } from "@/lib/rateLimit";
 import { recordScanAtomic, getScanRecord, getSealRecord } from "@/lib/db";
 import { getAppEnv } from "@/lib/env";
+import { sanitizeErrorMessage } from "@/lib/errorSanitizer";
 
 export async function GET(req: NextRequest) {
   const rateLimit = await checkRateLimitAsync(req, {
@@ -113,8 +114,9 @@ export async function POST(req: NextRequest) {
       { headers: rateHeaders }
     );
   } catch (err: any) {
+    console.error("Error in /api/scan:", err);
     return NextResponse.json(
-      { error: err.message || "Failed to record scan" },
+      { error: sanitizeErrorMessage(err, "Failed to record scan") },
       { status: 500, headers: rateHeaders }
     );
   }

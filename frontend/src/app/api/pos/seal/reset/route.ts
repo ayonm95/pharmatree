@@ -15,6 +15,7 @@ import {
 import { resetSealLock } from "@/lib/sealVerifier";
 import { saveUnitEvent } from "@/lib/db";
 import { consumeResetNonce } from "@/lib/tenantAuth";
+import { sanitizeErrorMessage } from "@/lib/errorSanitizer";
 
 export async function POST(req: NextRequest) {
   const rateLimit = checkRateLimit(req, {
@@ -235,7 +236,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: "INTERNAL_ERROR",
-        message: err.message || "Failed to reset seal lockout.",
+        message: sanitizeErrorMessage(err, "Failed to reset seal lockout."),
       },
       { status: 500, headers: rateHeaders }
     );

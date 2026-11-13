@@ -11,6 +11,7 @@ import {
 } from "@/lib/pharmaTree";
 import { normalizeSerial, generateSecureSerial } from "@/lib/sealVerifier";
 import { computeSerialHash } from "@/lib/serial";
+import { sanitizeErrorMessage } from "@/lib/errorSanitizer";
 import { getReadonlyProvider } from "@/lib/rpc";
 import {
   checkRateLimitAsync,
@@ -60,8 +61,11 @@ async function executeWithNonceRetry<T>(
       if (isNonceCollision && attempt < maxRetries) {
         const jitterMs = 300 + Math.floor(Math.random() * 500) * attempt;
         console.warn(
-          `[Relayer] Nonce collision detected (attempt ${attempt}/${maxRetries}), retrying in ${jitterMs}ms:`,
-          err.message
+          "[Relayer] Nonce collision detected (attempt %d/%d), retrying in %dms",
+          attempt,
+          maxRetries,
+          jitterMs,
+          err?.message
         );
         await new Promise((res) => setTimeout(res, jitterMs));
         continue;
@@ -450,9 +454,11 @@ export async function POST(req: NextRequest) {
       }
 
       let isSerialValid = Boolean(computedSerialHash && computedSerialHash === serialHash);
-      if (!isSerialValid && body.serial && !body.gtin && !body.lot) {
-        const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(String(body.serial))));
-        if (bareHash === serialHash) {
+      if (!isSerialValid && body.serial) {
+        const raw = String(body.serial).trim();
+        const bareNormalizedHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(raw)));
+        const bareRawHash = ethers.keccak256(ethers.toUtf8Bytes(raw));
+        if (bareNormalizedHash === serialHash || bareRawHash === serialHash) {
           isSerialValid = true;
         }
       }
@@ -938,7 +944,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: txBroadcasted ? "ON_CHAIN_REVERT" : "TRANSACTION_FAILED",
-        message: err.reason || err.message || "Failed to broadcast dispensing transaction to Sepolia.",
+        message: sanitizeErrorMessage(err, "Failed to broadcast dispensing transaction to Sepolia."),
       },
       { status: 500, headers: rateHeaders }
     );

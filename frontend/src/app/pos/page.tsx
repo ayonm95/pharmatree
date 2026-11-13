@@ -237,15 +237,16 @@ export default function VendorPosPage() {
         const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
         if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
 
+        const effectiveAudience = activeSerial ? "pos" : "consumer";
         const res = await fetch("/api/pos/verify", {
           method: "POST",
           headers: reqHeaders,
           body: JSON.stringify({
             unitId: numId,
-            serial: activeSerial,
+            serial: activeSerial || undefined,
             scratchSecret: activeSecret || undefined,
             vendorAddress: activeVendorAddress,
-            audience: "pos",
+            audience: effectiveAudience,
           }),
         });
 
@@ -291,6 +292,22 @@ export default function VendorPosPage() {
               title: data.unit?.metadata || `Unit #${numId}`,
               timestamp: now,
               details: `Stock Active: ${data.unit?.quantity} units. Owner: ${formatAddress(data.unit?.currentOwner || "")}`,
+            },
+            ...prev.slice(0, 19),
+          ]);
+        } else if (data.authentic && !activeSerial) {
+          // Unit inspected on-chain without packaging serial: authentic stock unit, prompt for serial before dispensing
+          if (soundEnabled) playClickSound();
+          triggerHaptic(40);
+
+          setScanHistory((prev) => [
+            {
+              id: `${now}-${numId}`,
+              unitId: numId,
+              type: "NOTICE",
+              title: data.unit?.metadata || `Unit #${numId}`,
+              timestamp: now,
+              details: `On-chain verified. Packaging serial unverified: scan packaging DataMatrix or enter serial to dispense.`,
             },
             ...prev.slice(0, 19),
           ]);
@@ -653,14 +670,16 @@ export default function VendorPosPage() {
       const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
       if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
 
+      const pinSerial = scannedSerial || (currentVerification.unit as any)?.serial || undefined;
       const res = await fetch("/api/pos/verify", {
         method: "POST",
         headers: reqHeaders,
         body: JSON.stringify({
           unitId: currentVerification.unit.id,
           scratchSecret: scratchSecret.trim(),
+          serial: pinSerial,
           vendorAddress: activeVendorAddress,
-          audience: "pos",
+          audience: pinSerial ? "pos" : "consumer",
         }),
       });
       const data = await res.json();

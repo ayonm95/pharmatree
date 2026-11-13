@@ -18,7 +18,7 @@ import { CopyableHash } from "@/components/ui/CopyableHash";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatAddress, formatDate } from "@/lib/format";
 import { playBeepSuccess, playSirenAlarm } from "@/lib/audio-alerts";
-import { getKnownSerial } from "@/lib/clientUnits";
+import { getKnownSerial, saveKnownSerial } from "@/lib/clientUnits";
 import {
   AlertTriangle,
   XCircle,
@@ -54,10 +54,13 @@ type UnitRecord = {
   status: number;
   quantity: string;
   metadata: string;
+  serial?: string;
   serialHash?: string;
   expiry?: number;
   isRecalled?: boolean;
   isExpired?: boolean;
+  packagingSerialVerified?: boolean;
+  packagingSerialProvided?: boolean;
 };
 
 export interface DemoFixture {
@@ -95,6 +98,7 @@ function VerifyContent() {
   const initialId = searchParams.get("id") || searchParams.get("unitId") || "1";
 
   const [inputUnitId, setInputUnitId] = useState(initialId);
+  const [inputSerial, setInputSerial] = useState(searchParams.get("serial") || "");
   const [activeUnitId, setActiveUnitId] = useState(initialId);
   const [unit, setUnit] = useState<UnitRecord | null>(null);
   const [lineage, setLineage] = useState<UnitRecord[]>([]);
@@ -303,29 +307,46 @@ function VerifyContent() {
         const localSerial = typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null;
         const effectiveSerial = serialParam !== null ? serialParam : (localSerial || "");
 
-        // Uniform 404 anti-enumeration defense: If unit has a registered serialHash, require correct matching serial
+        // Uniform anti-enumeration defense & inspection mode:
+        let packagingSerialVerified = false;
+        let packagingSerialProvided = false;
+
         if (
           onChainSerialHash &&
           onChainSerialHash !== ethers.ZeroHash &&
           onChainSerialHash !== "0x0000000000000000000000000000000000000000000000000000000000000000"
         ) {
-          const rawSerial = typeof effectiveSerial === "string" ? effectiveSerial : "";
+          const rawSerial = typeof effectiveSerial === "string" ? effectiveSerial.trim() : "";
           const normalized = normalizeSerial(rawSerial);
           const gtinParam = searchParams.get("gtin") || "";
           const lotParam = searchParams.get("lot") || "";
           const domainHash = gtinParam && lotParam ? computeSerialHash(gtinParam, lotParam, rawSerial) : null;
           const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
+          const bareRawHash = ethers.keccak256(ethers.toUtf8Bytes(rawSerial));
 
-          const isSerialValid =
-            normalized.length > 0 &&
-            (domainHash === onChainSerialHash || bareHash === onChainSerialHash);
+          if (normalized.length > 0) {
+            packagingSerialProvided = true;
+            const isSerialValid =
+              domainHash === onChainSerialHash ||
+              bareHash === onChainSerialHash ||
+              bareRawHash === onChainSerialHash;
 
-          if (!isSerialValid) {
-            setError(`Unit #${activeUnitId} was not found on the blockchain.`);
-            setUnit(null);
-            setLoading(false);
-            return;
+            if (isSerialValid) {
+              packagingSerialVerified = true;
+            } else {
+              setError(`Packaging serial number does not match registered unit #${activeUnitId}. Possible counterfeit packaging.`);
+              setUnit(null);
+              setLoading(false);
+              return;
+            }
+          } else {
+            // Omitted packaging serial in consumer inspection mode: render authentic unit details with unverified packaging indicator
+            packagingSerialProvided = false;
+            packagingSerialVerified = false;
           }
+        } else {
+          packagingSerialProvided = true;
+          packagingSerialVerified = true;
         }
 
         // Check recall status on root
@@ -349,10 +370,13 @@ function VerifyContent() {
           status: Number(detail[6]),
           quantity: String(detail[7]),
           metadata: detail[8],
+          serial: effectiveSerial || undefined,
           serialHash: onChainSerialHash,
           expiry: onChainExpiry,
           isRecalled,
           isExpired,
+          packagingSerialVerified,
+          packagingSerialProvided,
         };
 
         // 2. Recursive Lineage Resolution: traverse up the parent tree
@@ -635,6 +659,20 @@ function VerifyContent() {
     e.preventDefault();
     const cleanId = inputUnitId.trim();
     if (cleanId && !isNaN(Number(cleanId))) {
+      const cleanSerial = inputSerial.trim();
+      if (cleanSerial && typeof window !== "undefined") {
+        saveKnownSerial(Number(cleanId), cleanSerial);
+      }
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("id", cleanId);
+        if (cleanSerial) {
+          url.searchParams.set("serial", cleanSerial);
+        } else {
+          url.searchParams.delete("serial");
+        }
+        window.history.replaceState({}, "", url.toString());
+      } catch {}
       setActiveUnitId(cleanId);
     }
   };
@@ -645,7 +683,8 @@ function VerifyContent() {
     setSealVerifying(true);
     setSealMessage(null);
     try {
-      const serialParam = searchParams.get("serial") || undefined;
+      const localSerial = typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null;
+      const serialParam = searchParams.get("serial") || localSerial || unit?.serial || undefined;
       const res = await fetch("/api/pos/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -684,7 +723,8 @@ function VerifyContent() {
         }
       } else {
         if (data.reason === "UNIT_NOT_FOUND") {
-          setError(`Unit #${activeUnitId} was not found on the blockchain.`);
+          setSealStatus("invalid");
+          setSealMessage("Tamper seal verification could not be matched for this unit.");
         } else {
           setSealStatus("invalid");
           setSealMessage(data.message || "Failed to verify scratch seal.");
@@ -975,13 +1015,14 @@ function VerifyContent() {
             onSubmit={handleSearch}
             style={{
               width: "100%",
-              maxWidth: "480px",
+              maxWidth: "580px",
               display: "flex",
               gap: "var(--space-2)",
               marginTop: "var(--space-2)",
+              flexWrap: "wrap",
             }}
           >
-            <div style={{ position: "relative", flex: 1 }}>
+            <div style={{ position: "relative", flex: "1 1 180px" }}>
               <Search
                 size={18}
                 style={{
@@ -995,13 +1036,31 @@ function VerifyContent() {
               <input
                 type="number"
                 min="1"
-                placeholder="Enter Unit ID (e.g. 1)"
+                placeholder="Unit ID (e.g. 1)"
                 value={inputUnitId}
                 onChange={(e) => setInputUnitId(e.target.value)}
                 style={{
                   width: "100%",
                   height: "44px",
                   padding: "0 var(--space-4) 0 42px",
+                  borderRadius: "var(--radius-control)",
+                  border: "1px solid var(--color-border-default)",
+                  backgroundColor: "var(--color-bg-surface)",
+                  fontSize: "var(--text-sm)",
+                  color: "var(--color-text-main)",
+                }}
+              />
+            </div>
+            <div style={{ position: "relative", flex: "1 1 200px" }}>
+              <input
+                type="text"
+                placeholder="Packaging Serial (optional)"
+                value={inputSerial}
+                onChange={(e) => setInputSerial(e.target.value)}
+                style={{
+                  width: "100%",
+                  height: "44px",
+                  padding: "0 var(--space-4)",
                   borderRadius: "var(--radius-control)",
                   border: "1px solid var(--color-border-default)",
                   backgroundColor: "var(--color-bg-surface)",
@@ -1164,6 +1223,44 @@ function VerifyContent() {
                 </div>
               </div>
             </Card>
+
+            {/* 1b. Packaging Serial Unverified Advisory Banner */}
+            {unit.packagingSerialVerified === false && (
+              <Card
+                padding="md"
+                style={{
+                  border: "1px solid var(--color-border-default)",
+                  backgroundColor: "var(--color-bg-surface)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-3)" }}>
+                  <ShieldCheck size={22} style={{ color: "var(--color-primary)", flexShrink: 0, marginTop: "2px" }} />
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+                      <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>
+                        Packaging Serial: Unverified
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          padding: "2px 8px",
+                          borderRadius: "var(--radius-pill)",
+                          backgroundColor: "var(--color-bg-muted)",
+                          color: "var(--color-text-muted)",
+                          border: "1px solid var(--color-border-default)",
+                        }}
+                      >
+                        Inspection Mode
+                      </span>
+                    </div>
+                    <p style={{ margin: "2px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-muted)", lineHeight: 1.5 }}>
+                      On-chain provenance, manufacturer genesis, and custody are authentic. To verify individual unit packaging against counterfeit cloning, enter the packaging serial number in the search form above or scan the packaging QR code.
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            )}
 
             {/* 2. Rescan Notice & Integrity Advisory */}
             {isSold && scanData && scanData.scanCount > 1 && (

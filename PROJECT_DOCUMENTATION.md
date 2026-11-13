@@ -272,6 +272,12 @@ To prevent false alarms, the verification engine supports an explicit `audience`
   - `audience: 'pos'`: In-transit stock returns `dispensable: false`. The POS UI renders a calm amber custody status notice, disables the "Confirm & Dispense" button and hotkeys, and offers direct transfer acceptance links for authorized recipients.
   - `audience: 'consumer'`: Scanned units in transit inform patients that the package is in transit between authorized supply chain custody points, preserving provenance clarity without cashier-specific warnings.
 
+### Decoupled Consumer Inspection Architecture & Bare Hash Fallback
+- **Decoupled Unit Inspection (`verify/page.tsx`, `tierEvaluator.ts`)**: When patients or auditors inspect a unit without possessing the physical packaging serial (or when querying by unit ID alone), the engine decouples unit inspection from serial requirements (`packagingSerialVerified: false`). Rather than wiping unit details or throwing false `UNIT_NOT_FOUND` errors, the UI renders the full on-chain provenance (Genesis manufacturer, custodian, status, batch details, expiry, quantity) alongside an informational badge indicating that physical packaging serial anti-counterfeiting verification is pending.
+- **Bare Keccak256 Serial Hash Fallback (`/api/pos/verify`, `tierEvaluator.ts`)**: For scanned GS1 barcodes (`/01/{gtin}/10/{lot}/21/{serial}`), the verification engine first checks the domain-separated hash `keccak256(abi.encode("PT1", gtin, lot, serial))`. If no unit matches, it seamlessly falls back to bare UTF-8 hash `keccak256(toUtf8Bytes(serial))` against `unitBySerialHash`. This guarantees backward-compatibility with units minted under bare serial hashes without weakening cryptographic validation or allowing forged serials.
+- **Zero-Leakage Error Sanitization (`errorSanitizer.ts`)**: Universal error sanitizer redacts internal RPC provider URLs, PostgreSQL connection strings, private keys, and host filesystem paths across all 500 error catch blocks (`/api/pos/verify`, `/api/scan`, `/api/pos/sell`, `/api/units`, `/api/pos/seal/reset`). In production (`getAppEnv() === "production"`), a standardized non-disclosing message is returned. Plaintext serials in `GET /api/units` are masked (`[PROTECTED]`).
+- **Timing Normalization (Anti-Oracle Defense)**: Response latency across rejection paths (missing unit vs wrong serial) is equalized to 250ms in `/api/pos/verify`, preventing side-channel timing attacks that attempt to probe on-chain unit existence.
+
 ---
 
 ## 8. Dual-Scheme Tamper Seals (Physical 2FA)
@@ -538,22 +544,22 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **333 passing automated tests** (93 Hardhat contract & invariant tests + 240 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, deployment readiness gate, environment, error catalog, and evaluator tests across 22 test files):
+The monorepo features **443 passing automated tests** (93 Hardhat contract & invariant tests + 350 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, deployment readiness gate, environment, error catalog, decoupled inspection, bare hash fallback, and evaluator tests across 25 test files):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (240 tests)
+# Run frontend API security, tenant auth, and evaluator tests (350 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (333 tests)
+# Run full test suite across both packages (443 tests)
 npm run test:all
 
 # Run linter and type-checking
 npm run lint
 
-# Run production Next.js Turbopack build
+# Run production Next.js Turbopack build (17/17 static pages)
 npm run build
 ```
 
