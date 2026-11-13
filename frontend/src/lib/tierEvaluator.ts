@@ -1,5 +1,6 @@
 import { ethers } from "ethers";
 import { computeSerialHash } from "./serial";
+import { isLive } from "./env";
 
 export interface EvaluateTiersInput {
   unitId: number;
@@ -342,7 +343,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
       allowLegacySeals ??
       (typeof process !== "undefined" &&
         process.env?.ALLOW_LEGACY_SEALS === "true" &&
-        process.env?.VERCEL_ENV !== "production");
+        !isLive);
 
     if (cleanSecret === expectedLegacyPin) {
       if (allowLegacy) {

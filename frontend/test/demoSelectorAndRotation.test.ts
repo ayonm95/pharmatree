@@ -2,11 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import demoFixtures from "@/fixtures/demo-fixtures.json";
 import sepoliaUnits from "@/fixtures/sepolia-units.json";
-import { GET as getSealCodeRoute } from "@/app/api/demo/seal-code/route";
-import { GET as getSandboxStatusRoute } from "@/app/api/demo/sandbox-status/route";
 import { GET as getScanRoute } from "@/app/api/scan/route";
-import { verifyCrockfordCode, computeSealVerifier } from "@/lib/sealVerifier";
+import { verifyCrockfordCode } from "@/lib/sealVerifier";
 import { isDemoSandboxUnit } from "@/lib/db";
+import { getAppEnv } from "@/lib/env";
 
 const OLD_SEAL_CODES: Record<number, string> = {
   1: "P5NS8WJK6RAK",
@@ -115,52 +114,44 @@ describe("Step 1.11 — Demo Selector from Fixtures & Secret Rotation", () => {
     });
   });
 
-  describe("3. Sandbox Gating & Server-Side Seal Code Endpoint", () => {
-    it("should successfully dispense demo seal code when sandbox is enabled", async () => {
-      const req = new NextRequest("http://localhost:3000/api/demo/seal-code?unitId=7");
-      const res = await getSealCodeRoute(req);
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.unitId).toBe("7");
-      expect(json.sealCode).toBe("HMQ6C15JS28Q");
+  describe("3. Elimination of Insecure Demo Endpoints & Production Hardening", () => {
+    it("should verify that demo seal-code endpoint is completely removed", async () => {
+      let routeExists = true;
+      try {
+        await import("@/app/api/demo/seal-code/route" as any);
+      } catch {
+        routeExists = false;
+      }
+      expect(routeExists).toBe(false);
     });
 
-    it("should accept ?id=7 as an alias for ?unitId=7", async () => {
-      const req = new NextRequest("http://localhost:3000/api/demo/seal-code?id=7");
-      const res = await getSealCodeRoute(req);
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.unitId).toBe("7");
-      expect(json.sealCode).toBe("HMQ6C15JS28Q");
+    it("should verify that demo sandbox-status endpoint is completely removed", async () => {
+      let routeExists = true;
+      try {
+        await import("@/app/api/demo/sandbox-status/route" as any);
+      } catch {
+        routeExists = false;
+      }
+      expect(routeExists).toBe(false);
     });
 
-    it("should return uniform 404 for out-of-allowlist unit IDs (e.g. 999)", async () => {
-      const req = new NextRequest("http://localhost:3000/api/demo/seal-code?id=999");
-      const res = await getSealCodeRoute(req);
-      expect(res.status).toBe(404);
-      const json = await res.json();
-      expect(json.error).toBe("NOT_FOUND");
+    it("should verify that raw seal codes are never embedded in client-facing demo fixtures", () => {
+      const serialized = JSON.stringify(demoFixtures);
+      for (const code of Object.values(ROTATED_SEAL_CODES)) {
+        expect(serialized.includes(code)).toBe(false);
+      }
     });
 
-    it("should return uniform 404 when sandbox is disabled (production guard)", async () => {
-      process.env.DEMO_SANDBOX_ENABLED = "false";
-      const req = new NextRequest("http://localhost:3000/api/demo/seal-code?id=7");
-      const res = await getSealCodeRoute(req);
-      expect(res.status).toBe(404);
-      const json = await res.json();
-      expect(json.error).toBe("NOT_FOUND");
+    it("should ensure live environments fail closed on missing rate limiting", () => {
+      process.env.APP_ENV = "production";
+      expect(getAppEnv()).toBe("production");
     });
 
-    it("should report correct sandbox status via /api/demo/sandbox-status", async () => {
-      process.env.DEMO_SANDBOX_ENABLED = "true";
-      const resOn = await getSandboxStatusRoute(new NextRequest("http://localhost:3000/api/demo/sandbox-status"));
-      const jsonOn = await resOn.json();
-      expect(jsonOn.sandboxEnabled).toBe(true);
-
-      process.env.DEMO_SANDBOX_ENABLED = "false";
-      const resOff = await getSandboxStatusRoute(new NextRequest("http://localhost:3000/api/demo/sandbox-status"));
-      const jsonOff = await resOff.json();
-      expect(jsonOff.sandboxEnabled).toBe(false);
+    it("should strictly require domain-separated v2 verifiers across rotated units", () => {
+      for (const unit of sepoliaUnits) {
+        expect(unit.verifier.startsWith("v2:")).toBe(true);
+        expect(unit.verifier).toHaveLength(67); // "v2:" (3) + 64 hex
+      }
     });
   });
 

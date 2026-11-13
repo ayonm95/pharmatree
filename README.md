@@ -183,10 +183,11 @@ npm run dev
 
 ---
 
-## 🧪 Testing & Validation (304 Automated Tests Passing)
+## 🧪 Testing & Validation (320 Automated Tests Passing)
 
-The monorepo maintains **304 automated tests passing** (93 Hardhat smart contract & invariant tests + 211 Vitest frontend API security, concurrency, evaluator, demo fixtures & UI/UX tests across 18 test files):
+The monorepo maintains **320 automated tests passing** (93 Hardhat smart contract & invariant tests + 227 Vitest frontend API security, concurrency, evaluator, demo fixtures & UI/UX tests across 20 test files):
 
+- **Decoupled Verification & Standardized Error Catalog (`failClosed.test.ts`, `errorCatalog.test.ts`, `env.test.ts`)**: Decoupled on-chain verification (Tiers 1-4) from database availability in `/api/pos/verify`; DB outages or missing seal rows flag `sealStoreDegraded: true` and return HTTP 200 with `authentic: true, dispensable: true` for active Sepolia stock, eliminating 503 verification failures; unified `errorCatalog.ts` with standardized error codes, HTTP statuses, and client remediation; multi-contract composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`; on-chain manufacturer authentication and serialHash validation in `issue-seal`; complete removal of demo sandbox endpoints and client bypasses.
 - **Server-Side Seal Issuance Pipeline & Tamper Durability (`sealIssuancePipeline.test.ts`)**: Server-side `POST /api/units/issue-seal` endpoint generating 12-character Crockford Base32 secrets via CSPRNG (`crypto.randomBytes`), computing domain-separated HMAC v2 verifiers, and atomically persisting into PostgreSQL `seal_secrets`; idempotent conflict handling (`WHERE seal_secrets.state <> 'active'`) preventing silent overwrites of printed labels; write-once / print-once security (POST returns secret once; GET blocked with 405 Method Not Allowed); client cache demotion ensuring newly minted units (Unit #11+) immediately have backing database rows, permanently resolving the Unit #11 503 error class; removal of weak `Math.random()` fallbacks in `serial.ts` enforcing strict CSPRNG error-throws; and `/api/health` seal store reachability ping and round-trip latency instrumentation.
 - **Production Sandbox Isolation & `VERCEL_ENV` Hardening (`rateLimit.test.ts`)**: Strict `VERCEL_ENV === "production"` checks replacing ambiguous `NODE_ENV` evaluations across rate limiting, tenant auth, and POS sell route; fail-closed startup warnings when Upstash credentials are missing in production; demo quick-selector panel gated behind `NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true"`; and complete disallowance of `ALLOW_LEGACY_SEALS` in production environments.
 - **In-Transit & Quarantine Handling at POS Scanner (`posStatusGating.test.ts`)**: Status gating for in-transit (`status == 1`) and rejected (`status == 3`) units at POS scanner; dual audience support (`audience: "pos"` locks dispensing while `audience: "consumer"` renders clear custody notice); anti-probing defense in `/api/pos/sell` with uniform 404 for wrong serials and 403 for unauthorized callers before disclosing unit status; non-retryable HTTP 400 error codes (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); frees unit-scoped index via `recordSaleFailed`; zero quota burn on client validation rejections; elimination of false counterfeit sirens, incident rows, and replay warnings on legitimate in-transit units.
@@ -204,16 +205,16 @@ The monorepo maintains **304 automated tests passing** (93 Hardhat smart contrac
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run frontend API security, concurrency, evaluator, and UI/UX tests (211 tests)
+# Run frontend API security, concurrency, evaluator, and UI/UX tests (227 tests)
 npm run test:frontend
 
-# Run full monorepo test suite (304 tests)
+# Run full monorepo test suite (320 tests)
 npm run test:all
 
 # Run linter and type-checking
 npm run lint
 
-# Run production Turbopack build (20/20 routes)
+# Run production Turbopack build (17/17 routes)
 npm run build
 ```
 

@@ -408,4 +408,72 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
     expect(data.sealStore.status).toBe("reachable");
     expect(typeof data.sealStore.latencyMs).toBe("number");
   });
+
+  it("10. should reject seal issuance when requested serialHash does not match on-chain serialHash", async () => {
+    const mismatchedHash = ethers.keccak256(ethers.toUtf8Bytes("DIFFERENT_SERIAL"));
+    const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant-key": TEST_TENANT_KEY,
+      },
+      body: JSON.stringify({
+        unitId: 102,
+        serialHash: mismatchedHash,
+      }),
+    });
+
+    const res = await issueSealPost(req);
+    expect(res.status).toBe(400);
+    const data = await res.json();
+    expect(data.error).toBe("SERIAL_HASH_MISMATCH");
+  });
+
+  it("11. should reject seal issuance when caller is not authorized for the unit manufacturer", async () => {
+    registerTenantInMemory({
+      id: "tenant-restricted",
+      name: "Restricted Pharmacy",
+      apiKeyHash: hashApiKey("pt_restricted_key"),
+      tier: "standard",
+      dailyQuota: 50,
+      allowedVendors: ["0x1111111111111111111111111111111111111111"],
+      status: "active",
+    });
+
+    const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant-key": "pt_restricted_key",
+      },
+      body: JSON.stringify({
+        unitId: 103,
+        serialHash: TEST_SERIAL_HASH,
+      }),
+    });
+
+    const res = await issueSealPost(req);
+    expect(res.status).toBe(403);
+    const data = await res.json();
+    expect(data.error).toBe("FORBIDDEN");
+  });
+
+  it("12. should reject seal issuance on invalid or non-numeric unitId", async () => {
+    const req = new NextRequest("http://localhost:3000/api/units/issue-seal", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant-key": TEST_TENANT_KEY,
+      },
+      body: JSON.stringify({
+        unitId: "not-a-number",
+        serialHash: TEST_SERIAL_HASH,
+      }),
+    });
+
+    const res = await issueSealPost(req);
+    expect(res.status).toBe(400);
+    const data = await res.json();
+    expect(data.error).toBe("INVALID_UNIT_ID");
+  });
 });

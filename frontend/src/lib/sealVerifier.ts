@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { isLive, getAppEnv } from "./env";
 import {
   getSealRecord,
   getClientSealLock,
@@ -272,26 +273,26 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
   // 4. Scheme 1/2: Crockford Base32 HMAC check with timingSafeEqual & version parsing (v1 & v2)
   if (seal?.verifier) {
     const isDemoUnit = numId >= 1 && numId <= 10;
-    const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
-    const isDemoSandbox = isDemoUnit && isSandbox;
+    const isTestMode = getAppEnv() === "test" || process.env.NODE_ENV === "test" || process.env.DEMO_SANDBOX_ENABLED === "true";
+    const allowTestLegacyV1 = isDemoUnit && isTestMode && !isLive;
 
-    // Restrict legacy v1: HMAC verifiers strictly to DEMO_LEGACY_ALLOWLIST (units 1-10) with DEMO_SANDBOX_ENABLED
+    // Restrict legacy v1: HMAC verifiers strictly to tests for units 1-10; disallow in production/staging
     if (seal.verifier.startsWith("v1:")) {
-      if (!isDemoSandbox) {
+      if (!allowTestLegacyV1 || isLive) {
         return {
           valid: false,
           state: "invalid",
-          message: "Legacy v1: verifier rejected for non-demo unit. System requires domain-separated v2: seal verifier.",
+          message: "Legacy v1: verifier rejected. System requires domain-separated v2: seal verifier.",
           failedAttempts: 1,
           scheme: 1,
         };
       }
     } else if (!seal.verifier.startsWith("v2:")) {
-      if (!isDemoSandbox) {
+      if (!allowTestLegacyV1 || isLive) {
         return {
           valid: false,
           state: "invalid",
-          message: "Legacy unversioned verifier rejected for non-demo unit. System requires domain-separated v2: seal verifier.",
+          message: "Legacy unversioned verifier rejected. System requires domain-separated v2: seal verifier.",
           failedAttempts: 1,
           scheme: 1,
         };
@@ -336,11 +337,10 @@ export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVe
   }
 
   // 5. Default fallback if no verifier pre-registered in DB
-  const isSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
   if (
     isLegacyUnit &&
     allowLegacy &&
-    isSandbox &&
+    !isLive &&
     (rawSecret.toLowerCase() === legacyPin || rawSecret.toLowerCase() === "pass")
   ) {
     await resetSealAttemptLock(chainId, contractAddress, unitIdStr, clientHash);

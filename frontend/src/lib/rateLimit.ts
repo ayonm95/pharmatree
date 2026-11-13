@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { checkAndIncrementVendorQuotaDb, refundVendorQuotaDb } from "./db";
+import { isLive } from "./env";
 
 interface RateLimitRecord {
   timestamps: number[];
@@ -187,8 +188,7 @@ if (process.env.VERCEL_ENV === "production" && !isUpstashConfigured()) {
 }
 
 export function isRateLimitingEnforced(): boolean {
-  if (process.env.VERCEL_ENV === "production") return true;
-  return process.env.DEMO_SANDBOX_ENABLED !== "true" && process.env.VERCEL_ENV !== "preview";
+  return isLive;
 }
 
 // Testing helpers
@@ -219,22 +219,18 @@ export async function checkRateLimitAsync(
 
   const upstashActive = isUpstashConfigured();
 
-  // In production without Upstash credentials, fail closed for protected/sponsored routes
-  // (unless demo sandbox is enabled in preview, where third-party transactions are simulated without gas loss)
-  const isProdEnvironment =
+  // In live environments (production/staging/preview) without Upstash credentials, fail closed for protected/sponsored routes
+  const isLiveEnv =
     process.env.VERCEL_ENV === "production" ||
-    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview");
-
-  const allowDemoSimulation =
-    process.env.VERCEL_ENV !== "production" &&
-    process.env.DEMO_SANDBOX_ENABLED === "true";
+    process.env.VERCEL_ENV === "preview" ||
+    process.env.NODE_ENV === "production" ||
+    isLive;
 
   if (
-    isProdEnvironment &&
+    isLiveEnv &&
     !upstashActive &&
     !mockRedisErrorSimulated &&
-    (prefix.startsWith("pos-sell") || failClosed) &&
-    !allowDemoSimulation
+    (prefix.startsWith("pos-sell") || failClosed)
   ) {
     return {
       allowed: false,

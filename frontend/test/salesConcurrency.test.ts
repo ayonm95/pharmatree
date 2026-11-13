@@ -439,7 +439,6 @@ describe("Step 1.4: Sales Concurrency Safety & Event-Driven MINED Confirmation",
 
     it("should simulate POS client retry loop succeeding after in-flight transaction completes", async () => {
       const unitId = 7702;
-      const key = `pos-client-retry-${Date.now()}`;
 
       // Simulate client retry function matching POS page logic
       let attempt = 0;

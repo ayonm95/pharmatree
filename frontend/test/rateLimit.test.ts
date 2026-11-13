@@ -12,7 +12,6 @@ import {
 import { hashClientIp, checkAndIncrementVendorQuotaDb } from "../src/lib/db";
 import { NextRequest } from "next/server";
 import { POST as posSellPost } from "../src/app/api/pos/sell/route";
-import { Ratelimit } from "@upstash/ratelimit";
 
 let mockRedisTimeout = false;
 
@@ -646,7 +645,7 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
       }
     });
 
-    it("should allow simulated sales in demo sandbox even when Upstash is unconfigured in production", async () => {
+    it("should fail closed on pos-sell rate limit check without Upstash in production even with DEMO_SANDBOX_ENABLED set", async () => {
       const origEnv = process.env.NODE_ENV;
       const origUrl = process.env.UPSTASH_REDIS_REST_URL;
       const origToken = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -668,9 +667,9 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
           failClosed: true,
         });
 
-        // In demo sandbox, simulated transactions don't burn relayer gas, so in-memory window is permitted
-        expect(result.allowed).toBe(true);
-        expect(result.redisError).toBeUndefined();
+        // Sandbox bypasses removed: sponsored transactions fail closed without Upstash
+        expect(result.allowed).toBe(false);
+        expect(result.redisError).toBe(true);
       } finally {
         (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
         if (origUrl) process.env.UPSTASH_REDIS_REST_URL = origUrl;
@@ -720,7 +719,7 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
       }
     });
 
-    it("should allow simulated sales in VERCEL_ENV=preview when DEMO_SANDBOX_ENABLED is true (SEC-1.14)", async () => {
+    it("should fail closed in VERCEL_ENV=preview without Upstash even if DEMO_SANDBOX_ENABLED is set (SEC-1.14)", async () => {
       const origNodeEnv = process.env.NODE_ENV;
       const origVercelEnv = process.env.VERCEL_ENV;
       const origSandbox = process.env.DEMO_SANDBOX_ENABLED;
@@ -745,9 +744,9 @@ describe("Platform Security, IP Resolution & Vendor Quotas", () => {
           failClosed: true,
         });
 
-        // In preview environments, simulated transactions don't burn relayer gas, so in-memory window is permitted
-        expect(result.allowed).toBe(true);
-        expect(result.redisError).toBeUndefined();
+        // In preview environments without Upstash, sponsored transactions fail closed
+        expect(result.allowed).toBe(false);
+        expect(result.redisError).toBe(true);
       } finally {
         (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
         if (origVercelEnv) (process.env as Record<string, string | undefined>).VERCEL_ENV = origVercelEnv;

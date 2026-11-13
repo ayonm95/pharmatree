@@ -101,21 +101,7 @@ export async function POST(req: NextRequest) {
 
     if (computedSerialHash) {
       try {
-        let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
-        // Bare hash fallback strictly restricted to explicit demo units (1-10) with sandbox enabled
-        const isDemoSandbox = process.env.DEMO_SANDBOX_ENABLED === "true";
-        const DEMO_ALLOWLIST = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-
-        if (onChainUnitId === BigInt(0) && rawSerial && !body.gtin && !body.lot) {
-          const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
-          if (bareHash !== computedSerialHash) {
-            const fallbackUnitId = await contract.unitBySerialHash(bareHash);
-            if (fallbackUnitId > BigInt(0) && isDemoSandbox && DEMO_ALLOWLIST.has(Number(fallbackUnitId))) {
-              onChainUnitId = fallbackUnitId;
-              computedSerialHash = bareHash;
-            }
-          }
-        }
+        const onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
         if (unitId) {
           // If both id and serial are given and disagree, return the same uniform 404
           if (onChainUnitId > BigInt(0) && BigInt(unitId) !== onChainUnitId) {
@@ -203,9 +189,10 @@ export async function POST(req: NextRequest) {
       isRecalled,
     };
 
-    // 3. Scratch Seal Evaluation
+    // 3. Scratch Seal Evaluation (Decoupled from On-Chain Tiers 1-4)
     let sealRecord: any = null;
     let sealResult: any = null;
+    let sealStoreDegraded = false;
 
     try {
       sealRecord = await getSealRecord(String(unitId), PHARMA_TREE_CONTRACT, Number(PHARMA_TREE_CHAIN_ID));
@@ -223,17 +210,19 @@ export async function POST(req: NextRequest) {
         sealRecord = await getSealRecord(String(unitId), PHARMA_TREE_CONTRACT, Number(PHARMA_TREE_CHAIN_ID));
       }
     } catch (sealErr: any) {
-      if (sealErr?.name === "DurableStoreUnavailable" || sealErr?.code === "STORE_UNAVAILABLE") {
-        return NextResponse.json(
-          {
-            authentic: false,
-            error: "STORE_UNAVAILABLE",
-            message: sealErr.message || "Durable store is unavailable to verify seal state.",
-          },
-          { status: 503, headers: rateHeaders }
-        );
+      // Degraded Store Handling:
+      // If seal row is missing or database is down, NEVER return 503 STORE_UNAVAILABLE.
+      // Tiers 1-4 are evaluated on-chain from Sepolia RPC regardless of database state.
+      console.warn("[POS Verify] Seal store degraded or unavailable; continuing on-chain tier evaluation:", sealErr);
+      sealStoreDegraded = true;
+      sealRecord = null;
+      if (scratchSecret) {
+        sealResult = {
+          valid: false,
+          state: "unverified",
+          message: "Seal verification store temporarily degraded. On-chain authenticity verified.",
+        };
       }
-      console.warn("Seal retrieval non-fatal error:", sealErr);
     }
 
     const audience = body.audience === "consumer" ? "consumer" : "pos";
@@ -276,7 +265,8 @@ export async function POST(req: NextRequest) {
           message: evalResult.message,
           tiers: evalResult.tiers,
           diversionDetected: evalResult.diversionDetected,
-          tamperSealStatus: evalResult.tamperSealStatus,
+          tamperSealStatus: sealStoreDegraded ? "unverified" : evalResult.tamperSealStatus,
+          sealStoreDegraded: sealStoreDegraded ? true : undefined,
           unit: {
             id: unitId,
             parentId,
@@ -325,25 +315,16 @@ export async function POST(req: NextRequest) {
         },
         tiers: evalResult.tiers,
         diversionDetected: evalResult.diversionDetected,
-        tamperSealStatus: evalResult.tamperSealStatus,
+        tamperSealStatus: sealStoreDegraded ? "unverified" : evalResult.tamperSealStatus,
         tamperSealMessage: sealResult?.message || (sealRecord?.consumedAt ? `Seal authenticated on ${sealRecord.consumedAt}` : undefined),
         consumedAt: sealRecord?.consumedAt || null,
+        sealStoreDegraded: sealStoreDegraded ? true : undefined,
         scanRecord: scanRec,
         sealResult: sealResult || undefined,
       },
       { headers: rateHeaders }
     );
   } catch (err: any) {
-    if (err?.name === "DurableStoreUnavailable" || err?.code === "STORE_UNAVAILABLE") {
-      return NextResponse.json(
-        {
-          authentic: false,
-          error: "STORE_UNAVAILABLE",
-          message: err.message || "Durable backing store is unavailable.",
-        },
-        { status: 503, headers: rateHeaders }
-      );
-    }
     console.error("Error in /api/pos/verify:", err);
     return NextResponse.json(
       {

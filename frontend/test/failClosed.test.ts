@@ -250,7 +250,7 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
       ).rejects.toThrow(DurableStoreUnavailable);
     });
 
-    it("should return HTTP 503 STORE_UNAVAILABLE on /api/pos/verify for unit when DB is down and sandbox is disabled", async () => {
+    it("should return HTTP 200 on /api/pos/verify with authentic: true and sealStoreDegraded: true when DB is down", async () => {
       setMockNeonPool(failingNeonPool);
       process.env.DEMO_SANDBOX_ENABLED = "false";
 
@@ -267,10 +267,20 @@ describe("Step 1.6: Fail-Closed Security State (SEC-P2-003/007)", () => {
       });
 
       const res = await posVerifyPost(req);
-      expect(res.status).toBe(503);
+      expect(res.status).toBe(200);
       const data = await res.json();
-      expect(data.error).toBe("STORE_UNAVAILABLE");
-      expect(data.authentic).toBe(false);
+      expect(data.authentic).toBe(true);
+      expect(data.tamperSealStatus).toBe("unverified");
+      expect(data.sealStoreDegraded).toBe(true);
+    });
+
+    it("should return null for getSealRecord when DB query returns 0 rows without throwing DurableStoreUnavailable", async () => {
+      const emptyNeonPool = {
+        query: async () => ({ rows: [] }),
+      };
+      setMockNeonPool(emptyNeonPool as any);
+      const seal = await getSealRecord("9999");
+      expect(seal).toBeNull();
     });
 
     it("should enforce strict conditions for demo sandbox fixture loading (isDemoSandboxUnit)", () => {

@@ -408,11 +408,11 @@ To operate securely as a multi-tenant SaaS while protecting the relayer from gas
 | Endpoint | Method | Purpose | Authentication | Standard Status Codes |
 | :--- | :---: | :--- | :--- | :--- |
 | `/api/health` | `GET` | Infrastructure & relayer solvency monitoring | Public | `200 OK`, `503 Service Unavailable` |
-| `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit (direct serial-only resolution via `contract.unitBySerialHash`, or `(id, serial)` consistency check, and HMAC v2 domain separation) | Optional `X-Tenant-Key` | `200 OK`, `400 Bad Request`, `429 Rate Limited`, `502 RPC Failover` |
-| `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Demo | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
-| `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` or Demo | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
+| `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit (direct serial-only resolution via `contract.unitBySerialHash`, or `(id, serial)` consistency check, and HMAC v2 domain separation; resilient architecture decouples Tiers 1-4 from DB, returning 200 with `sealStoreDegraded: true` on DB blips) | Optional `X-Tenant-Key` | `200 OK`, `400 Bad Request`, `429 Rate Limited`, `502 RPC Failover` |
+| `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Tenant Auth | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
+| `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
 | `/api/pos/seal/reset`| `POST`| Administrative seal lockout reset | Manufacturer EIP-712 Signature | `200 OK`, `400 Invalid Nonce`, `403 Unauthorized`, `409 Replayed Signature` |
-| `/api/demo/seal-code` | `GET` | Demo sandbox scratch-off seal code provider | Gated by `isDemoSandboxUnit()` | `200 OK`, `400 Bad Request`, `403 Forbidden`, `404 Not Found` |
+| `/api/units/issue-seal` | `POST` | CSPRNG Crockford Base32 physical seal issuance with on-chain manufacturer auth and composite `(chain_id, contract_address, unit_id)` storage | Verified Manufacturer / Owner | `201 Created`, `400 Bad Request`, `403 Forbidden`, `404 Not Found`, `409 Conflict` |
 | `/api/scan` | `POST` | Consumer verification telemetry | Rate-Limited Public | `200 OK`, `400 Bad Request`, `429 Rate Limited` |
 | `/api/units` | `GET` | Cursor-paginated indexed unit projections | Public | `200 OK`, `500 Server Error` |
 
@@ -499,16 +499,16 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **304 passing automated tests** (93 Hardhat contract & invariant tests + 211 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, status gating, and evaluator tests across 18 test files):
+The monorepo features **320 passing automated tests** (93 Hardhat contract & invariant tests + 227 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, status gating, environment, error catalog, and evaluator tests across 20 test files):
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (211 tests)
+# Run frontend API security, tenant auth, and evaluator tests (227 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (304 tests)
+# Run full test suite across both packages (320 tests)
 npm run test:all
 
 # Run linter and type-checking

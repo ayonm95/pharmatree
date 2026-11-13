@@ -19,7 +19,6 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { formatAddress, formatDate } from "@/lib/format";
 import { playBeepSuccess, playSirenAlarm } from "@/lib/audio-alerts";
 import { getKnownSerial } from "@/lib/clientUnits";
-import demoFixtures from "@/fixtures/demo-fixtures.json";
 import {
   AlertTriangle,
   XCircle,
@@ -103,8 +102,6 @@ function VerifyContent() {
   const [scanData, setScanData] = useState<ScanRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sandboxEnabled, setSandboxEnabled] = useState<boolean>(true);
-  const [fetchingDemoSeal, setFetchingDemoSeal] = useState<boolean>(false);
 
   // Scratch seal verification state
   const [scratchInput, setScratchInput] = useState("");
@@ -122,18 +119,6 @@ function VerifyContent() {
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
-
-  // Load sandbox status
-  useEffect(() => {
-    fetch("/api/demo/sandbox-status")
-      .then((res) => res.json())
-      .then((data) => {
-        if (typeof data.sandboxEnabled === "boolean") {
-          setSandboxEnabled(data.sandboxEnabled);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   // Auto-detect connected wallet for role-adaptive view
   useEffect(() => {
@@ -314,11 +299,8 @@ function VerifyContent() {
         const onChainSerialHash = detail[9] ? String(detail[9]) : undefined;
         const onChainExpiry = detail[10] ? Number(detail[10]) : 0;
         const serialParam = searchParams.get("serial");
-        const fixture = sandboxEnabled
-          ? (demoFixtures as DemoFixture[]).find((f) => String(f.unitId) === String(activeUnitId))
-          : null;
         const localSerial = typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null;
-        const effectiveSerial = serialParam !== null ? serialParam : (fixture?.serial || localSerial || "");
+        const effectiveSerial = serialParam !== null ? serialParam : (localSerial || "");
 
         // Uniform 404 anti-enumeration defense: If unit has a registered serialHash, require correct matching serial
         if (
@@ -338,11 +320,7 @@ function VerifyContent() {
             (domainHash === onChainSerialHash || bareHash === onChainSerialHash);
 
           if (!isSerialValid) {
-            setError(
-              sandboxEnabled && !rawSerial
-                ? `Anti-Enumeration Guard: Unit #${activeUnitId} is registered on-chain with serialHash ${onChainSerialHash.slice(0, 10)}... Please scan the packaging QR code (which embeds the serial) or append ?serial= to verify.`
-                : `Unit #${activeUnitId} was not found on the blockchain.`
-            );
+            setError(`Unit #${activeUnitId} was not found on the blockchain.`);
             setUnit(null);
             setLoading(false);
             return;
@@ -610,7 +588,7 @@ function VerifyContent() {
     return () => {
       cancelled = true;
     };
-  }, [activeUnitId, searchParams, sandboxEnabled]);
+  }, [activeUnitId, searchParams]);
 
   const getMedicineName = (metadata?: string) => {
     if (!metadata) return "Medicine";
@@ -965,43 +943,6 @@ function VerifyContent() {
               Verify Unit
             </Button>
           </form>
-
-          {/* Quick Demo Unit Selectors (gated by sandbox status) */}
-          {sandboxEnabled && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "center", marginTop: "4px" }}>
-              <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", alignSelf: "center", fontWeight: 600 }}>
-                Try Sepolia Demo Units:
-              </span>
-              {(demoFixtures as DemoFixture[]).map((fixture) => {
-                const id = String(fixture.unitId);
-                const isSelected = id === activeUnitId;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      setInputUnitId(id);
-                      setActiveUnitId(id);
-                      setScratchInput("");
-                    }}
-                    style={{
-                      background: isSelected ? "var(--color-brand-primary)" : "var(--color-bg-surface-elevated)",
-                      color: isSelected ? "#fff" : "var(--color-text-main)",
-                      border: "1px solid var(--color-border-default)",
-                      borderRadius: "20px",
-                      padding: "4px 10px",
-                      fontSize: "var(--text-xs)",
-                      cursor: "pointer",
-                      fontWeight: 500,
-                    }}
-                    title={`${fixture.name} — ${fixture.scenario}`}
-                  >
-                    #{id} · {fixture.name.split(" ")[0]} ({fixture.status})
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </section>
 
         {/* State 1: Error / Not Found */}
@@ -1316,42 +1257,6 @@ function VerifyContent() {
                       >
                         Verify Seal Code
                       </Button>
-                      {sandboxEnabled && !scratchInput && (
-                        <button
-                          type="button"
-                          disabled={fetchingDemoSeal || sealVerifying}
-                          onClick={async () => {
-                            setFetchingDemoSeal(true);
-                            try {
-                              const res = await fetch(`/api/demo/seal-code?id=${activeUnitId}`);
-                              if (!res.ok) {
-                                throw new Error("Seal code unavailable");
-                              }
-                              const data = await res.json();
-                              if (data.sealCode) {
-                                setScratchInput(data.sealCode);
-                              }
-                            } catch (err) {
-                              console.warn("Could not retrieve demo seal:", err);
-                            } finally {
-                              setFetchingDemoSeal(false);
-                            }
-                          }}
-                          style={{
-                            background: "transparent",
-                            border: "1px dashed var(--color-brand-primary)",
-                            color: "var(--color-brand-primary)",
-                            borderRadius: "var(--radius-control)",
-                            padding: "0 var(--space-3)",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                            height: "32px",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {fetchingDemoSeal ? "Retrieving Code..." : "Use Demo Seal (Sandbox)"}
-                        </button>
-                      )}
                     </form>
                   )}
                 </div>

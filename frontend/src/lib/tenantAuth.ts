@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { getAppEnv, isLive } from "./env";
 import {
   checkAndIncrementTenantQuotaDb,
   refundTenantQuotaDb,
@@ -179,14 +180,12 @@ export function resolveTenantFromHeaders(
   if (!extractedKey) {
     if (options.allowDemoFallback) {
       const isDemoEnabled =
-        process.env.VERCEL_ENV !== "production" &&
-        (process.env.NODE_ENV === "test" ||
-          process.env.DEMO_SANDBOX_ENABLED === "true" ||
-          process.env.NEXT_PUBLIC_DEMO_SANDBOX_ENABLED === "true");
+        getAppEnv() === "test" ||
+        (!isLive && options.allowDemoFallback);
 
       const network = (process.env.NEXT_PUBLIC_NETWORK || process.env.CHAIN_NAME || "sepolia").toLowerCase();
       const isSepoliaOrLocal =
-        process.env.NODE_ENV === "test" ||
+        getAppEnv() === "test" ||
         network.includes("sepolia") ||
         network.includes("localhost") ||
         network.includes("hardhat") ||
@@ -201,7 +200,7 @@ export function resolveTenantFromHeaders(
       return {
         authenticated: false,
         error: "MISSING_TENANT_KEY",
-        message: "Public demo sandbox is disabled in this environment. An X-Tenant-Key is required.",
+        message: "Tenant authentication required. An X-Tenant-Key or Authorization Bearer header is required.",
       };
     }
     return {

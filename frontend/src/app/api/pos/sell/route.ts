@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import nodeCrypto from "crypto";
+import { isLive } from "@/lib/env";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
@@ -90,15 +91,14 @@ function verifyAndExtractSoldUnit(
 
 export async function POST(req: NextRequest) {
   // 0. Production Startup Check: Refuse sponsored sales without Upstash Redis rate limiting
-  // (unless running in demo sandbox in preview/dev where sales are simulated without spending relayer gas)
   const isProductionDeployment =
     process.env.VERCEL_ENV === "production" ||
-    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview");
+    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview") ||
+    isLive;
 
   if (
     isProductionDeployment &&
-    (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) &&
-    (process.env.DEMO_SANDBOX_ENABLED !== "true" || process.env.VERCEL_ENV === "production")
+    (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
   ) {
     return NextResponse.json(
       {
@@ -798,73 +798,6 @@ export async function POST(req: NextRequest) {
     // 6. Direct Relayer Execution (Self-Owned Units Only)
     // Since the relayer holds zero roles, third-party sales MUST use EIP-712 forwardRequest.
     if (currentOwner.toLowerCase() !== relayerWallet.address.toLowerCase()) {
-      const isDemoSandbox =
-        process.env.DEMO_SANDBOX_ENABLED === "true" &&
-        process.env.VERCEL_ENV !== "production";
-
-      // If in demo sandbox, simulate the sale via eth_call with from = currentOwner.
-      // Zero private key or signature required; shared chain state is preserved!
-      if (isDemoSandbox) {
-        try {
-          const childSerial = body.childSerial
-            ? normalizeSerial(body.childSerial)
-            : generateSecureSerial(20);
-          const childSerialHash = body.gtin && body.lot
-            ? computeSerialHash(body.gtin, body.lot, childSerial)
-            : ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(childSerial)));
-
-          const iface = new ethers.Interface(PHARMA_TREE_ABI);
-          const calldata =
-            dispenseQty === unitQuantity
-              ? iface.encodeFunctionData("markAsSold", [unitId])
-              : iface.encodeFunctionData("sellQuantityWithSerialHash", [unitId, dispenseQty, childSerialHash]);
-
-          // Execute on-chain simulation via eth_call
-          await provider.call({
-            to: PHARMA_TREE_CONTRACT,
-            from: currentOwner,
-            data: calldata,
-          });
-
-          // Simulation succeeded! Return clean sandbox payload (no fake txHash, no child label print)
-          const responsePayload = {
-            success: true,
-            simulated: true,
-            isSandbox: true,
-            txHash: null,
-            unitId,
-            soldUnitId: unitId,
-            dispensedQuantity: dispenseQty,
-            remainingQuantity: unitQuantity - dispenseQty,
-            isFractional: dispenseQty < unitQuantity,
-            message: "SANDBOX SIMULATION: Dispensing verified on-chain via eth_call without mutating shared state.",
-            tenant: {
-              id: tenant.id,
-              tier: tenant.tier,
-            },
-          };
-
-          await recordSaleCompleted(effectiveIdempotencyKey, "0x_sandbox_simulated", responsePayload);
-
-          return NextResponse.json(responsePayload, { headers: rateHeaders });
-        } catch (simErr: any) {
-          await releaseSaleReservation(effectiveIdempotencyKey);
-          if (tenantQuotaConsumed) {
-            await refundTenantQuota(tenant.id, clientIp);
-            tenantQuotaConsumed = false;
-          }
-          console.warn("[Demo Sandbox] eth_call simulation failed:", simErr?.message || simErr);
-          return NextResponse.json(
-            {
-              success: false,
-              error: "SANDBOX_SIMULATION_REVERTED",
-              message: `On-chain simulation reverted: ${simErr?.reason || simErr?.message || "Unit cannot be sold in current state"}`,
-            },
-            { status: 400, headers: rateHeaders }
-          );
-        }
-      }
-
       await releaseSaleReservation(effectiveIdempotencyKey);
       if (tenantQuotaConsumed) {
         await refundTenantQuota(tenant.id, clientIp);

@@ -262,21 +262,47 @@ export async function initDbSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_incidents_tenant_created ON incidents (tenant_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS seal_secrets (
-        unit_id VARCHAR(64) PRIMARY KEY,
-        contract_address VARCHAR(42) DEFAULT '',
-        chain_id INTEGER DEFAULT 11155111,
+        chain_id BIGINT NOT NULL DEFAULT 11155111,
+        contract_address VARCHAR(42) NOT NULL DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc',
+        unit_id VARCHAR(64) NOT NULL,
         serial_hash VARCHAR(66) DEFAULT '',
         verifier VARCHAR(128) NOT NULL,
         scheme INTEGER NOT NULL DEFAULT 1,
         state VARCHAR(32) DEFAULT 'SEALED',
         failed_attempts INTEGER DEFAULT 0,
         locked_until TIMESTAMP WITH TIME ZONE,
-        consumed_at TIMESTAMP WITH TIME ZONE
+        consumed_at TIMESTAMP WITH TIME ZONE,
+        PRIMARY KEY (chain_id, contract_address, unit_id)
       );
 
-      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS chain_id INTEGER DEFAULT 11155111;
-      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) DEFAULT '';
+      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS chain_id BIGINT NOT NULL DEFAULT 11155111;
+      ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS contract_address VARCHAR(42) NOT NULL DEFAULT '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc';
       ALTER TABLE seal_secrets ADD COLUMN IF NOT EXISTS serial_hash VARCHAR(66) DEFAULT '';
+
+      UPDATE seal_secrets SET chain_id = 11155111 WHERE chain_id IS NULL;
+      UPDATE seal_secrets SET contract_address = '0x3f8e34b3d371253b47704bf1e1938a8dc01007cc' WHERE contract_address IS NULL OR contract_address = '';
+
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1
+          FROM information_schema.table_constraints tc
+          JOIN information_schema.key_column_usage kcu
+            ON tc.constraint_name = kcu.constraint_name
+            AND tc.table_schema = kcu.table_schema
+          WHERE tc.table_name = 'seal_secrets'
+            AND tc.constraint_type = 'PRIMARY KEY'
+          GROUP BY tc.constraint_name
+          HAVING count(*) = 1 AND max(kcu.column_name) = 'unit_id'
+        ) THEN
+          ALTER TABLE seal_secrets DROP CONSTRAINT IF EXISTS seal_secrets_pkey;
+          ALTER TABLE seal_secrets ALTER COLUMN chain_id SET NOT NULL;
+          ALTER TABLE seal_secrets ALTER COLUMN contract_address SET NOT NULL;
+          ALTER TABLE seal_secrets ALTER COLUMN unit_id SET NOT NULL;
+          ALTER TABLE seal_secrets ADD CONSTRAINT seal_secrets_pkey PRIMARY KEY (chain_id, contract_address, unit_id);
+        END IF;
+      END $$;
+
       CREATE INDEX IF NOT EXISTS idx_seals_chain_contract_unit ON seal_secrets (chain_id, contract_address, unit_id);
       CREATE INDEX IF NOT EXISTS idx_seals_chain_contract_serial ON seal_secrets (chain_id, contract_address, serial_hash);
 
@@ -1796,7 +1822,7 @@ export async function getSealRecord(
   contractAddress?: string,
   chainId?: number
 ): Promise<DbSealRecord | null> {
-  const normContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
+  const normContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase().trim();
   const effectiveChainId = chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
   const isProdEnvironment =
     process.env.VERCEL_ENV === "production" ||
@@ -1810,9 +1836,9 @@ export async function getSealRecord(
                 locked_until::TEXT, consumed_at::TEXT, chain_id, contract_address, serial_hash
          FROM seal_secrets
          WHERE unit_id = $1
-           AND (contract_address = $2 OR contract_address = '' OR contract_address IS NULL)
+           AND (LOWER(contract_address) = $2 OR contract_address = '' OR contract_address IS NULL)
            AND (chain_id = $3 OR chain_id IS NULL)
-         ORDER BY (contract_address = $2) DESC
+         ORDER BY (LOWER(contract_address) = $2) DESC
          LIMIT 1;`,
         [unitId, normContract, effectiveChainId]
       );
@@ -1831,7 +1857,10 @@ export async function getSealRecord(
           serialHash: r.serial_hash || undefined,
         };
       }
-      // Row not found in DB - fall through to in-memory fixtures fallback
+      // Query succeeded with 0 rows:
+      // Missing seal row is normal (e.g. pre-issuance, or product without scratch seal).
+      // Return null directly; NEVER throw DurableStoreUnavailable on missing seal rows!
+      return null;
     } catch (err) {
       if (isProdEnvironment && !isDemoSandboxUnit(unitId, normContract, effectiveChainId)) {
         throw new DurableStoreUnavailable(`Durable database unavailable to retrieve seal for unit #${unitId}.`);
@@ -1867,7 +1896,7 @@ export async function getSealRecord(
  * Upsert or register a scratch seal record scoped by chain and contract
  */
 export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
-  const normContract = (record.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
+  const normContract = (record.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase().trim();
   const effectiveChainId = record.chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
   const serialHash = record.serialHash || "";
 
@@ -1875,11 +1904,12 @@ export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
     await initDbSchema();
     try {
       await neonPool.query(
-        `INSERT INTO seal_secrets (unit_id, chain_id, contract_address, serial_hash, verifier, scheme, state, failed_attempts, locked_until, consumed_at)
+        `INSERT INTO seal_secrets (
+           unit_id, chain_id, contract_address, serial_hash, verifier,
+           scheme, state, failed_attempts, locked_until, consumed_at
+         )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TIMESTAMP WITH TIME ZONE, $10::TIMESTAMP WITH TIME ZONE)
-         ON CONFLICT (unit_id) DO UPDATE SET
-           chain_id         = EXCLUDED.chain_id,
-           contract_address = EXCLUDED.contract_address,
+         ON CONFLICT (chain_id, contract_address, unit_id) DO UPDATE SET
            serial_hash      = EXCLUDED.serial_hash,
            verifier         = EXCLUDED.verifier,
            scheme           = EXCLUDED.scheme,
@@ -2165,8 +2195,14 @@ export async function recordFailedSealAttempt(
 /**
  * Mark a seal as successfully verified / consumed
  */
-export async function markSealVerified(unitId: string): Promise<void> {
-  let existing = await getSealRecord(unitId);
+export async function markSealVerified(
+  unitId: string,
+  contractAddress?: string,
+  chainId?: number
+): Promise<void> {
+  const normContract = (contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase().trim();
+  const effectiveChainId = chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
+  let existing = await getSealRecord(unitId, normContract, effectiveChainId);
   const now = new Date().toISOString();
   if (!existing) {
     existing = {
@@ -2176,12 +2212,16 @@ export async function markSealVerified(unitId: string): Promise<void> {
       state: "VERIFIED",
       failedAttempts: 0,
       consumedAt: now,
+      contractAddress: normContract,
+      chainId: effectiveChainId,
     };
   } else {
     existing = {
       ...existing,
       state: "VERIFIED",
       consumedAt: existing.consumedAt || now,
+      contractAddress: existing.contractAddress || normContract,
+      chainId: existing.chainId || effectiveChainId,
     };
   }
 
@@ -2221,7 +2261,7 @@ export async function resetSealLockDb(
     }
   }
 
-  const existing = await getSealRecord(unitId);
+  const existing = await getSealRecord(unitId, contractAddress, chainId);
   if (existing) {
     await upsertSealRecord({
       ...existing,
