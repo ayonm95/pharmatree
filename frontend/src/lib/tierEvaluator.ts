@@ -1,7 +1,7 @@
 import { ethers } from "ethers";
 import { computeSerialHash } from "./serial";
 import { isLive } from "./env";
-import { LEGACY_BARE_HASH_MAX_UNIT_ID } from "./pharmaTree";
+import { getLegacyBareHashMaxUnitId } from "./pharmaTree";
 
 export interface EvaluateTiersInput {
   unitId: number;
@@ -9,6 +9,7 @@ export interface EvaluateTiersInput {
   serial?: string;
   gtin?: string;
   lot?: string;
+  legacyBareHashMaxUnitId?: number;
   allowLegacySeals?: boolean;
   audience?: "pos" | "consumer";
   unit?: {
@@ -149,6 +150,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     const normalized = raw.toUpperCase().replace(/[\s-]+/g, "");
 
     const domainHash = input.gtin && input.lot ? computeSerialHash(input.gtin, input.lot, raw) : null;
+    const maxLegacyCutoff = input.legacyBareHashMaxUnitId ?? getLegacyBareHashMaxUnitId();
 
     if (raw.length > 0) {
       const bareMatch =
@@ -157,7 +159,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
 
       if (domainHash !== null && domainHash === unit.serialHash) {
         isSerialValid = true;
-      } else if (bareMatch && unitId <= LEGACY_BARE_HASH_MAX_UNIT_ID) {
+      } else if (bareMatch && unitId <= maxLegacyCutoff) {
         isSerialValid = true;
       }
     }

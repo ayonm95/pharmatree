@@ -6,6 +6,7 @@ import { resolveTenantFromHeadersAsync, isVendorAllowedForTenant, consumeResetNo
 import { checkRateLimitAsync, getRateLimitHeaders } from "@/lib/rateLimit";
 import { getPharmaTreeContract } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
+import { computeSerialHash } from "@/lib/serial";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,20 @@ export async function POST(req: NextRequest) {
 
   // 3. Body validation
   const body = await req.json().catch(() => null);
-  const { unitId, serialHash, chainId, contractAddress, callerAddress, signature, nonce, deadline } = body ?? {};
+  const {
+    unitId,
+    serialHash,
+    chainId,
+    contractAddress,
+    callerAddress,
+    signature,
+    nonce,
+    deadline,
+    gtin,
+    lot,
+    serial,
+    rawSerial,
+  } = body ?? {};
 
   const cleanUnitId = unitId !== undefined && unitId !== null ? String(unitId).trim() : "";
   if (!/^\d+$/.test(cleanUnitId) || BigInt(cleanUnitId) <= BigInt(0)) {
@@ -40,13 +54,44 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const cleanSerialHash = typeof serialHash === "string" ? serialHash.trim().toLowerCase() : "";
-  const normalizedRequestedHash = cleanSerialHash.startsWith("0x") ? cleanSerialHash : `0x${cleanSerialHash}`;
+  const providedSerial =
+    serial !== undefined && serial !== null
+      ? String(serial).trim()
+      : rawSerial !== undefined && rawSerial !== null
+      ? String(rawSerial).trim()
+      : "";
+
+  let resolvedSerialHash = typeof serialHash === "string" ? serialHash.trim().toLowerCase() : "";
+
+  // If serialHash was omitted but preimage is provided, derive normalizedRequestedHash
+  if (!resolvedSerialHash && gtin && lot && providedSerial) {
+    resolvedSerialHash = computeSerialHash(String(gtin), String(lot), providedSerial).toLowerCase();
+  }
+
+  const normalizedRequestedHash = resolvedSerialHash.startsWith("0x")
+    ? resolvedSerialHash
+    : (resolvedSerialHash ? `0x${resolvedSerialHash}` : "");
+
   if (!/^0x[0-9a-f]{64}$/.test(normalizedRequestedHash)) {
     return NextResponse.json(
       { success: false, error: "INVALID_SERIAL_HASH", message: "serialHash must be a 32-byte hex string (0x...)" },
       { status: 400 }
     );
+  }
+
+  // If preimage (gtin, lot, serial/rawSerial) is provided, validate computeSerialHash matches normalizedRequestedHash
+  if (gtin && lot && providedSerial) {
+    const computedPt1 = computeSerialHash(String(gtin), String(lot), providedSerial).toLowerCase();
+    if (computedPt1 !== normalizedRequestedHash.toLowerCase()) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "PT1_HASH_MISMATCH",
+          message: "Provided serialHash does not match computed PT1 domain hash from GTIN, lot, and serial.",
+        },
+        { status: 400 }
+      );
+    }
   }
 
   const rawSig = typeof signature === "string" ? signature.trim() : "";

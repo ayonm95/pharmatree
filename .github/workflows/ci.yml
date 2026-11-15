@@ -11,8 +11,8 @@ permissions:
   pull-requests: read
 
 jobs:
-  secrets-audit:
-    name: Gitleaks Secrets Scanning
+  security-gitleaks:
+    name: Gitleaks Secrets Scan (Full History)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -20,10 +20,82 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install Gitleaks
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
+
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gitleaks detect -c .gitleaks.toml --report-format json --report-path gitleaks-report.json --redact --verbose
+
+      - name: Upload Gitleaks Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: gitleaks-report.json
+
+  security-semgrep:
+    name: Semgrep SAST Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python & uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Run Semgrep
+        run: |
+          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --json -o semgrep-report.json frontend/ backend/
+
+      - name: Verify Semgrep Triage
+        run: |
+          python3 scripts/check-semgrep-triage.py semgrep-report.json .semgrep-triage.json
+
+      - name: Upload Semgrep Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: semgrep-report.json
+
+  security-slither:
+    name: Slither Smart Contract Static Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Setup Python & uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Install backend dependencies & compile
+        run: |
+          cd backend && npm ci && npx hardhat compile
+
+      - name: Run Slither
+        run: |
+          cd backend
+          uvx --from slither-analyzer slither . --compile-force-framework hardhat --filter-paths "node_modules" --json slither-report.json || true
+
+      - name: Verify Slither Triage
+        run: |
+          python3 scripts/check-slither-triage.py backend/slither-report.json backend/slither-triage.json
+
+      - name: Upload Slither Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slither-report
+          path: backend/slither-report.json
 
   test-contracts:
     name: Smart Contract & Invariant Tests

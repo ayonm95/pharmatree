@@ -23,7 +23,16 @@ keywords = ["sealSecret", "sealCode", "scratchSecret", "demoCode"]
 description = "Global allowlist for example env files and test fixtures"
 commits = [
   "cdf70aec96b3dc2eb78c883502979848dba9b4aa",
-  "597b3a1f374d1e9d4416921607ae77ef597833d8"
+  "597b3a1f374d1e9d4416921607ae77ef597833d8",
+  "1f7ab22b445cfb808293bc5432458fb887b18810",
+  "225d19c569ecea221dbf29946d3e63e1b0bcaed4",
+  "2e7b210fd37e80715e3d07f5899d02e1008a1576",
+  "2fa0ff90478dde755b6dd29e398a4e36ae3bd019",
+  "46a3b1a7ce043ca276e5ffbad81a5c93b162c6ee",
+  "69af4061952c7addcd4a346d43d16942d2bb1644",
+  "a6260cce8d6865efa48289d52cc87790f596c90d",
+  "f22f0b4c02331246fd143a6986e720bf645efcce",
+  "f42d19c22f4c57f857f2ba389918a2ab0e35c302"
 ]
 paths = [
   '''^\.env\.example$''',

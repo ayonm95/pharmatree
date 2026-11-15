@@ -115,13 +115,15 @@ flowchart TD
 
 ### 🔗 Live 1-Click Verification Links
 
+> **Note on Verification URLs**: Genesis units #1–#14 support legacy bare-hash resolution (`?id=&serial=`), whereas newly minted units (#15+) encode canonical GS1 Digital Link URLs (`/01/{gtin}/10/{lot}/21/{serial}`) enforcing cryptographic PT1 domain separation.
+
 | Scenario | Unit & Drug | Live Direct Test URL | Expected 5-Tier Evaluation Verdict |
 | :--- | :--- | :--- | :--- |
 | **Active Authentic Unit** | Unit #1 (Paracetamol 500mg) | [Verify Unit #1](https://pharmatree.vercel.app/verify?id=1&serial=CD360DWJZHAXPCNRDVF7) | **100% Verified** (Authentic, in-stock, active custody) |
 | **Anti-Replay / Double-Spend** | Unit #2 (Amoxicillin 250mg) | [Verify Unit #2](https://pharmatree.vercel.app/verify?id=2&serial=SGGJ9W55VG8HTN8N0NMM) | **Tier 2 Replay Detected** (Already dispensed to patient) |
 | **Pharmacy In-Stock Inventory** | Unit #8 (Ibuprofen 400mg) | [Verify Unit #8](https://pharmatree.vercel.app/verify?id=8&serial=B8N2XJDCMN47KM60M55A) | **100% Verified** (Authentic, active dispensary custody; triggers Tier 3 Diversion if scanned at unauthorized vendor POS) |
 | **Quarantined Shipment** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **Tier 4 Quarantine / Rejected** (Temperature excursion; rejected in transit) |
-| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Production hardened; preview simulation gated by VERCEL_ENV) |
+| **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Production hardened; requires authenticated tenant credentials via X-Tenant-Key) |
 
 ### 🩺 Production Monitoring & Live Health Check (`/api/health`)
 
@@ -212,7 +214,7 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 - **Consumer Degraded Mode & PostgreSQL Integration (`consumerDegradedVerification.test.ts`)**: Decoupled consumer tier verification verifying that under 100% database outage `/api/pos/verify` returns `authentic: true, dispensable: true, sealStoreDegraded: true`, correctly mapping to warning status "On-Chain Verified (Tier 5 Store Offline)" rather than claiming 100% genuine; verifies unprovisioned legacy units return `tamperSealStatus: "not_provisioned"` without triggering siren alarms; and validates composite primary key `(chain_id, contract_address, unit_id)` upsert and multi-contract isolation.
 - **Decoupled Verification & Standardized Error Catalog (`failClosed.test.ts`, `errorCatalog.test.ts`, `env.test.ts`)**: Decoupled on-chain verification (Tiers 1-4) from database availability in `/api/pos/verify`; DB outages or missing seal rows flag `sealStoreDegraded: true` and return HTTP 200 with `authentic: true, dispensable: true` for active Sepolia stock, eliminating 503 verification failures; unified `errorCatalog.ts` with standardized error codes, HTTP statuses, and client remediation; multi-contract composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`; on-chain manufacturer authentication and serialHash validation in `issue-seal`.
 - **Server-Side Seal Issuance Pipeline & Tamper Durability (`sealIssuancePipeline.test.ts`)**: Server-side `POST /api/units/issue-seal` endpoint generating 12-character Crockford Base32 secrets via CSPRNG (`crypto.randomBytes`), computing domain-separated HMAC v2 verifiers, and atomically persisting into PostgreSQL `seal_secrets`; idempotent conflict handling (`WHERE seal_secrets.state <> 'active'`) preventing silent overwrites of printed labels; write-once / print-once security (POST returns secret once; GET blocked with 405 Method Not Allowed); client cache demotion ensuring newly minted units immediately have backing database rows; and `/api/health` seal store reachability ping and round-trip latency instrumentation.
-- **Production Sandbox Isolation & `VERCEL_ENV` Hardening (`rateLimit.test.ts`)**: Strict `VERCEL_ENV === "production"` checks replacing ambiguous `NODE_ENV` evaluations across rate limiting, tenant auth, and POS sell route; fail-closed startup warnings when Upstash credentials are missing in production; and complete disallowance of `ALLOW_LEGACY_SEALS` in production environments.
+- **Multi-Tenant Authentication & Production Hardening (`tenantAuth.test.ts`, `rateLimit.test.ts`)**: Fail-closed tenant authentication enforcing strict API key validation across all environments with demo sandboxes completely purged; fail-closed startup warnings when Upstash credentials are missing in production; and strict `VERCEL_ENV === "production"` gating.
 - **In-Transit & Quarantine Handling at POS Scanner (`posStatusGating.test.ts`)**: Status gating for in-transit (`status == 1`) and rejected (`status == 3`) units at POS scanner; dual audience support (`audience: "pos"` locks dispensing while `audience: "consumer"` renders clear custody notice); anti-probing defense in `/api/pos/sell` with uniform 404 for wrong serials and 403 for unauthorized callers before disclosing unit status; non-retryable HTTP 400 error codes (`IN_TRANSIT_PENDING_ACCEPTANCE`, `REJECTED_QUARANTINE`); frees unit-scoped index via `recordSaleFailed`; zero quota burn on client validation rejections.
 - **Transfer Status Semantics & Dark Alert Contrast (`statusBadgeAndAlert.test.ts`)**: Role-adaptive status badge state machine ("Awaiting Transfer Acceptance" for pending receiver vs "Pending Transfer Acceptance" for sender), elimination of premature "Transferred" displays, dark-mode semantic warning tokens in `tokens.css`, non-glare container luminance ($L \le 0.15$), and WCAG 2.1 AA text contrast validation ($\ge 4.5:1$).
 - **Smart Contract & Invariant Suite (Hardhat)**: Mass conservation ($\Sigma Q \le parentQty$), EIP-712 meta-transactions, ERC-2771 trusted forwarder isolation, custody transfer two-party handshakes, QA audit rejected state clearances, and GS1 Digital Link parsing.
@@ -227,13 +229,13 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (291 tests across 24 test files)
+# Run fast standard frontend test suite (304 tests across 25 test files)
 npm run test:frontend
 
-# Run full monorepo test suite (384 core tests + Turbopack build)
+# Run full monorepo PR deterministic test suite (397 tests: 93 Hardhat + 304 Vitest)
 npm run test:all
 
-# Run nightly Sepolia oracle suite on-demand (63 tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 460 total automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)

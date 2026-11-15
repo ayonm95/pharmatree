@@ -78,7 +78,7 @@ export function useWalletActions({
         }
 
         if (createdId) {
-          saveKnownSerial(createdId, autoSerial, name, serialHash);
+          saveKnownSerial(createdId, autoSerial, name, serialHash, effectiveGtin, effectiveLot);
 
           // Issue durable server-side seal in PostgreSQL Neon authorized by manufacturer EIP-712 signature
           try {
@@ -124,6 +124,9 @@ export function useWalletActions({
                 body: JSON.stringify({
                   unitId: String(createdId),
                   serialHash,
+                  gtin: effectiveGtin,
+                  lot: effectiveLot,
+                  serial: autoSerial,
                   chainId: targetChainId,
                   contractAddress: targetContract,
                   callerAddress: account,

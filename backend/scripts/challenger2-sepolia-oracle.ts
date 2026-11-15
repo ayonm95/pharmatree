@@ -20,7 +20,7 @@ async function main() {
   console.log("CHALLENGER 2: LIVE SEPOLIA HASH ORACLE & GS1 DATAMATRIX EMPIRICAL VERIFIER");
   console.log("================================================================================\n");
 
-  const fixturesPath = path.resolve(__dirname, "../../frontend/src/fixtures/sepolia-units.json");
+  const fixturesPath = path.resolve(__dirname, "../../frontend/test/fixtures/sepolia-units.json");
   const fixtures: SepoliaFixture[] = JSON.parse(fs.readFileSync(fixturesPath, "utf8"));
 
   const contractAddress = process.env.SEPOLIA_CONTRACT_ADDRESS || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc";

@@ -3,13 +3,16 @@
 import React, { useEffect, useState } from "react";
 import { Download, Copy, Check, ExternalLink } from "lucide-react";
 import { generateQrDataUrl } from "@/lib/qr";
-import { getKnownSerial } from "@/lib/clientUnits";
+import { getKnownSerial, getKnownUnitData } from "@/lib/clientUnits";
+import { buildGs1DigitalLink } from "@/lib/gs1";
 import { Button } from "./Button";
 import { Skeleton } from "./Skeleton";
 
 export interface QrCardProps {
   unitId: string;
   serial?: string | null;
+  gtin?: string | null;
+  lot?: string | null;
   displayId?: string;
   medicineName?: string;
   quantity?: string;
@@ -20,6 +23,8 @@ export interface QrCardProps {
 export function QrCard({
   unitId,
   serial,
+  gtin,
+  lot,
   displayId,
   medicineName,
   quantity,
@@ -30,18 +35,35 @@ export function QrCard({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const knownData = typeof window !== "undefined" ? getKnownUnitData(unitId) : null;
   const resolvedSerial =
     serial ||
+    knownData?.serial ||
     (typeof window !== "undefined" ? getKnownSerial(unitId) : null) ||
     null;
+
+  const resolvedGtin = gtin || knownData?.gtin || null;
+  const resolvedLot = lot || knownData?.lot || null;
 
   const serialParam = resolvedSerial ? `&serial=${encodeURIComponent(resolvedSerial)}` : "";
 
   const effectiveUrl =
     verifyUrl ||
-    (typeof window !== "undefined"
-      ? `${window.location.origin}/verify?unitId=${unitId}${serialParam}`
-      : `/verify?unitId=${unitId}${serialParam}`);
+    (() => {
+      const baseUrl =
+        typeof window !== "undefined" ? window.location.origin : "https://pharmatree.vercel.app";
+      if (resolvedGtin && resolvedLot && resolvedSerial) {
+        return buildGs1DigitalLink({
+          gtin: resolvedGtin,
+          lot: resolvedLot,
+          serial: resolvedSerial,
+          baseUrl,
+        });
+      }
+      return typeof window !== "undefined"
+        ? `${window.location.origin}/verify?unitId=${unitId}${serialParam}`
+        : `/verify?unitId=${unitId}${serialParam}`;
+    })();
 
   useEffect(() => {
     let cancelled = false;

@@ -4,11 +4,26 @@ import { readonlyProvider } from "./rpc";
 import { computeSerialHash, normalizeSerial } from "./serial";
 
 /**
- * Maximum on-chain unitId eligible for legacy bare-hash fallback.
- * Units 1..14 were minted on Sepolia prior to GS1 PT1 domain-separation.
- * Any unit minted after unitId 14 (> 14) MUST use PT1 domain-separated hashes.
+ * Resolves the legacy bare-hash cutoff dynamically from environment variables,
+ * falling back to the verified Sepolia on-chain unitCounter (14).
+ * Exposed via NEXT_PUBLIC_ for isomorphic client & server consistency.
  */
-export const LEGACY_BARE_HASH_MAX_UNIT_ID = 14;
+export function getLegacyBareHashMaxUnitId(): number {
+  const envVal =
+    typeof process !== "undefined" && process.env
+      ? process.env.NEXT_PUBLIC_LEGACY_BARE_HASH_MAX_UNIT_ID ||
+        process.env.LEGACY_BARE_HASH_MAX_UNIT_ID
+      : undefined;
+  if (envVal) {
+    const parsed = parseInt(envVal, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return 14;
+}
+
+export const LEGACY_BARE_HASH_MAX_UNIT_ID: number = getLegacyBareHashMaxUnitId();
 
 export { computeSerialHash, normalizeSerial };
 export const computeDomainSeparatedUnitHash = computeSerialHash;

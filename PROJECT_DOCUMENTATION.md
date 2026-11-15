@@ -259,7 +259,7 @@ Every scanned unit is audited across five sequential verification tiers (`fronte
 
 | Tier | Name | Evaluation Rule | Normal State | Failure State |
 | :---: | :--- | :--- | :--- | :--- |
-| **1** | **Genesis Registry** | $1 \le \text{unitId} \le \text{unitCounter}$ and $\text{manufacturer} \ne 0\text{x}0$ | Genuine genesis record | `UNREGISTERED_ID`: Forged QR code or fake batch |
+| **1** | **Genesis Registry** | $1 \le \text{unitId} \le \text{unitCounter}$ and $\text{manufacturer} \ne 0\text{x}0$ | Genuine genesis record | `UNIT_NOT_FOUND`: Unregistered ID or mismatched packaging serial (zero-knowledge anti-enumeration) |
 | **2** | **Anti-Replay** | $\text{status} \ne \text{Status.Sold}$ | Active unsold inventory | `ALREADY_SOLD_REPLAY`: Photocopied packaging QR |
 | **3** | **Custody Audit** | $\text{currentOwner} == \text{vendorAddress}$ or ($\text{status} == \text{Pending} \land \text{pendingReceiver} == \text{vendorAddress}$) | Authorized dispensary custody | `CUSTODY_MISMATCH`: Diverted or stolen inventory |
 | **4** | **Transit Integrity** | $\text{status} \ne \text{Status.Rejected}$ | Unbroken transit custody | `REJECTED_TRANSIT`: Compromised or damaged delivery |
@@ -289,7 +289,7 @@ To defend against exterior packaging photocopies, PharmaTree binds the digital b
 - **Entropy**: $32^{12} \approx 1.15 \times 10^{18}$ possibilities.
 - **Verifier Generation (v2 Scheme)**:
   $$\text{Verifier} = \text{"v2:"} \parallel \text{HMAC-SHA256}(\text{SEAL\_PEPPER}, \text{"v2:"} \parallel \text{unitId} \parallel ":" \parallel \text{normalize}(\text{secret}))$$
-  *(Backwards-compatible resolution supports existing `"v1:"` verifiers)*.
+  *(Legacy `"v1:"` verifiers are strictly rejected in production and staging; system enforces domain-separated `"v2:"` seal verifiers)*.
 - **Verification**: Evaluated in constant time using `crypto.timingSafeEqual`.
 - **Client-Scoped Exponential Backoff**: Failed guesses are tracked per `(unitId, clientIpHash)`:
   - 1-2 failures: immediate retry.
@@ -327,7 +327,7 @@ $$\text{https://pharmatree.io/01/}\{GTIN\}/10/\{Lot\}/21/\{Serial\}?17=\{YYMMDD\
 - **Application Identifiers**:
   - `(01)`: GTIN-14 Global Trade Item Number with Modulo 10 Luhn check digit.
   - `(10)`: Batch / Lot identifier.
-  - `(21)`: Serial number (128-bit unguessable high-entropy token).
+  - `(21)`: Serial number (20-character Crockford Base32 token, 100 bits entropy, conforming to GS1 AI 21 variable length).
   - `(17)`: Expiration date in `YYMMDD` format.
 - **Optical 2D DataMatrix**: Built-in SVG synthesis using `bwip-js` conforming to GS1 healthcare marking regulations.
 
@@ -467,7 +467,7 @@ To eliminate single-point-of-failure risks associated with a single deployer EOA
 - `RATE_LIMITED`: Sliding-window query threshold exceeded.
 - `UNAUTHORIZED_TENANT`: Invalid or absent `X-Tenant-Key`.
 - `UNAUTHORIZED_TENANT_VENDOR`: Scanned vendor address does not belong to authorized tenant whitelist.
-- `VENDOR_DAILY_QUOTA_EXCEEDED`: Daily 50 tx gasless allowance exhausted for specific vendor.
+- `VENDOR_DAILY_QUOTA_EXCEEDED`: Daily gasless transaction allowance exhausted for specific vendor (governed by tenant tier quota: Starter/Standard 100 tx/day, Enterprise 1000 tx/day).
 - `TENANT_QUOTA_EXCEEDED`: Tenant daily transaction allowance exhausted.
 - `RELAYER_INSUFFICIENT_GAS`: Relayer balance dropped below circuit-breaker safety threshold (< 0.001 ETH).
 - `REPLAYED_SIGNATURE`: Cryptographic challenge nonce already consumed in database.
@@ -504,7 +504,6 @@ SEAL_PEPPER=your-high-entropy-server-seal-pepper-secret
 
 # Security Policies & Operational Toggles
 TRUSTED_PROXY=vercel               # vercel | cloudflare | disabled
-ALLOW_LEGACY_SEALS=false           # true permits Scheme 0 4-digit PINs (deprecated)
 
 # Distributed Rate Limiting (Upstash Redis - Required in Production)
 UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
@@ -544,17 +543,23 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **443 passing automated tests** (93 Hardhat contract & invariant tests + 350 Vitest frontend API security, concurrency, fail-closed, seal issuance pipeline, adversarial resilience, status gating, deployment readiness gate, environment, error catalog, decoupled inspection, bare hash fallback, and evaluator tests across 25 test files):
+The monorepo features **460 passing automated tests** across two distinct verification tiers:
+- **PR Deterministic Suite**: **397 tests** (93 Hardhat smart contract & invariant tests + 304 Vitest frontend API security, GS1 flow, tenant auth, and evaluator tests across 25 test files).
+- **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
+- **Full Automated Suite**: **460 tests** (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend API security, tenant auth, and evaluator tests (350 tests)
+# Run frontend deterministic PR test suite (304 tests)
 npm run test:frontend
 
-# Run full test suite across both packages (443 tests)
+# Run full PR deterministic test suite across both packages (397 tests)
 npm run test:all
+
+# Run nightly Sepolia oracle suite (63 tests)
+cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run linter and type-checking
 npm run lint

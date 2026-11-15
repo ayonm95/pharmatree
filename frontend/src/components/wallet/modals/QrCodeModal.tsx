@@ -4,7 +4,7 @@ import React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { QrCard } from "@/components/ui/QrCard";
 import { UnitRecord } from "@/types/pharmatree";
-import { getKnownSerial } from "@/lib/clientUnits";
+import { getKnownSerial, getKnownUnitData } from "@/lib/clientUnits";
 
 interface QrCodeModalProps {
   isOpen: boolean;
@@ -16,7 +16,10 @@ export function QrCodeModal({ isOpen, onClose, unit }: QrCodeModalProps) {
   if (!unit) return null;
 
   const medicineName = (unit.metadata || "").split(",")[0]?.trim() || "Medicine";
-  const resolvedSerial = unit.serial || getKnownSerial(unit.id);
+  const known = getKnownUnitData(unit.id);
+  const resolvedSerial = unit.serial || known?.serial || getKnownSerial(unit.id);
+  const resolvedGtin = (unit as any).gtin || known?.gtin || "00300123456785";
+  const resolvedLot = (unit as any).lot || known?.lot || "BATCH-2026";
 
   return (
     <Modal
@@ -29,6 +32,8 @@ export function QrCodeModal({ isOpen, onClose, unit }: QrCodeModalProps) {
         <QrCard
           unitId={unit.id}
           serial={resolvedSerial}
+          gtin={resolvedGtin}
+          lot={resolvedLot}
           displayId={unit.displayId}
           medicineName={medicineName}
           quantity={unit.quantity}

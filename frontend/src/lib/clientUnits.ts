@@ -10,6 +10,8 @@ export interface KnownUnitSerial {
   serial: string;
   name?: string;
   serialHash?: string;
+  gtin?: string;
+  lot?: string;
   savedAt: number;
 }
 
@@ -19,7 +21,9 @@ export function saveKnownSerial(
   unitId: string | number,
   serial: string,
   name?: string,
-  serialHash?: string
+  serialHash?: string,
+  gtin?: string,
+  lot?: string
 ): void {
   if (typeof window === "undefined" || !unitId || !serial) return;
   try {
@@ -30,6 +34,8 @@ export function saveKnownSerial(
       serial: serial.trim(),
       name,
       serialHash,
+      gtin: gtin ? gtin.trim() : undefined,
+      lot: lot ? lot.trim() : undefined,
       savedAt: Date.now(),
     };
     localStorage.setItem(SERIALS_STORAGE_KEY, JSON.stringify(map));
@@ -45,6 +51,17 @@ export function getKnownSerial(unitId: string | number): string | null {
     const map: Record<string, KnownUnitSerial> = JSON.parse(raw);
     const entry = map[String(unitId)];
     return entry?.serial || null;
+  } catch {
+    return null;
+  }
+}
+
+export function getKnownUnitData(unitId: string | number): KnownUnitSerial | null {
+  if (typeof window === "undefined" || !unitId) return null;
+  try {
+    const raw = localStorage.getItem(SERIALS_STORAGE_KEY) || "{}";
+    const map: Record<string, KnownUnitSerial> = JSON.parse(raw);
+    return map[String(unitId)] || null;
   } catch {
     return null;
   }

@@ -8,7 +8,7 @@ import { POST as posVerifyPost } from "@/app/api/pos/verify/route";
 import { setMockNeonPool } from "@/lib/db";
 import { registerTenantInMemory, hashApiKey, resetTenantQuotaMemory } from "@/lib/tenantAuth";
 import { resetRateLimitStore } from "@/lib/rateLimit";
-import sepoliaUnitsFixture from "@/fixtures/sepolia-units.json";
+import sepoliaUnitsFixture from "./fixtures/sepolia-units.json";
 
 // ============================================================================
 // Adversarial Challenger 2 Test Suite: Live Sepolia Hash Oracle & GS1 DataMatrix

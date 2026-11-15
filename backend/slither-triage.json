@@ -1,0 +1,41 @@
+{
+  "description": "Triaged static analysis findings for PharmaTree smart contracts",
+  "allowed_findings": [
+    {
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "dispensable",
+      "rationale": "Enum Status.Active and rootId == 0 checks are required state machine guards."
+    },
+    {
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "recallRoot",
+      "rationale": "parentId == 0 check ensures only genesis root batches can be directly recalled."
+    },
+    {
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "unrecallRoot",
+      "rationale": "parentId == 0 check ensures only genesis root batches can be un-recalled."
+    },
+    {
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "acceptTransfer",
+      "rationale": "Status.PendingTransfer check ensures handshake transitions only from pending state."
+    },
+    {
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "rejectTransfer",
+      "rationale": "Status.PendingTransfer check ensures rejection transitions only from pending state."
+    },
+    {
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "_sellQuantity",
+      "rationale": "rootId == 0 check validates root vs child unit hierarchy invariant."
+    }
+  ]
+}

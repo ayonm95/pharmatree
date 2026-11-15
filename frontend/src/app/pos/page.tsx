@@ -7,7 +7,7 @@ import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
 } from "@/lib/pharmaTree";
-import { parseGs1DigitalLink, parseGs1ElementString } from "@/lib/gs1";
+import { parseGs1DigitalLink, parseGs1ElementString, buildGs1DigitalLink } from "@/lib/gs1";
 import { generateClientSerial } from "@/lib/serial";
 import { getKnownSerial } from "@/lib/clientUnits";
 import {
@@ -82,6 +82,7 @@ type VerificationResult = {
     tier5_tamperValid: boolean;
   };
   diversionDetected?: boolean;
+  packagingSerialVerified?: boolean;
   tamperSealStatus?: "verified" | "unverified" | "invalid" | "consumed" | "locked";
   tamperSealMessage?: string;
   consumedAt?: string | null;
@@ -124,6 +125,8 @@ export default function VendorPosPage() {
   const [currentVerification, setCurrentVerification] = useState<VerificationResult | null>(null);
   const [scannedUnitId, setScannedUnitId] = useState<number | null>(null);
   const [scannedSerial, setScannedSerial] = useState<string>("");
+  const [scannedGtin, setScannedGtin] = useState<string>("");
+  const [scannedLot, setScannedLot] = useState<string>("");
   const [scratchSecret, setScratchSecret] = useState("");
   const [dispenseQty, setDispenseQty] = useState<number>(1);
   const [dispenseResult, setDispenseResult] = useState<{
@@ -199,12 +202,14 @@ export default function VendorPosPage() {
       const gs1Elem = !gs1Link ? parseGs1ElementString(cleanId) : null;
       const gs1 = gs1Link || gs1Elem;
 
-      if (gs1?.serial) {
-        extractedSerial = gs1.serial;
-        const serialDigits = gs1.serial.replace(/\D/g, "");
-        if (serialDigits) {
-          cleanId = serialDigits;
-        }
+      let extractedGtin = "";
+      let extractedLot = "";
+
+      if (gs1) {
+        if (gs1.serial) extractedSerial = gs1.serial;
+        if (gs1.gtin) extractedGtin = gs1.gtin;
+        if (gs1.lot) extractedLot = gs1.lot;
+        // Ensure GS1 scans preserve GTIN, Lot, and Serial without replacing cleanId with numeric serial digits
       } else if (cleanId.includes("unitId=")) {
         const match = cleanId.match(/unitId=(\d+)/);
         if (match) cleanId = match[1];
@@ -215,18 +220,23 @@ export default function VendorPosPage() {
       }
 
       const numId = Number(cleanId);
-      if (isNaN(numId) || numId <= 0) {
+      const isNumValid = !isNaN(numId) && numId > 0;
+      if (!isNumValid && !extractedSerial && !extractedGtin) {
         if (soundEnabled) playSirenAlarm();
         return;
       }
 
-      const knownSerial = typeof window !== "undefined" ? getKnownSerial(numId) : null;
+      const knownSerial = isNumValid && typeof window !== "undefined" ? getKnownSerial(numId) : null;
       const activeSerial = extractedSerial || knownSerial || "";
       const activeSecret = extractedSecret || "";
 
-      setScannedUnitId(numId);
+      if (isNumValid) {
+        setScannedUnitId(numId);
+        setManualInput(String(numId));
+      }
       setScannedSerial(activeSerial);
-      setManualInput(String(numId));
+      if (extractedGtin) setScannedGtin(extractedGtin);
+      if (extractedLot) setScannedLot(extractedLot);
       setDispenseResult(null);
       setIncidentLoggedId(null);
       setScratchSecret(activeSecret);
@@ -242,8 +252,10 @@ export default function VendorPosPage() {
           method: "POST",
           headers: reqHeaders,
           body: JSON.stringify({
-            unitId: numId,
+            unitId: isNumValid ? numId : undefined,
             serial: activeSerial || undefined,
+            gtin: extractedGtin || undefined,
+            lot: extractedLot || undefined,
             scratchSecret: activeSecret || undefined,
             vendorAddress: activeVendorAddress,
             audience: effectiveAudience,
@@ -264,16 +276,23 @@ export default function VendorPosPage() {
         const data: VerificationResult = await res.json();
         setCurrentVerification(data);
 
+        const resolvedUnitId = data.unit?.id ? Number(data.unit.id) : (isNumValid ? numId : 0);
+        if (resolvedUnitId > 0) {
+          setScannedUnitId(resolvedUnitId);
+          setManualInput(String(resolvedUnitId));
+        }
+
+        const historyId = resolvedUnitId || numId || 0;
         if (!res.ok || data.error) {
           if (soundEnabled) playClickSound();
           setScanHistory((prev) => [
             {
-              id: `${now}-${numId}`,
-              unitId: numId,
+              id: `${now}-${historyId}`,
+              unitId: historyId,
               type: "COUNTERFEIT",
               title: `SYSTEM NOTICE: ${data.error || "CONNECTION_FAILED"}`,
               timestamp: now,
-              details: data.message || `System error verifying Unit #${numId}. Please retry.`,
+              details: data.message || `System error verifying Unit #${historyId}. Please retry.`,
             },
             ...prev.slice(0, 19),
           ]);
@@ -286,10 +305,10 @@ export default function VendorPosPage() {
 
           setScanHistory((prev) => [
             {
-              id: `${now}-${numId}`,
-              unitId: numId,
+              id: `${now}-${historyId}`,
+              unitId: historyId,
               type: "VERIFIED",
-              title: data.unit?.metadata || `Unit #${numId}`,
+              title: data.unit?.metadata || `Unit #${historyId}`,
               timestamp: now,
               details: `Stock Active: ${data.unit?.quantity} units. Owner: ${formatAddress(data.unit?.currentOwner || "")}`,
             },
@@ -302,10 +321,10 @@ export default function VendorPosPage() {
 
           setScanHistory((prev) => [
             {
-              id: `${now}-${numId}`,
-              unitId: numId,
+              id: `${now}-${historyId}`,
+              unitId: historyId,
               type: "NOTICE",
-              title: data.unit?.metadata || `Unit #${numId}`,
+              title: data.unit?.metadata || `Unit #${historyId}`,
               timestamp: now,
               details: `On-chain verified. Packaging serial unverified: scan packaging DataMatrix or enter serial to dispense.`,
             },
@@ -2031,7 +2050,16 @@ export default function VendorPosPage() {
 
                                 {dispenseResult.soldUnitId && dispenseResult.isMined && (
                                   <Link
-                                    href={`/verify?unitId=${dispenseResult.soldUnitId}${dispenseResult.childSerial ? `&serial=${encodeURIComponent(dispenseResult.childSerial)}` : ""}`}
+                                    href={
+                                      scannedGtin && scannedLot && dispenseResult.childSerial
+                                        ? buildGs1DigitalLink({
+                                            gtin: scannedGtin,
+                                            lot: scannedLot,
+                                            serial: dispenseResult.childSerial,
+                                            baseUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+                                          })
+                                        : `/verify?unitId=${dispenseResult.soldUnitId}${dispenseResult.childSerial ? `&serial=${encodeURIComponent(dispenseResult.childSerial)}` : ""}`
+                                    }
                                     target="_blank"
                                     style={{
                                       color: "var(--color-primary)",

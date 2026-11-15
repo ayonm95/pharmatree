@@ -2,7 +2,18 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { Pool } from "@neondatabase/serverless";
-import sepoliaUnits from "../fixtures/sepolia-units.json";
+
+// Safe optional fixture loading decoupled from static bundle import
+let sepoliaUnits: any[] = [];
+try {
+  const fixturePath = path.join(process.cwd(), "src/fixtures/sepolia-units.json");
+  if (fs.existsSync(fixturePath)) {
+    const raw = fs.readFileSync(fixturePath, "utf-8");
+    sepoliaUnits = JSON.parse(raw);
+  }
+} catch {
+  // Non-blocking fallback if fixture is absent
+}
 
 export class DurableStoreUnavailable extends Error {
   readonly code = "STORE_UNAVAILABLE";
@@ -71,6 +82,24 @@ export function resetInMemoryIncidents(): void {
   try {
     const dataDir = ensureDataDir();
     const filePath = path.join(dataDir, "incidents.json");
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Non-blocking in read-only / serverless environments
+  }
+}
+
+/**
+ * Reset in-memory seals and clear disk cache (useful for testing & isolation)
+ */
+export function resetInMemorySeals(): void {
+  for (const k of Object.keys(inMemorySeals)) {
+    delete inMemorySeals[k];
+  }
+  try {
+    const dataDir = ensureDataDir();
+    const filePath = path.join(dataDir, "seals.json");
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
     }

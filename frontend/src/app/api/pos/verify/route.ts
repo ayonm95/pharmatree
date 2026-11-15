@@ -6,7 +6,7 @@ import {
   getPharmaTreeContract,
   unitLevelToName,
   unitStatusToName,
-  LEGACY_BARE_HASH_MAX_UNIT_ID,
+  getLegacyBareHashMaxUnitId,
 } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 import {
@@ -107,27 +107,28 @@ export async function POST(req: NextRequest) {
       try {
         let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
 
-        // Fallback: ONLY allow bare hash fallback for legacy units (unitId <= LEGACY_BARE_HASH_MAX_UNIT_ID)
-        const allowBareFallback = !unitId || unitId <= LEGACY_BARE_HASH_MAX_UNIT_ID;
+        // Fallback: ONLY allow bare hash fallback for legacy units (unitId <= maxLegacyCutoff)
+        const maxLegacyCutoff = getLegacyBareHashMaxUnitId();
+        const allowBareFallback = !unitId || unitId <= maxLegacyCutoff;
         if (onChainUnitId === BigInt(0) && rawSerial && allowBareFallback) {
           const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
           const rawBareHash = ethers.keccak256(ethers.toUtf8Bytes(rawSerial));
           if (bareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
             const candidateId = await contract.unitBySerialHash(bareHash);
-            if (candidateId > BigInt(0) && candidateId <= BigInt(LEGACY_BARE_HASH_MAX_UNIT_ID)) {
+            if (candidateId > BigInt(0) && candidateId <= BigInt(maxLegacyCutoff)) {
               onChainUnitId = candidateId;
             }
           }
           if (onChainUnitId === BigInt(0) && rawBareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
             const candidateId = await contract.unitBySerialHash(rawBareHash);
-            if (candidateId > BigInt(0) && candidateId <= BigInt(LEGACY_BARE_HASH_MAX_UNIT_ID)) {
+            if (candidateId > BigInt(0) && candidateId <= BigInt(maxLegacyCutoff)) {
               onChainUnitId = candidateId;
             }
           }
         }
 
-        // If computedSerialHash was bare because GTIN/Lot was omitted and matched unit > 14:
-        if (onChainUnitId > BigInt(LEGACY_BARE_HASH_MAX_UNIT_ID) && (!body.gtin || !body.lot) && !body.serialHash) {
+        // If computedSerialHash was bare because GTIN/Lot was omitted and matched unit > maxLegacyCutoff:
+        if (onChainUnitId > BigInt(maxLegacyCutoff) && (!body.gtin || !body.lot) && !body.serialHash) {
           onChainUnitId = BigInt(0);
         }
 
@@ -294,6 +295,7 @@ export async function POST(req: NextRequest) {
           message: evalResult.message,
           tiers: evalResult.tiers,
           diversionDetected: evalResult.diversionDetected,
+          packagingSerialVerified: evalResult.packagingSerialVerified,
           tamperSealStatus: sealStoreDegraded ? "unavailable" : (sealRecord === null ? "not_provisioned" : evalResult.tamperSealStatus),
           sealProvisioned: sealStoreDegraded ? undefined : sealRecord !== null,
           sealStoreDegraded: sealStoreDegraded ? true : undefined,
@@ -345,6 +347,7 @@ export async function POST(req: NextRequest) {
         },
         tiers: evalResult.tiers,
         diversionDetected: evalResult.diversionDetected,
+        packagingSerialVerified: evalResult.packagingSerialVerified,
         tamperSealStatus: sealStoreDegraded ? "unavailable" : (sealRecord === null ? "not_provisioned" : evalResult.tamperSealStatus),
         tamperSealMessage: sealStoreDegraded
           ? "Seal verification store temporarily degraded. On-chain authenticity verified."
