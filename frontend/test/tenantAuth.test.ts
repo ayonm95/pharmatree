@@ -37,19 +37,34 @@ describe("Tenant Authentication & Authorization System (TDD)", () => {
   });
 
   describe("Tenant Resolution from Request Headers", () => {
-    it("should resolve default Demo Sandbox tenant when header is missing in demo/staging mode", () => {
-      const headers = new Headers(); // No X-Tenant-Key
-      const result = resolveTenantFromHeaders(headers, { allowDemoFallback: true });
+    it("should resolve explicit test-tenant-standard fixture with valid X-Tenant-Key", () => {
+      const testKey = "pt_live_test_tenant_standard_secret_2026";
+      const testHash = hashApiKey(testKey);
 
+      registerTenantInMemory({
+        id: "test-tenant-standard",
+        name: "Standard Test Pharmacy",
+        apiKeyHash: testHash,
+        tier: "standard",
+        dailyQuota: 100,
+        allowedVendors: ["*"],
+        status: "active",
+      });
+
+      const headers = new Headers({
+        "x-tenant-key": testKey,
+      });
+
+      const result = resolveTenantFromHeaders(headers);
       expect(result.authenticated).toBe(true);
-      expect(result.tenant?.id).toBe("demo-public-sandbox");
-      expect(result.tenant?.tier).toBe("sandbox");
-      expect(result.tenant?.dailyQuota).toBe(10);
+      expect(result.tenant?.id).toBe("test-tenant-standard");
+      expect(result.tenant?.tier).toBe("standard");
+      expect(result.tenant?.dailyQuota).toBe(100);
     });
 
-    it("should reject missing header when demo fallback is disabled (strict enterprise mode)", () => {
+    it("should reject missing header with MISSING_TENANT_KEY unconditionally", () => {
       const headers = new Headers();
-      const result = resolveTenantFromHeaders(headers, { allowDemoFallback: false });
+      const result = resolveTenantFromHeaders(headers);
 
       expect(result.authenticated).toBe(false);
       expect(result.error).toBe("MISSING_TENANT_KEY");
@@ -199,23 +214,23 @@ describe("Tenant Authentication & Authorization System (TDD)", () => {
       expect(q4.remaining).toBe(0);
     });
 
-    it("should partition demo sandbox quota per-IP so one user cannot DoS recruiters", async () => {
-      const sandboxTenantId = "demo-public-sandbox";
+    it("should partition tenant quota per-IP so one user cannot exhaust transactions for another IP", async () => {
+      const tenantId = "test-tenant-standard";
       const ipAttacker = "198.51.100.1";
       const ipRecruiter = "203.0.113.88";
       const perIpLimit = 3;
 
-      // Attacker exhausts their 3 demo transactions
+      // Attacker exhausts their 3 transactions
       for (let i = 0; i < perIpLimit; i++) {
-        const res = await checkTenantDailyQuota(sandboxTenantId, perIpLimit, ipAttacker);
+        const res = await checkTenantDailyQuota(tenantId, perIpLimit, ipAttacker);
         expect(res.allowed).toBe(true);
       }
-      const attackerExhausted = await checkTenantDailyQuota(sandboxTenantId, perIpLimit, ipAttacker);
+      const attackerExhausted = await checkTenantDailyQuota(tenantId, perIpLimit, ipAttacker);
       expect(attackerExhausted.allowed).toBe(false);
       expect(attackerExhausted.remaining).toBe(0);
 
       // Recruiter visits from a different IP and still gets their full allowance
-      const recruiterFirstCall = await checkTenantDailyQuota(sandboxTenantId, perIpLimit, ipRecruiter);
+      const recruiterFirstCall = await checkTenantDailyQuota(tenantId, perIpLimit, ipRecruiter);
       expect(recruiterFirstCall.allowed).toBe(true);
       expect(recruiterFirstCall.count).toBe(1);
       expect(recruiterFirstCall.remaining).toBe(2);

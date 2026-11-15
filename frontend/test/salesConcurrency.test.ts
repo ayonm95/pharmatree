@@ -13,6 +13,7 @@ import {
 } from "../src/lib/db";
 import { POST } from "../src/app/api/pos/sell/route";
 import { NextRequest } from "next/server";
+import { registerTenantInMemory, hashApiKey } from "../src/lib/tenantAuth";
 
 describe("Step 1.4: Sales Concurrency Safety & Event-Driven MINED Confirmation", () => {
   beforeEach(() => {
@@ -415,11 +416,23 @@ describe("Step 1.4: Sales Concurrency Safety & Event-Driven MINED Confirmation",
       });
 
       // 2. Terminal B submits dispense request for unit 7701 to /api/pos/sell
+      const testKey = "pt_live_test_tenant_standard_pos_key";
+      registerTenantInMemory({
+        id: "test-tenant-standard",
+        name: "Standard Test Pharmacy",
+        apiKeyHash: hashApiKey(testKey),
+        tier: "standard",
+        dailyQuota: 100,
+        allowedVendors: ["*"],
+        status: "active",
+      });
+
       const req = new NextRequest("http://localhost:3000/api/pos/sell", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": "terminal-b-attempt",
+          "x-tenant-key": testKey,
         },
         body: JSON.stringify({
           unitId,

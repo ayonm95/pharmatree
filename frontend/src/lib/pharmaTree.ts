@@ -1,6 +1,17 @@
 import { ethers } from "ethers";
 import sepoliaDeployments from "../deployments/sepolia.json";
 import { readonlyProvider } from "./rpc";
+import { computeSerialHash, normalizeSerial } from "./serial";
+
+/**
+ * Maximum on-chain unitId eligible for legacy bare-hash fallback.
+ * Units 1..14 were minted on Sepolia prior to GS1 PT1 domain-separation.
+ * Any unit minted after unitId 14 (> 14) MUST use PT1 domain-separated hashes.
+ */
+export const LEGACY_BARE_HASH_MAX_UNIT_ID = 14;
+
+export { computeSerialHash, normalizeSerial };
+export const computeDomainSeparatedUnitHash = computeSerialHash;
 
 export const PHARMA_TREE_ABI = [
   "function admin() view returns (address)",

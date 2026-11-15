@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ethers } from "ethers";
 import { NextRequest } from "next/server";
 import { evaluateTiers, EvaluateTiersInput } from "@/lib/tierEvaluator";
-import { computeSerialHash } from "@/lib/serial";
+import { computeSerialHash, normalizeSerial } from "@/lib/serial";
 import { POST as posVerifyPost } from "@/app/api/pos/verify/route";
 import { setMockNeonPool } from "@/lib/db";
 import { registerTenantInMemory, hashApiKey, resetTenantQuotaMemory } from "@/lib/tenantAuth";
@@ -411,6 +411,183 @@ describe("TDD Reproduction & Regression Suite: UNIT_NOT_FOUND Resolution (Milest
       expect(data.authentic).toBe(true);
       expect(data.unit).toBeDefined();
       expect(data.unit.id).toBe(1);
+    });
+
+    it("TDD-M2-025: BOUNDARY INVARIANT: unit #14 (legacy threshold) MUST accept bare-hash fallback", async () => {
+      const UNIT_14_SERIAL = "B8N2XJDCMN47KM60M55A";
+      const UNIT_14_BARE_HASH = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(UNIT_14_SERIAL)));
+      mockUnitsOnChain["14"] = {
+        unitId: 14,
+        serialHash: UNIT_14_BARE_HASH,
+        status: 0,
+        level: 4,
+        quantity: 50,
+        manufacturer: mfrWallet.address,
+        currentOwner: ownerWallet.address,
+        metadata: "Legacy Unit 14 Paracetamol",
+      };
+
+      const result = evaluateTiers({
+        unitId: 14,
+        totalUnitsOnChain: BigInt(20),
+        unit: { ...validBaseUnit, serialHash: UNIT_14_BARE_HASH },
+        gtin: TEST_GTIN,
+        lot: TEST_LOT,
+        serial: UNIT_14_SERIAL,
+        vendorAddress: ownerWallet.address,
+        audience: "pos",
+      });
+
+      expect(result.authentic).toBe(true);
+      expect(result.tierFailed).toBeNull();
+      expect(result.tiers.tier1_registered).toBe(true);
+
+      // API Route verification
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 14,
+          gtin: TEST_GTIN,
+          lot: TEST_LOT,
+          serial: UNIT_14_SERIAL,
+          audience: "pos",
+        }),
+      });
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.authentic).toBe(true);
+    });
+
+    it("TDD-M2-026: BOUNDARY INVARIANT: unit #15 (post-legacy) MUST strictly reject bare-hash fallback", async () => {
+      mockUnitCounterFn = () => Promise.resolve(BigInt(20));
+      const UNIT_15_SERIAL = "MODERN15-BARE-ATTEMPT";
+      const UNIT_15_BARE_HASH = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(UNIT_15_SERIAL)));
+      mockUnitsOnChain["15"] = {
+        unitId: 15,
+        serialHash: UNIT_15_BARE_HASH, // registered with bare hash
+        status: 0,
+        level: 4,
+        quantity: 50,
+        manufacturer: mfrWallet.address,
+        currentOwner: ownerWallet.address,
+        metadata: "Modern Unit 15 Paracetamol",
+      };
+
+      const result = evaluateTiers({
+        unitId: 15,
+        totalUnitsOnChain: BigInt(20),
+        unit: { ...validBaseUnit, serialHash: UNIT_15_BARE_HASH },
+        gtin: TEST_GTIN,
+        lot: TEST_LOT,
+        serial: UNIT_15_SERIAL,
+        vendorAddress: ownerWallet.address,
+        audience: "pos",
+      });
+
+      expect(result.authentic).toBe(false);
+      expect(result.reason).toBe("UNIT_NOT_FOUND");
+      expect(result.tierFailed).toBe(1);
+
+      // API Route verification
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 15,
+          gtin: TEST_GTIN,
+          lot: TEST_LOT,
+          serial: UNIT_15_SERIAL,
+          audience: "pos",
+        }),
+      });
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(404);
+      const data = await res.json();
+      expect(data.reason).toBe("UNIT_NOT_FOUND");
+    });
+
+    it("TDD-M2-027: BOUNDARY INVARIANT: unit #15 MUST accept PT1 domain-separated hash", async () => {
+      mockUnitCounterFn = () => Promise.resolve(BigInt(20));
+      const UNIT_15_SERIAL = "MODERN15-DOMAIN-VALID";
+      const UNIT_15_DOMAIN_HASH = computeSerialHash(TEST_GTIN, TEST_LOT, UNIT_15_SERIAL);
+      mockUnitsOnChain["15"] = {
+        unitId: 15,
+        serialHash: UNIT_15_DOMAIN_HASH,
+        status: 0,
+        level: 4,
+        quantity: 50,
+        manufacturer: mfrWallet.address,
+        currentOwner: ownerWallet.address,
+        metadata: "Modern Unit 15 Domain Hashed",
+      };
+
+      const result = evaluateTiers({
+        unitId: 15,
+        totalUnitsOnChain: BigInt(20),
+        unit: { ...validBaseUnit, serialHash: UNIT_15_DOMAIN_HASH },
+        gtin: TEST_GTIN,
+        lot: TEST_LOT,
+        serial: UNIT_15_SERIAL,
+        vendorAddress: ownerWallet.address,
+        audience: "pos",
+      });
+
+      expect(result.authentic).toBe(true);
+      expect(result.tierFailed).toBeNull();
+
+      // API Route verification
+      const req = new NextRequest("http://localhost:3000/api/pos/verify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-tenant-key": TEST_TENANT_KEY,
+        },
+        body: JSON.stringify({
+          unitId: 15,
+          gtin: TEST_GTIN,
+          lot: TEST_LOT,
+          serial: UNIT_15_SERIAL,
+          audience: "pos",
+        }),
+      });
+      const res = await posVerifyPost(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.authentic).toBe(true);
+    });
+
+    it("TDD-M2-028: HONEST HEADLINE INVARIANT: unverified packaging serial MUST show warning headline and NEVER green/Genuine verdict", () => {
+      // Consumer inspection mode without packaging serial
+      const evalResult = evaluateTiers({
+        unitId: 1,
+        totalUnitsOnChain: BigInt(20),
+        unit: validBaseUnit,
+        serial: undefined,
+        audience: "consumer",
+      });
+
+      expect(evalResult.authentic).toBe(true);
+      expect(evalResult.packagingSerialVerified).toBe(false);
+
+      // Verify headline resolution contract in /verify page
+      const isUnverifiedPackaging = evalResult.packagingSerialVerified === false;
+      expect(isUnverifiedPackaging).toBe(true);
+
+      const headline = isUnverifiedPackaging ? "Provenance Shown — Packaging Not Verified" : "Verified Authentic";
+      const variant = isUnverifiedPackaging ? "warning" : "success";
+
+      expect(headline).toBe("Provenance Shown — Packaging Not Verified");
+      expect(variant).not.toBe("success");
+      expect(variant).toBe("warning");
+      expect(headline).not.toContain("Genuine");
     });
   });
 

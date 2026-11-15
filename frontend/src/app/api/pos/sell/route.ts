@@ -155,9 +155,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 2. Multi-Tenant Authentication & Access Policy
-  const allowDemoFallback = process.env.STRICT_TENANT_AUTH !== "true";
-  const tenantResolution = await resolveTenantFromHeadersAsync(req.headers, { allowDemoFallback });
+  // 2. Multi-Tenant Authentication & Access Policy (Strict Fail-Closed)
+  const tenantResolution = await resolveTenantFromHeadersAsync(req.headers);
 
   if (!tenantResolution.authenticated || !tenantResolution.tenant) {
     return NextResponse.json(

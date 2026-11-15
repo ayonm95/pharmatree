@@ -1,0 +1,62 @@
+name: PharmaTree Nightly Sepolia Oracle Verification
+
+on:
+  schedule:
+    # Run nightly at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      custom_rpc_url:
+        description: 'Optional custom Sepolia RPC URL'
+        required: false
+        default: ''
+  repository_dispatch:
+    types: [oracle-check]
+
+permissions:
+  contents: read
+
+jobs:
+  sepolia-oracle:
+    name: Nightly Sepolia Oracle & Adversarial Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SEPOLIA_RPC_URL: ${{ github.event.inputs.custom_rpc_url || secrets.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com' }}
+      SEPOLIA_CHAIN_ID: "11155111"
+      SEPOLIA_CONTRACT_ADDRESS: "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc"
+      NEXT_PUBLIC_PHARMA_TREE_CONTRACT: "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc"
+      NEXT_PUBLIC_TRUSTED_FORWARDER: "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c"
+      NEXT_PUBLIC_RPC_URL: ${{ github.event.inputs.custom_rpc_url || secrets.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com' }}
+      NEXT_PUBLIC_CHAIN_ID: "11155111"
+      RUN_ORACLE_TESTS: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          cd frontend && npm ci
+          cd ../backend && npm ci
+
+      - name: Compile Solidity contracts
+        working-directory: ./backend
+        run: npx hardhat compile
+
+      - name: Run Vitest Sepolia Oracle Suite (63 tests)
+        working-directory: ./frontend
+        run: npm run test:oracle
+
+      - name: Run Live Sepolia Empirical Oracle Verifier (195 assertions)
+        working-directory: ./backend
+        run: npx ts-node scripts/challenger2-sepolia-oracle.ts

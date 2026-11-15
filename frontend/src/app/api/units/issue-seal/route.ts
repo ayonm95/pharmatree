@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 2. Tenant Auth
-  const auth = await resolveTenantFromHeadersAsync(req.headers, { allowDemoFallback: false });
+  const auth = await resolveTenantFromHeadersAsync(req.headers);
   if (!auth.authenticated || !auth.tenant) {
     return NextResponse.json(
       { success: false, error: auth.error || "UNAUTHORIZED", message: auth.message || "Tenant authentication required" },

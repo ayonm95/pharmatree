@@ -115,13 +115,13 @@ vi.mock("@/lib/pharmaTree", async (importOriginal) => {
 
 vi.mock("@/lib/rpc", () => ({
   readonlyProvider: {
-    getBalance: vi.fn().mockResolvedValue(ethers.parseEther("1.0")),
+    getBalance: vi.fn().mockResolvedValue(BigInt("1000000000000000000")),
     getTransactionCount: vi.fn().mockResolvedValue(10),
     call: vi.fn(),
     getBlockNumber: vi.fn().mockResolvedValue(1000000),
   },
   getReadonlyProvider: () => ({
-    getBalance: vi.fn().mockResolvedValue(ethers.parseEther("1.0")),
+    getBalance: vi.fn().mockResolvedValue(BigInt("1000000000000000000")),
     getTransactionCount: vi.fn().mockResolvedValue(10),
     call: vi.fn(),
     getBlockNumber: vi.fn().mockResolvedValue(1000000),

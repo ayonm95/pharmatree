@@ -1,5 +1,4 @@
 import crypto from "crypto";
-import { getAppEnv } from "./env";
 import {
   checkAndIncrementTenantQuotaDb,
   refundTenantQuotaDb,
@@ -60,19 +59,6 @@ export interface TenantResolutionResult {
   error?: "MISSING_TENANT_KEY" | "INVALID_TENANT_KEY" | "TENANT_SUSPENDED";
   message?: string;
 }
-
-/**
- * Built-in Sandbox Tenant used for public testing on Vercel (pharmatree.vercel.app)
- */
-export const DEFAULT_DEMO_SANDBOX_TENANT: TenantRecord = {
-  id: "demo-public-sandbox",
-  name: "Public Demonstration Sandbox",
-  apiKeyHash: "demo_sandbox_unrestricted_hash",
-  tier: "sandbox",
-  dailyQuota: TIER_QUOTAS.sandbox,
-  allowedVendors: ["*"],
-  status: "active",
-};
 
 // In-memory tenant registry (loaded from environment or runtime)
 const inMemoryTenants: Record<string, TenantRecord> = {};
@@ -157,8 +143,7 @@ function findTenantByApiKey(apiKey: string): TenantRecord | null {
  * Supports `x-tenant-key` header and `authorization: Bearer <key>`
  */
 export function resolveTenantFromHeaders(
-  headers: Headers,
-  options: { allowDemoFallback?: boolean } = { allowDemoFallback: false }
+  headers: Headers
 ): TenantResolutionResult {
   let extractedKey: string | null = null;
 
@@ -178,12 +163,6 @@ export function resolveTenantFromHeaders(
 
   // 3. If no key is provided
   if (!extractedKey) {
-    if (options.allowDemoFallback && getAppEnv() === "test") {
-      return {
-        authenticated: true,
-        tenant: DEFAULT_DEMO_SANDBOX_TENANT,
-      };
-    }
     return {
       authenticated: false,
       error: "MISSING_TENANT_KEY",
@@ -234,10 +213,9 @@ export function isVendorAllowedForTenant(tenant: TenantRecord, vendorAddress: st
  * Supports `x-tenant-key` header and `authorization: Bearer <key>`
  */
 export async function resolveTenantFromHeadersAsync(
-  headers: Headers,
-  options: { allowDemoFallback?: boolean } = { allowDemoFallback: true }
+  headers: Headers
 ): Promise<TenantResolutionResult> {
-  const syncResult = resolveTenantFromHeaders(headers, options);
+  const syncResult = resolveTenantFromHeaders(headers);
   if (syncResult.authenticated || syncResult.error !== "INVALID_TENANT_KEY") {
     return syncResult;
   }

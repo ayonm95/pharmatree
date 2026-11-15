@@ -254,10 +254,10 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
       status: "active",
     });
 
-    // Seed unit #500: Active stock on Sepolia
-    mockUnitsOnChain["500"] = {
+    // Seed unit #1: Active stock on Sepolia (legacy threshold unit <= 14)
+    mockUnitsOnChain["1"] = {
       parentId: 0,
-      rootId: 500,
+      rootId: 1,
       level: 4,
       quantity: 1,
       manufacturer: MANUFACTURER_ADDR,
@@ -267,6 +267,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
       serialHash: VALID_SERIAL_HASH_500,
       expiry: Math.floor(Date.now() / 1000) + 86400 * 365,
     };
+    mockUnitsOnChain["500"] = { ...mockUnitsOnChain["1"], rootId: 500 };
   });
 
   afterEach(() => {
@@ -292,7 +293,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
           "x-tenant-key": TEST_TENANT_KEY,
         },
         body: JSON.stringify({
-          unitId: 500,
+          unitId: 1,
           serial: VALID_SERIAL_500,
           vendorAddress: OWNER_ADDR,
         }),
@@ -324,7 +325,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
           "x-tenant-key": TEST_TENANT_KEY,
         },
         body: JSON.stringify({
-          unitId: 500,
+          unitId: 1,
           serial: VALID_SERIAL_500,
           vendorAddress: OWNER_ADDR,
         }),
@@ -342,7 +343,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
 
     it("1.3 should return null from getSealRecord when 0 rows are returned without throwing DurableStoreUnavailable", async () => {
       setMockNeonPool(mockDbPool); // Pool returns 0 rows for unsealed unit
-      const rec = await getSealRecord("500", CONTRACT_A, 11155111);
+      const rec = await getSealRecord("1", CONTRACT_A, 11155111);
       expect(rec).toBeNull();
     });
 
@@ -357,7 +358,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
           "x-tenant-key": TEST_TENANT_KEY,
         },
         body: JSON.stringify({
-          unitId: 500,
+          unitId: 1,
           serial: VALID_SERIAL_500,
           vendorAddress: OWNER_ADDR,
         }),
@@ -376,8 +377,9 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
 
     it("1.5 should evaluate In-Transit (status 1) correctly under database outage (authentic: true, dispensable: false)", async () => {
       setMockNeonPool(failingPool);
-      mockUnitsOnChain["501"] = {
+      mockUnitsOnChain["9"] = {
         ...mockUnitsOnChain["500"],
+        rootId: 9,
         status: 1, // IN_TRANSIT
         serialHash: VALID_SERIAL_HASH_501,
         pendingReceiver: "0x2222222222222222222222222222222222222222",
@@ -391,7 +393,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
           "x-tenant-key": TEST_TENANT_KEY,
         },
         body: JSON.stringify({
-          unitId: 501,
+          unitId: 9,
           serial: VALID_SERIAL_501,
           vendorAddress: OWNER_ADDR,
         }),
@@ -410,8 +412,9 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
 
     it("1.6 should evaluate Sold (status 2) correctly under database outage (authentic: false, dispensable: false)", async () => {
       setMockNeonPool(failingPool);
-      mockUnitsOnChain["502"] = {
+      mockUnitsOnChain["2"] = {
         ...mockUnitsOnChain["500"],
+        rootId: 2,
         status: 2, // ALREADY_SOLD
         serialHash: VALID_SERIAL_HASH_502,
       };
@@ -424,7 +427,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
           "x-tenant-key": TEST_TENANT_KEY,
         },
         body: JSON.stringify({
-          unitId: 502,
+          unitId: 2,
           serial: VALID_SERIAL_502,
           vendorAddress: OWNER_ADDR,
         }),
@@ -442,8 +445,9 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
 
     it("1.7 should evaluate Quarantined (status 3) correctly under database outage (authentic: false, dispensable: false)", async () => {
       setMockNeonPool(failingPool);
-      mockUnitsOnChain["503"] = {
+      mockUnitsOnChain["3"] = {
         ...mockUnitsOnChain["500"],
+        rootId: 3,
         status: 3, // REJECTED_QUARANTINE
         serialHash: VALID_SERIAL_HASH_503,
       };
@@ -456,7 +460,7 @@ describe("Adversarial Challenger M1.15: Verification Decoupling & Seal Issuance 
           "x-tenant-key": TEST_TENANT_KEY,
         },
         body: JSON.stringify({
-          unitId: 503,
+          unitId: 3,
           serial: VALID_SERIAL_503,
           vendorAddress: OWNER_ADDR,
         }),

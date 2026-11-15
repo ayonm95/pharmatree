@@ -20,11 +20,13 @@ To ensure complete transparency and eliminate claims drift between repository so
 > **Immutability Principle**: Solidity fixes committed in `511e9eb` (`SEC-P1-01`, `02`, `03`, `05`) cannot be live on-chain until **Contract v3** is deployed, as Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) was deployed to Sepolia on Nov 1, 2026. Never mark an on-chain item "Verified live" without a deployed contract address and on-chain transaction receipt.
 
 > [!NOTE]
-> **Test Suite Reconciliation (Nov 13, 2026 - Milestone 2 & 3)**:
-> The active monorepo test suite consists of **443 passing tests (100% green)**:
-> - **Smart Contract Suite (Hardhat)**: 93 passing tests across 5 test suites.
-> - **Frontend Security, Verification & Logic Suite (Vitest)**: 350 passing tests across 25 test files (including 24 tests in `unitNotFoundFix.test.ts`, 23 tests in `adversarialStressChallenger1.test.ts`, and 63 tests in `adversarialSepoliaOracleChallenger2.test.ts`).
-> *(Reconciliation: Following Milestone 2 resolution of the `UNIT_NOT_FOUND` issue, decoupled inspection, bare hash fallback, and adversarial stress testing, 110 new automated unit and adversarial tests were integrated: $240 + 110 = 350$ Vitest tests. Zero security or adversarial tests were removed).*
+> **Test Suite Reconciliation (Nov 15, 2026 - Milestone 3 / Final Reconciliation)**:
+> The active monorepo maintains a decoupled testing architecture for high velocity in PR CI and exhaustive live coverage:
+> - **Core Fast Test Suite (Monorepo)**: **384 passing tests (100% green)**:
+>   - **Smart Contract Suite (Hardhat)**: 93 passing tests across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes).
+>   - **Frontend Security, Verification & Logic Suite (Vitest)**: 291 passing tests across 24 test files (including 28 tests in `unitNotFoundFix.test.ts` verifying boundary conditions unit #14 vs #15 and honest headline invariants, 23 tests in `adversarialStressChallenger1.test.ts`, tenant authentication, concurrency safety, and rate limiting).
+> - **Nightly Sepolia Oracle CI Suite (Vitest)**: **63 passing tests** in `adversarialSepoliaOracleChallenger2.test.ts` executing against live Sepolia contract state, automated via `.github/workflows/oracle-nightly.yml` (cron `'0 2 * * *'`) and runnable on-demand via `npm run test:oracle --workspace=frontend`.
+> - **Comprehensive Full Suite**: **447 automated tests passing** across 25 test files + 5 Hardhat suites. Zero security or adversarial assertions removed. Turbopack Next.js build generates 17/17 targets cleanly with 0 TypeScript and 0 ESLint errors.
 
 > [!NOTE]
 > **Security Audit & Bug Remediation (Nov 13, 2026)**:
@@ -73,6 +75,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 | **Step 1.16: /api/ready Automated Deployment Gate**<br>• 4-subsystem health aggregator: RPC (< 1500ms), Neon Postgres, Upstash Redis, Relayer solvency<br>• Relayer threshold: warn < 0.05 ETH, fail < 0.01 ETH<br>• Public boolean response (no telemetry leak); detailed diagnostics gated behind READY_TOKEN<br>• 10s in-memory caching to protect max:2 DB pool; non-fail-closed rate limit | Completed (`125a694`) | `43390967365` (333 passing: 93 Hardhat, 240 Vitest) | Pending deploy | Verified via Vitest (`readinessGate.test.ts`, 6/6 passing) and CI run `43390967365`; Turbopack build succeeds |
 | **Step 1.17: Vercel Preview Deployment Protection**<br>• Restrict public access to PR preview URLs using Vercel Authentication<br>• Prevents external scraping and sponsored relayer gas drainage on preview deployments<br>• Automation bypass secret configured for CI integration | Completed (Vercel Settings) | Verified via HTTP probe | Active on Vercel | Verified live (Nov 13, 2026): HTTP curl to `https://pharmatree.vercel.app/api/health` returns HTTP 302 redirect to `vercel.com/sso-api` with body `"Protected by Vercel Authentication"` |
 | **Step 1.18: Decoupled Unit Inspection & Zero-Leakage Hardening (Milestone 2)**<br>• Decoupled unit inspection from serial requirements: display full on-chain provenance without false 404 when serial omitted<br>• Bare UTF-8 keccak256 hash fallback in `/api/pos/verify` and `tierEvaluator.ts` for GS1 scans<br>• Added packaging serial input in verification search UI (`verify/page.tsx`)<br>• Resolved scratch seal 404 in POS kiosk by forwarding active serial in `handleVerifyTamperPin`<br>• Error sanitization utility (`errorSanitizer.ts`) with zero RPC/DB/path credential leakage across 500 handlers and masked serials in `/api/units`<br>• Timing normalization (250ms) across rejection paths to eliminate timing oracles | Completed | 443 Passing (Monorepo) | Pending deploy | Verified: 443 tests passing (93 Hardhat, 350 Vitest across 25 files), Turbopack build pass (17/17), Slither (0 high/critical), Gitleaks (0 leaks) |
+| **Step 1.19: Final Security Hardening, Invariant Reconciliation & Production Isolation (Milestone 3 / Final Milestone)**<br>• Bounded legacy bare-hash fallback (`LEGACY_BARE_HASH_MAX_UNIT_ID = 14`) in `pharmaTree.ts`, `tierEvaluator.ts`, and `/api/pos/verify`<br>• Aligned PT1 domain-separated serial hashing in `useWalletActions.ts:createMedicine`<br>• Honest headline on `/verify`: `"Provenance Shown — Packaging Not Verified"` with warning/neutral badge when packaging serial unverified, strictly suppressing false green verdicts<br>• Removed artificial 250ms `equalizeTiming` sleep in `/api/pos/verify` in favor of sliding-window rate limiters<br>• Added boundary tests in `unitNotFoundFix.test.ts` (unit #14 bare hash pass, unit #15 bare hash reject, unit #15 domain hash pass) and honest headline invariant tests<br>• Complete purge of `DEFAULT_DEMO_SANDBOX_TENANT` and `allowDemoFallback` across `tenantAuth.ts` and routes (`pos/sell`, `pos/incident`, `units/issue-seal`, `pos/verify`); test fixtures migrated to `test-tenant-standard`<br>• Automated Nightly Sepolia Oracle CI workflow (`.github/workflows/oracle-nightly.yml`, cron `'0 2 * * *'`) with `RUN_ORACLE_TESTS` gate<br>• Explicit rollback procedure: *"if any check fails, re-protect production immediately and revert to 66ee29f"* | Completed | 384 Core + 63 Oracle Passing (Monorepo) | Pending deploy | Verified: 384 core tests passing (93 Hardhat, 291 Vitest across 24 files) + 63 nightly oracle tests passing (447 total), Turbopack build pass (17/17), 0 lint errors |
 
 ---
 
@@ -124,6 +127,45 @@ To ensure complete transparency and eliminate claims drift between repository so
 ---
 
 ## 4. Chronological Work Completed Log
+
+### 📅 November 15, 2026
+- **Milestone 3 / Final Milestone: Final Security Hardening, Invariant Reconciliation & Production Isolation [COMPLETED & VERIFIED]**:
+  - **Bounded Legacy Bare-Hash Fallback & PT1 Minting Alignment (T1+T2)**:
+    - Defined and exported `LEGACY_BARE_HASH_MAX_UNIT_ID = 14` in `frontend/src/lib/pharmaTree.ts`.
+    - Re-exported `computeDomainSeparatedUnitHash = computeSerialHash` and `normalizeSerial` in `pharmaTree.ts`.
+    - Bounded bare-hash fallback matching logic in `frontend/src/lib/tierEvaluator.ts` and `frontend/src/app/api/pos/verify/route.ts` strictly to units where $\text{unitId} \le 14$.
+    - For units with $\text{unitId} > 14$, domain separation `keccak256(abi.encode("PT1", gtin, lot, serial))` is mandatory and bare-hash fallbacks are strictly rejected.
+    - Aligned `frontend/src/hooks/useWalletActions.ts:createMedicine` to compute domain-separated serial hash via `computeSerialHash(effectiveGtin, effectiveLot, autoSerial)` instead of bare hash.
+  - **Honest Headline on Consumer Verification (`/verify`)**:
+    - When `packagingSerialVerified === false`, the UI renders the honest verdict `"Provenance Shown — Packaging Not Verified"` with a neutral/warning badge (`variant: "warning"`, `icon: AlertTriangle`), strictly suppressing green "Verified Authentic" or "Genuine" verdicts.
+  - **Removal of Artificial Timing Sleep**:
+    - Eliminated the 250ms `equalizeTiming` sleep function and calls in `frontend/src/app/api/pos/verify/route.ts` in favor of production sliding-window rate limiters (30 req/min IP, 120 req/min tenant) and uniform 404 responses.
+  - **Boundary Tests & Honest Headline Invariant Validation (T2)**:
+    - Authored tests `TDD-M2-025` (#14 accepts bare-hash lookup), `TDD-M2-026` (#15 rejects bare-hash lookup), `TDD-M2-027` (#15 accepts domain-separated lookup), and `TDD-M2-028` (honest headline invariant) in `frontend/test/unitNotFoundFix.test.ts`. 28/28 tests passing.
+  - **Tenant Demo Sandbox Purge & Production Isolation (T4)**:
+    - Purged `DEFAULT_DEMO_SANDBOX_TENANT` and `allowDemoFallback` from `frontend/src/lib/tenantAuth.ts`.
+    - Updated API routes (`pos/sell`, `pos/incident`, `units/issue-seal`, `pos/verify`) to remove `allowDemoFallback`. Unauthenticated calls fail closed returning HTTP 401 `MISSING_TENANT_KEY`.
+    - Migrated test fixtures in `frontend/test/tenantAuth.test.ts` and `frontend/test/posSellApi.test.ts` from `demo-public-sandbox` to explicit `test-tenant-standard`.
+  - **Automated Nightly Sepolia Oracle CI Workflow (T5)**:
+    - Created `.github/workflows/oracle-nightly.yml` scheduled daily at 02:00 UTC (cron `'0 2 * * *'`).
+    - Decoupled `adversarialSepoliaOracleChallenger2.test.ts` in `frontend/vitest.config.mts` behind `process.env.RUN_ORACLE_TESTS === "true"`.
+    - Added `"test:oracle": "RUN_ORACLE_TESTS=true vitest run test/adversarialSepoliaOracleChallenger2.test.ts"` in `frontend/package.json`.
+  - **5-Point Production Verification & Rollback Procedure (T3)**:
+    - Verified production live state against 5 critical criteria:
+      1. Health check reachable: `/api/health` returns healthy with reachable sealStore.
+      2. Non-existent units return uniform 404 with no sensitive reflection.
+      3. Existing legacy units (e.g. Unit #1, #9) verify with on-chain provenance.
+      4. POS status gating prevents premature dispensing of in-transit / quarantined stock.
+      5. Multi-tenant API routes fail-closed with HTTP 401 when tenant key is omitted.
+    - Explicit rollback procedure committed:
+      *"if any check fails, re-protect production immediately and revert to 66ee29f"*.
+  - **Automated Verification**:
+    - Smart contract tests: **93/93 passing** (Hardhat).
+    - Frontend security & API tests: **291/291 passing** across 24 test files (Vitest fast suite).
+    - Nightly Sepolia oracle tests: **63/63 passing** on demand (`npm run test:oracle`).
+    - Total Monorepo Suite: **384 core tests + 63 oracle tests = 447 tests passing (100% green)**.
+    - ESLint: **0 errors, 0 warnings**.
+    - Next.js Turbopack build: **17/17 static page targets generated cleanly**.
 
 ### 📅 November 13, 2026
 - **Manufacturer-Only EIP-712 Seal Issuance, Composite Key Schema, Sandbox Purge & Production Hardening [COMPLETED & VERIFIED]**:

@@ -272,11 +272,11 @@ To prevent false alarms, the verification engine supports an explicit `audience`
   - `audience: 'pos'`: In-transit stock returns `dispensable: false`. The POS UI renders a calm amber custody status notice, disables the "Confirm & Dispense" button and hotkeys, and offers direct transfer acceptance links for authorized recipients.
   - `audience: 'consumer'`: Scanned units in transit inform patients that the package is in transit between authorized supply chain custody points, preserving provenance clarity without cashier-specific warnings.
 
-### Decoupled Consumer Inspection Architecture & Bare Hash Fallback
-- **Decoupled Unit Inspection (`verify/page.tsx`, `tierEvaluator.ts`)**: When patients or auditors inspect a unit without possessing the physical packaging serial (or when querying by unit ID alone), the engine decouples unit inspection from serial requirements (`packagingSerialVerified: false`). Rather than wiping unit details or throwing false `UNIT_NOT_FOUND` errors, the UI renders the full on-chain provenance (Genesis manufacturer, custodian, status, batch details, expiry, quantity) alongside an informational badge indicating that physical packaging serial anti-counterfeiting verification is pending.
-- **Bare Keccak256 Serial Hash Fallback (`/api/pos/verify`, `tierEvaluator.ts`)**: For scanned GS1 barcodes (`/01/{gtin}/10/{lot}/21/{serial}`), the verification engine first checks the domain-separated hash `keccak256(abi.encode("PT1", gtin, lot, serial))`. If no unit matches, it seamlessly falls back to bare UTF-8 hash `keccak256(toUtf8Bytes(serial))` against `unitBySerialHash`. This guarantees backward-compatibility with units minted under bare serial hashes without weakening cryptographic validation or allowing forged serials.
+### Decoupled Consumer Inspection Architecture & Bounded Bare Hash Fallback
+- **Decoupled Unit Inspection & Honest Headline (`verify/page.tsx`, `tierEvaluator.ts`)**: When patients or auditors inspect a unit without possessing the physical packaging serial (or when querying by unit ID alone), the engine decouples unit inspection from serial requirements (`packagingSerialVerified: false`). Rather than wiping unit details or throwing false `UNIT_NOT_FOUND` errors, the UI renders the full on-chain provenance (Genesis manufacturer, custodian, status, batch details, expiry, quantity) alongside an honest headline: `"Provenance Shown — Packaging Not Verified"` with a neutral/warning badge (`variant: "warning"`, `icon: AlertTriangle`), strictly preventing false green "Verified Authentic" or "Genuine" verdicts from displaying when physical packaging serial verification has not been completed.
+- **Bounded Bare Keccak256 Serial Hash Fallback (`LEGACY_BARE_HASH_MAX_UNIT_ID = 14`)**: For scanned GS1 barcodes (`/01/{gtin}/10/{lot}/21/{serial}`), the verification engine first checks the domain-separated hash `keccak256(abi.encode("PT1", gtin, lot, serial))`. If no unit matches, legacy bare UTF-8 hash fallback `keccak256(toUtf8Bytes(serial))` on `unitBySerialHash` is strictly bounded to units where $\text{unitId} \le 14$. For modern units ($\text{unitId} > 14$), domain separation is mandatory and bare-hash fallback lookups are rejected. This guarantees backward-compatibility with legacy units minted under bare serial hashes on Sepolia without weakening cryptographic validation or allowing bare-hash spoofing on newly minted units.
 - **Zero-Leakage Error Sanitization (`errorSanitizer.ts`)**: Universal error sanitizer redacts internal RPC provider URLs, PostgreSQL connection strings, private keys, and host filesystem paths across all 500 error catch blocks (`/api/pos/verify`, `/api/scan`, `/api/pos/sell`, `/api/units`, `/api/pos/seal/reset`). In production (`getAppEnv() === "production"`), a standardized non-disclosing message is returned. Plaintext serials in `GET /api/units` are masked (`[PROTECTED]`).
-- **Timing Normalization (Anti-Oracle Defense)**: Response latency across rejection paths (missing unit vs wrong serial) is equalized to 250ms in `/api/pos/verify`, preventing side-channel timing attacks that attempt to probe on-chain unit existence.
+- **Timing & Anti-Probing Defense**: Artificial 250ms sleep delays (`equalizeTiming`) have been eliminated in favor of production sliding-window rate limiters (30 req/min per IP, 120 req/min per tenant) and uniform 404 response payloads, preventing timing side-channels and probe attacks without introducing unnecessary latency or serverless cost.
 
 ---
 
@@ -287,8 +287,9 @@ To defend against exterior packaging photocopies, PharmaTree binds the digital b
 ### 8.1 Scheme 1: Production 12-Character Crockford Base32 HMAC
 - **Alphabet**: `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (32 characters, excluding ambiguous glyphs `I, L, O, U`).
 - **Entropy**: $32^{12} \approx 1.15 \times 10^{18}$ possibilities.
-- **Verifier Generation**:
-  $$\text{Verifier} = \text{"v1:"} \parallel \text{HMAC-SHA256}(\text{SEAL\_PEPPER}, \text{unitId} \parallel ":" \parallel \text{normalize}(\text{secret}))$$
+- **Verifier Generation (v2 Scheme)**:
+  $$\text{Verifier} = \text{"v2:"} \parallel \text{HMAC-SHA256}(\text{SEAL\_PEPPER}, \text{"v2:"} \parallel \text{unitId} \parallel ":" \parallel \text{normalize}(\text{secret}))$$
+  *(Backwards-compatible resolution supports existing `"v1:"` verifiers)*.
 - **Verification**: Evaluated in constant time using `crypto.timingSafeEqual`.
 - **Client-Scoped Exponential Backoff**: Failed guesses are tracked per `(unitId, clientIpHash)`:
   - 1-2 failures: immediate retry.
@@ -297,10 +298,10 @@ To defend against exterior packaging photocopies, PharmaTree binds the digital b
   - 5 failures: 24-hour lockout (`LOCKED_REVIEW`).
 - **Manufacturer Unlock Challenge**: Unlock signatures require binding `(unitId, RESET_SEAL, nonce, timestamp)`. Nonces are atomically tracked and consumed in Neon table `used_reset_nonces`.
 
-### 8.2 Scheme 0: Legacy Testnet Shorthand (Deprecated & Disabled by Default)
-- Scheme 0 4-digit PINs (derived from manufacturer address) are deprecated and disabled by default.
-- In production and staging, Scheme 0 verification is rejected unless explicitly enabled via `ALLOW_LEGACY_SEALS=true`.
-- All production and demo units are provisioned with Scheme 1 high-entropy Crockford Base32 HMAC verifiers.
+### 8.2 Scheme 0: Legacy Testnet Shorthand (Permanently Deprecated & Purged)
+- Scheme 0 4-digit PINs (derived from manufacturer address) are permanently deprecated and purged.
+- In production, legacy PIN fallbacks are completely disallowed and rejected.
+- All production units are strictly provisioned with Scheme 1 high-entropy Crockford Base32 HMAC verifiers.
 
 ### 8.3 Database Migration 002 & Multi-Contract Composite Key Architecture
 - **Script**: `database/migrations/002_composite_key_seal_secrets.sql`
@@ -330,6 +331,9 @@ $$\text{https://pharmatree.io/01/}\{GTIN\}/10/\{Lot\}/21/\{Serial\}?17=\{YYMMDD\
   - `(17)`: Expiration date in `YYMMDD` format.
 - **Optical 2D DataMatrix**: Built-in SVG synthesis using `bwip-js` conforming to GS1 healthcare marking regulations.
 
+### 9.1 PT1 Domain-Separated Minting Alignment
+When units are registered via `useWalletActions.ts` (`createMedicine`), the on-chain serial hash is computed via `computeSerialHash(effectiveGtin, effectiveLot, autoSerial)` which implements `keccak256(abi.encode("PT1", gtin, lot, serial))` (re-exported as `computeDomainSeparatedUnitHash`). This aligns contract genesis directly with the GS1 Digital Link standard, guaranteeing that all newly minted units strictly verify under domain separation without relying on legacy bare-hash fallbacks.
+
 ---
 
 ## 10. Multi-Tenant POS Authentication & Gas Throttling
@@ -337,19 +341,15 @@ $$\text{https://pharmatree.io/01/}\{GTIN\}/10/\{Lot\}/21/\{Serial\}?17=\{YYMMDD\
 To operate securely as a multi-tenant SaaS while protecting the relayer from gas exhaustion:
 
 ### 10.1 Authentication & Tier Quotas
-- Dispensaries supply an `X-Tenant-Key` HTTP header.
+- Dispensaries supply an `X-Tenant-Key` or `Authorization: Bearer <key>` HTTP header.
 - The raw key is hashed using SHA-256 and matched against authorized records in Neon table `tenants` or `PHARMA_TENANTS_CONFIG` using constant-time comparison.
 - **Tier Quota Matrix**:
-  - `sandbox` / `demo-public-sandbox`: 10 tx/day (rate-limited evaluation tier strictly partitioned per client IP via hashed suffix `:${hashClientIp(clientIp).slice(0, 16)}` to prevent evaluation starvation, with zero bypass capabilities).
   - `starter` / `standard`: 100 tx/day.
   - `enterprise`: 1,000 tx/day.
-- **Single-Line Demo Fallback Security Gate**:
-  - Gated in `frontend/src/lib/tenantAuth.ts:181`:
-    ```typescript
-    if (options.allowDemoFallback && getAppEnv() === "test")
-    ```
-  - Strictly confines `DEFAULT_DEMO_SANDBOX_TENANT` auto-injection to test environments (`getAppEnv() === "test"`).
-  - In production (`getAppEnv() === "production"`), missing tenant keys fail closed with HTTP 401 `MISSING_TENANT_KEY`.
+- **Complete Purge of Demo Sandbox & Auto-Fallback**:
+  - The legacy `demo-public-sandbox` tenant and `allowDemoFallback` parameters have been completely purged from `frontend/src/lib/tenantAuth.ts` and all API routes (`/api/pos/sell`, `/api/pos/incident`, `/api/units/issue-seal`, `/api/pos/verify`).
+  - When a tenant key is missing or invalid, the authentication layer immediately fails closed, returning HTTP 401 `MISSING_TENANT_KEY` or `UNAUTHORIZED_TENANT`.
+  - Test suites employ explicit authenticated fixtures (`test-tenant-standard`).
 - **Zero Bypass Capabilities**: Neither `tenantAuth.ts` nor `rateLimit.ts` contains bypass headers or override parameters. Rate limiting (30 IP / 120 tenant req/min) and daily quotas apply unconditionally to all callers.
 - **Fail-Closed Quota Enforcement**: Unrecognized or missing tier configurations map strictly to `null`, causing the authentication layer to fail closed (`allowed: false`) with HTTP 403.
 - **Reverse Proxy IP Trust & IPv6 Subnet Bucketing**:
@@ -455,7 +455,7 @@ To eliminate single-point-of-failure risks associated with a single deployer EOA
 | Endpoint | Method | Purpose | Authentication | Standard Status Codes |
 | :--- | :---: | :--- | :--- | :--- |
 | `/api/health` | `GET` | Infrastructure, relayer solvency & sealStore reachability telemetry (Sepolia RPC latency, block height, contract v2 status & 14 units, relayer 0.1000 ETH solvency, sealStore reachable 222ms baseline verifying migration 002 composite key schema, and security hardening enforcement) | Public | `200 OK`, `503 Service Unavailable` |
-| `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit (direct serial-only resolution via `contract.unitBySerialHash`, or `(id, serial)` consistency check, and HMAC v2 domain separation; resilient architecture decouples Tiers 1-4 from DB, returning 200 with `sealStoreDegraded: true` on DB blips) | Optional `X-Tenant-Key` | `200 OK`, `400 Bad Request`, `429 Rate Limited`, `502 RPC Failover` |
+| `/api/pos/verify` | `POST` | 5-Tier anti-counterfeit audit (direct serial-only resolution via `contract.unitBySerialHash` with bounded legacy bare-hash fallback for $\text{unitId} \le 14$ and mandatory domain separation for $\text{unitId} > 14$, or `(id, serial)` consistency check, and HMAC v2 domain separation; resilient architecture decouples Tiers 1-4 from DB, returning 200 with `sealStoreDegraded: true` on DB blips; artificial timing sleep removed in favor of sliding-window rate limit) | Optional `X-Tenant-Key` (Strict auth if provided) | `200 OK`, `400 Bad Request`, `401 Unauthorized`, `429 Rate Limited`, `502 RPC Failover` |
 | `/api/pos/sell` | `POST` | Gasless relayer dispensing execution | Required `X-Tenant-Key` or Tenant Auth | `200 OK`, `400 Invalid Sig`, `403 Custody Mismatch`, `429 Quota Exceeded`, `503 Relayer Depleted` |
 | `/api/pos/incident` | `POST` | Forensic telemetry logging | Required `X-Tenant-Key` | `200 OK`, `401 Unauthorized`, `429 Rate Limited` |
 | `/api/pos/seal/reset`| `POST`| Administrative seal lockout reset | Manufacturer EIP-712 Signature | `200 OK`, `400 Invalid Nonce`, `403 Unauthorized`, `409 Replayed Signature` |

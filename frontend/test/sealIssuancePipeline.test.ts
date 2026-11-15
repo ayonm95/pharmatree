@@ -368,8 +368,8 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
   });
 
   it("6. should return HTTP 200 on /api/pos/verify for minted unit with durable row in production (proves no 503)", async () => {
-    // 1. Issue seal for unit #105
-    const signedPayload = await createSignedIssuePayload(105, mfrWallet);
+    // 1. Issue seal for unit #14
+    const signedPayload = await createSignedIssuePayload(14, mfrWallet);
     const issueReq = new NextRequest("http://localhost:3000/api/units/issue-seal", {
       method: "POST",
       headers: {
@@ -387,7 +387,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     (process.env as Record<string, string | undefined>).VERCEL_ENV = "production";
 
-    // 3. Verify unit #105 at /api/pos/verify
+    // 3. Verify unit #14 at /api/pos/verify
     const verifyReq = new NextRequest("http://localhost:3000/api/pos/verify", {
       method: "POST",
       headers: {
@@ -396,7 +396,7 @@ describe("Step 1.13: Server-Side Seal Issuance Pipeline & Verification", () => {
         "x-tenant-key": TEST_TENANT_KEY,
       },
       body: JSON.stringify({
-        unitId: 105,
+        unitId: 14,
         serial: TEST_SERIAL,
         scratchSecret: secret,
       }),

@@ -4,6 +4,8 @@ import {
   resolveTenantFromHeaders,
   isVendorAllowedForTenant,
   checkTenantDailyQuota,
+  registerTenantInMemory,
+  hashApiKey,
   TenantRecord,
 } from "../src/lib/tenantAuth";
 
@@ -46,19 +48,29 @@ describe("POS Sell API Security Policies", () => {
   });
 
   describe("POS Multi-Tenant Authentication & Quota Integration", () => {
-    it("should allow public sandbox demo on Vercel preview/staging without X-Tenant-Key", () => {
-      const headers = new Headers();
-      const auth = resolveTenantFromHeaders(headers, { allowDemoFallback: true });
+    it("should authenticate standard tenant with valid X-Tenant-Key fixture", () => {
+      const testKey = "pt_live_test_tenant_standard_pos_key";
+      registerTenantInMemory({
+        id: "test-tenant-standard",
+        name: "Standard Test Pharmacy",
+        apiKeyHash: hashApiKey(testKey),
+        tier: "standard",
+        dailyQuota: 100,
+        allowedVendors: ["*"],
+        status: "active",
+      });
+      const headers = new Headers({ "x-tenant-key": testKey });
+      const auth = resolveTenantFromHeaders(headers);
 
       expect(auth.authenticated).toBe(true);
-      expect(auth.tenant?.id).toBe("demo-public-sandbox");
-      expect(auth.tenant?.tier).toBe("sandbox");
-      expect(auth.tenant?.dailyQuota).toBe(10);
+      expect(auth.tenant?.id).toBe("test-tenant-standard");
+      expect(auth.tenant?.tier).toBe("standard");
+      expect(auth.tenant?.dailyQuota).toBe(100);
     });
 
-    it("should reject unauthenticated request when strict tenant auth is active", () => {
+    it("should reject unauthenticated request when tenant key is missing", () => {
       const headers = new Headers();
-      const auth = resolveTenantFromHeaders(headers, { allowDemoFallback: false });
+      const auth = resolveTenantFromHeaders(headers);
 
       expect(auth.authenticated).toBe(false);
       expect(auth.error).toBe("MISSING_TENANT_KEY");
@@ -99,21 +111,21 @@ describe("POS Sell API Security Policies", () => {
       expect(q3.remaining).toBe(0);
     });
 
-    it("should partition demo sandbox quota per-IP and preserve allowance for new visitors", async () => {
-      const sandboxTenantId = "demo-public-sandbox";
+    it("should partition tenant quota per-IP and preserve allowance for new visitors", async () => {
+      const tenantId = "test-tenant-standard";
       const ip1 = "192.0.2.1";
       const ip2 = "198.51.100.99";
       const limit = 3;
 
       // IP 1 uses up allowance
-      await checkTenantDailyQuota(sandboxTenantId, limit, ip1);
-      await checkTenantDailyQuota(sandboxTenantId, limit, ip1);
-      await checkTenantDailyQuota(sandboxTenantId, limit, ip1);
-      const ip1Blocked = await checkTenantDailyQuota(sandboxTenantId, limit, ip1);
+      await checkTenantDailyQuota(tenantId, limit, ip1);
+      await checkTenantDailyQuota(tenantId, limit, ip1);
+      await checkTenantDailyQuota(tenantId, limit, ip1);
+      const ip1Blocked = await checkTenantDailyQuota(tenantId, limit, ip1);
       expect(ip1Blocked.allowed).toBe(false);
 
-      // IP 2 (recruiter) is unaffected
-      const ip2Allowed = await checkTenantDailyQuota(sandboxTenantId, limit, ip2);
+      // IP 2 is unaffected
+      const ip2Allowed = await checkTenantDailyQuota(tenantId, limit, ip2);
       expect(ip2Allowed.allowed).toBe(true);
       expect(ip2Allowed.remaining).toBe(2);
     });

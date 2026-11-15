@@ -1,6 +1,7 @@
 import { ethers } from "ethers";
 import { computeSerialHash } from "./serial";
 import { isLive } from "./env";
+import { LEGACY_BARE_HASH_MAX_UNIT_ID } from "./pharmaTree";
 
 export interface EvaluateTiersInput {
   unitId: number;
@@ -156,7 +157,7 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
 
       if (domainHash !== null && domainHash === unit.serialHash) {
         isSerialValid = true;
-      } else if (bareMatch) {
+      } else if (bareMatch && unitId <= LEGACY_BARE_HASH_MAX_UNIT_ID) {
         isSerialValid = true;
       }
     }

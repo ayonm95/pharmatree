@@ -6,6 +6,7 @@ import {
   getPharmaTreeContract,
   unitLevelToName,
   unitStatusToName,
+  LEGACY_BARE_HASH_MAX_UNIT_ID,
 } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 import {
@@ -56,21 +57,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Multi-Tenant Context Resolution
-  const allowDemoFallback = process.env.STRICT_TENANT_AUTH !== "true";
-  const tenantResolution = resolveTenantFromHeaders(req.headers, { allowDemoFallback });
+  const tenantResolution = resolveTenantFromHeaders(req.headers);
   if (tenantResolution.authenticated && tenantResolution.tenant) {
     rateHeaders["X-Tenant-ID"] = tenantResolution.tenant.id;
     rateHeaders["X-Tenant-Tier"] = tenantResolution.tenant.tier;
   }
-
-  const startTime = Date.now();
-  const equalizeTiming = async (minMs = 250) => {
-    const target = process.env.NODE_ENV === "test" ? 5 : minMs;
-    const elapsed = Date.now() - startTime;
-    if (elapsed < target) {
-      await new Promise((resolve) => setTimeout(resolve, target - elapsed));
-    }
-  };
 
   try {
     const body = await req.json();
@@ -83,7 +74,6 @@ export async function POST(req: NextRequest) {
     const contract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, readonlyProvider);
 
     const uniform404 = async () => {
-      await equalizeTiming();
       return NextResponse.json(
         {
           authentic: false,
@@ -116,17 +106,31 @@ export async function POST(req: NextRequest) {
     if (computedSerialHash) {
       try {
         let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
-        // Fallback: If domain hash did not match on-chain unit, try bare hash for seeded/legacy units
-        if (onChainUnitId === BigInt(0) && rawSerial) {
+
+        // Fallback: ONLY allow bare hash fallback for legacy units (unitId <= LEGACY_BARE_HASH_MAX_UNIT_ID)
+        const allowBareFallback = !unitId || unitId <= LEGACY_BARE_HASH_MAX_UNIT_ID;
+        if (onChainUnitId === BigInt(0) && rawSerial && allowBareFallback) {
           const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(rawSerial)));
           const rawBareHash = ethers.keccak256(ethers.toUtf8Bytes(rawSerial));
           if (bareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
-            onChainUnitId = await contract.unitBySerialHash(bareHash);
+            const candidateId = await contract.unitBySerialHash(bareHash);
+            if (candidateId > BigInt(0) && candidateId <= BigInt(LEGACY_BARE_HASH_MAX_UNIT_ID)) {
+              onChainUnitId = candidateId;
+            }
           }
           if (onChainUnitId === BigInt(0) && rawBareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
-            onChainUnitId = await contract.unitBySerialHash(rawBareHash);
+            const candidateId = await contract.unitBySerialHash(rawBareHash);
+            if (candidateId > BigInt(0) && candidateId <= BigInt(LEGACY_BARE_HASH_MAX_UNIT_ID)) {
+              onChainUnitId = candidateId;
+            }
           }
         }
+
+        // If computedSerialHash was bare because GTIN/Lot was omitted and matched unit > 14:
+        if (onChainUnitId > BigInt(LEGACY_BARE_HASH_MAX_UNIT_ID) && (!body.gtin || !body.lot) && !body.serialHash) {
+          onChainUnitId = BigInt(0);
+        }
+
         if (unitId) {
           // If both id and serial are given and disagree, return the same uniform 404
           if (onChainUnitId > BigInt(0) && BigInt(unitId) !== onChainUnitId) {

@@ -792,6 +792,14 @@ function VerifyContent() {
       variant: "warning",
       icon: AlertTriangle,
     };
+  } else if (unit?.packagingSerialVerified === false) {
+    // Honest Headline: Never display green "Verified Authentic" / "Genuine" when packaging serial is unverified
+    verdict = {
+      title: "Provenance Shown — Packaging Not Verified",
+      description: "Cryptographically verified provenance on Ethereum Sepolia. However, the physical packaging serial has not been verified against this unit. Do not accept unsealed or unverifiable packaging.",
+      variant: "warning",
+      icon: AlertTriangle,
+    };
   } else if (isSold) {
     const isDispensedChild = unit && unit.parentId !== "0";
     if (isDispensedChild) {

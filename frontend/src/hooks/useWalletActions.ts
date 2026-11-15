@@ -2,7 +2,8 @@
 
 import { useState, useCallback } from "react";
 import { ethers } from "ethers";
-import { generateClientSerial } from "@/lib/serial";
+import { generateClientSerial, computeSerialHash } from "@/lib/serial";
+import { formatGtin14 } from "@/lib/gs1";
 import { saveKnownSerial } from "@/lib/clientUnits";
 
 interface UseWalletActionsProps {
@@ -27,7 +28,7 @@ export function useWalletActions({
   const [loading, setLoading] = useState(false);
 
   const createMedicine = useCallback(
-    async (name: string, quantity: string) => {
+    async (name: string, quantity: string, gtin?: string, lot?: string) => {
       if (!contract || !account) {
         notify("Connect a wallet before creating a medicine batch.", "error");
         return;
@@ -48,9 +49,11 @@ export function useWalletActions({
         const autoSerial = generateClientSerial(20);
         const autoExpiry = Math.floor(Date.now() / 1000) + 730 * 86400; // 2 years default shelf life
 
-        // Calculate serialHash off-chain so plaintext serial is NEVER passed in calldata
-        const normalized = autoSerial.toUpperCase().trim().replace(/[\s-]+/g, "");
-        const serialHash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
+        // PT1 Domain Separation: keccak256(abi.encode("PT1", gtin, lot, normalizedSerial))
+        const effectiveGtin = gtin && gtin.trim() ? formatGtin14(gtin) : "00300123456785";
+        const currentYear = new Date().getFullYear();
+        const effectiveLot = lot && lot.trim() ? lot.trim() : `BATCH-${currentYear}-${autoSerial.slice(0, 4)}`;
+        const serialHash = computeSerialHash(effectiveGtin, effectiveLot, autoSerial);
 
         const tx = await contract.createRootUnit(0, metadata, qtyNum, serialHash, autoExpiry);
         const receipt = await tx.wait();

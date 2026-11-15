@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Enforce tenant authentication
-  const tenantAuth = await resolveTenantFromHeadersAsync(req.headers, { allowDemoFallback: false });
+  const tenantAuth = await resolveTenantFromHeadersAsync(req.headers);
   if (!tenantAuth.authenticated || !tenantAuth.tenant) {
     const errorType =
       tenantAuth.error === "MISSING_TENANT_KEY"
@@ -121,8 +121,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const allowDemo = process.env.STRICT_TENANT_AUTH !== "true";
-  const tenantAuth = await resolveTenantFromHeadersAsync(req.headers, { allowDemoFallback: allowDemo });
+  const tenantAuth = await resolveTenantFromHeadersAsync(req.headers);
   if (tenantAuth.authenticated && tenantAuth.tenant) {
     rateHeaders["X-Tenant-ID"] = tenantAuth.tenant.id;
     rateHeaders["X-Tenant-Tier"] = tenantAuth.tenant.tier;
