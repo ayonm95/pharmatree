@@ -432,15 +432,15 @@ describe("Milestone M2: Postgres CI & Concurrency Test Suite", () => {
       const acquiredWithoutIndex = resultsWithoutIndex.filter((r) => r.outcome === "ACQUIRED").length;
       expect(acquiredWithoutIndex).toBeGreaterThan(1);
 
-      // 5. Restore the partial unique index
+      // 5. Clear duplicate sales from the mutation test BEFORE restoring the unique index
+      await neonPool!.query("DELETE FROM sales WHERE unit_id = $1;", [String(unitId)]);
+
+      // 6. Restore the partial unique index
       await neonPool!.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS one_inflight_sale_per_unit 
         ON sales (chain_id, contract_address, unit_id) 
         WHERE status IN ('PENDING', 'SUBMITTED');
       `);
-
-      // 6. Clear sales for unit 999 again
-      await neonPool!.query("DELETE FROM sales WHERE unit_id = $1;", [String(unitId)]);
 
       // 7. Launch 5 simultaneous reservations with restored index
       const resultsWithIndex = await Promise.all(
