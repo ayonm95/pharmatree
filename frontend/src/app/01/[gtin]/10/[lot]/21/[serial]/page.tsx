@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
-import { ethers } from "ethers";
 import { getUnitsPaginated } from "@/lib/db";
 import { isValidGtin14 } from "@/lib/gs1";
 import { computeSerialHash, normalizeSerial } from "@/lib/serial";
-import { PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI } from "@/lib/pharmaTree";
+import { PHARMA_TREE_CONTRACT, getPharmaTreeContract } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 
 interface Props {
@@ -38,7 +37,7 @@ export default async function Gs1DigitalLinkResolverPage({ params, searchParams 
   // 2. Direct On-Chain Resolution via domain-separated unitBySerialHash
   try {
     const sHash = computeSerialHash(gtin, decodedLot, decodedSerial);
-    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
+    const contract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, readonlyProvider);
     const unitId = await contract.unitBySerialHash(sHash);
 
     if (unitId > BigInt(0)) {
