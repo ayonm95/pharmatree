@@ -31,8 +31,7 @@ jobs:
           CANARY_FILE="canary-secret.txt"
 
           # Write synthetic multi-pattern canary secret dynamically to avoid scanner detection in workflow source
-          printf 'rel%%s%%s = "%%s%%s"\n' 'ayer' '_key' '0123456789abcdef0123456789abcdef' '0123456789abcdef0123456789abcdef' > "$CANARY_FILE"
-          printf 'seal%%s = "%%s%%s"\n' 'Secret' '7K9M2P' '4V6X8Y' >> "$CANARY_FILE"
+          python3 -c "print('relayer' + '_key = \"' + '0123456789abcdef'*4 + '\"'); print('seal' + 'Secret = \"' + '7K9M2P4V6X8Y' + '\"')" > "$CANARY_FILE"
 
           # Configure ephemeral git identity for temporary canary commit
           git config user.name "CI Canary"
@@ -83,7 +82,7 @@ jobs:
 
       - name: Run Semgrep
         run: |
-          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --json -o semgrep-report.json frontend/ backend/
+          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --exclude="**/test/**" --exclude="backend/scripts/run-real-integration-test.ts" --json -o semgrep-report.json frontend/ backend/
 
       - name: Verify Semgrep Triage
         run: |

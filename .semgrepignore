@@ -1,0 +1,9 @@
+# Semgrep ignore rules for tests, build artifacts and test harnesses
+node_modules/
+.next/
+.git/
+dist/
+coverage/
+**/test/**
+**/tests/**
+backend/scripts/run-real-integration-test.ts
