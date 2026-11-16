@@ -1,7 +1,7 @@
 import { ethers } from "ethers";
 import { computeSerialHash } from "./serial";
 import { isLive } from "./env";
-import { getLegacyBareHashMaxUnitId } from "./pharmaTree";
+import { getLegacyBareHashMaxUnitId, assertValidLegacyCutoff } from "./pharmaTree";
 
 export interface EvaluateTiersInput {
   unitId: number;
@@ -150,7 +150,16 @@ export function evaluateTiers(input: EvaluateTiersInput): EvaluateTiersResult {
     const normalized = raw.toUpperCase().replace(/[\s-]+/g, "");
 
     const domainHash = input.gtin && input.lot ? computeSerialHash(input.gtin, input.lot, raw) : null;
-    const maxLegacyCutoff = input.legacyBareHashMaxUnitId ?? getLegacyBareHashMaxUnitId();
+    let maxLegacyCutoff: number;
+    try {
+      maxLegacyCutoff =
+        input.legacyBareHashMaxUnitId !== undefined
+          ? assertValidLegacyCutoff(input.legacyBareHashMaxUnitId)
+          : getLegacyBareHashMaxUnitId();
+    } catch {
+      // Security invariant: any invalid or out-of-bounds cutoff rejects bare-hash fallback
+      maxLegacyCutoff = -1;
+    }
 
     if (raw.length > 0) {
       const bareMatch =

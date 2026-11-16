@@ -12,13 +12,15 @@ vi.mock("@/lib/rpc", () => ({
   getReadonlyProvider: () => mockProvider,
 }));
 
+let mockUnitCounterValue = BigInt(14);
+
 // Mock ethers
 vi.mock("ethers", async (importOriginal) => {
   const actual: any = await importOriginal();
 
   function MockContract() {
     return {
-      unitCounter: vi.fn().mockResolvedValue(BigInt(14)),
+      unitCounter: vi.fn().mockImplementation(() => Promise.resolve(mockUnitCounterValue)),
     };
   }
 
@@ -175,5 +177,21 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     const json = await res.json();
     expect(json.ready).toBe(false);
     expect(json.checks.relayer).toBe("fail");
+  });
+
+  it("7. Cutoff Verification Gate: returns 503 when on-chain unitCounter is below legacy cutoff", async () => {
+    vi.setSystemTime(Date.now() + 65_000);
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+    mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000")); // 0.1 ETH
+    mockUnitCounterValue = BigInt(10); // Below 14
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    expect(res.status).toBe(503);
+
+    const json = await res.json();
+    expect(json.ready).toBe(false);
+    expect(json.checks.rpc).toBe("fail");
   });
 });

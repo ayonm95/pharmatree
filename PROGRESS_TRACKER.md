@@ -129,6 +129,22 @@ To ensure complete transparency and eliminate claims drift between repository so
 ## 4. Chronological Work Completed Log
 
 ### 📅 November 15, 2026
+- **Milestone 3: Real Integration Test Harness [COMPLETED & VERIFIED]**:
+  - **Dynamic Chain ID & Local RPC Isolation**: Updated `frontend/src/lib/rpc.ts` to dynamically resolve chain ID from `NEXT_PUBLIC_CHAIN_ID || SEPOLIA_CHAIN_ID || 11155111` and strictly prevent appending public Sepolia endpoints when connecting to local RPCs (`127.0.0.1` / `localhost`).
+  - **Local Contract Deployment Script**: Implemented `backend/scripts/deploy-local.ts` to deploy `PharmaTreeForwarder` and `PharmaTree` onto local Hardhat node (`127.0.0.1:8545`) with sequenced nonce management, and automatically grant `MANUFACTURER_ROLE` to Hardhat Account #1 (`0x70997970C51812dc3A010C7d01b50e0d17dc79C8`).
+  - **Automated Live Integration Test Runner**: Implemented `backend/scripts/run-real-integration-test.ts` providing 100% genuine end-to-end integration testing:
+    1. Spawns Hardhat local node on port 8545 (`127.0.0.1`) with polling readiness detection on blockNumber.
+    2. Deploys contracts and configures authenticated tenant context.
+    3. Launches real Next.js application on dedicated port 3001 with dynamic local environment variables and health readiness polling.
+    4. Executes live on-chain root unit minting via manufacturer wallet (`unitBySerialHash === 1`).
+    5. Issues EIP-712 tamper seal via HTTP `POST /api/units/issue-seal` (verifying 12-char Crockford secret and 409 Conflict replay resistance).
+    6. Resolves canonical GS1 Digital Link HTTP `GET /01/{gtin}/10/{lot}/21/{serial}` with `redirect: "manual"` (verifying HTTP 307 temporary redirect to `/verify?unitId=1...` and HTTP 404 on tampered serial).
+    7. Validates 5-tier POS verify lifecycle pre-scratch (`tamperSealStatus: "unverified"`, Tier 1 authentic) and post-scratch (`tamperSealStatus: "verified"`, Tier 5 authentic).
+    8. Asserts second scratch attempt returns `tamperSealStatus: "consumed"`.
+    9. Verifies consumer UI verification page renders HTTP 200 with SSR markup.
+    10. Cleanly tears down child processes and releases ports with 0 orphaned daemons.
+  - **Root NPM Script**: Added `"test:integration": "npm --prefix backend run test:integration"` in root `package.json`.
+  - **Mocked vs Live Test Audit**: Documented complete inventory of mocked unit/handler tests vs live EVM suites in `PROJECT_DOCUMENTATION.md` Section 15.1.
 - **Milestone 3 / Final Milestone: Final Security Hardening, Invariant Reconciliation & Production Isolation [COMPLETED & VERIFIED]**:
   - **Bounded Legacy Bare-Hash Fallback & PT1 Minting Alignment (T1+T2)**:
     - Defined and exported `LEGACY_BARE_HASH_MAX_UNIT_ID = 14` in `frontend/src/lib/pharmaTree.ts`.

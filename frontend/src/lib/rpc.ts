@@ -1,7 +1,28 @@
 import { ethers } from "ethers";
 
 const DEFAULT_SEPOLIA_CHAIN_ID = 11155111;
-const DEFAULT_SEPOLIA_NETWORK = { chainId: DEFAULT_SEPOLIA_CHAIN_ID, name: "sepolia" };
+
+function getConfiguredChainId(): number {
+  const raw =
+    process.env.NEXT_PUBLIC_CHAIN_ID ||
+    process.env.SEPOLIA_CHAIN_ID ||
+    String(DEFAULT_SEPOLIA_CHAIN_ID);
+  const parsed = parseInt(String(raw).trim(), 10);
+  return Number.isFinite(parsed) ? parsed : DEFAULT_SEPOLIA_CHAIN_ID;
+}
+
+function getNetworkConfig(): { chainId: number; name: string } {
+  const chainId = getConfiguredChainId();
+  const name =
+    chainId === 31337
+      ? "hardhat"
+      : chainId === 1337
+      ? "localhost"
+      : chainId === 11155111
+      ? "sepolia"
+      : "custom";
+  return { chainId, name };
+}
 
 const PUBLIC_SEPOLIA_RPCS = [
   "https://ethereum-sepolia-rpc.publicnode.com",
@@ -9,15 +30,29 @@ const PUBLIC_SEPOLIA_RPCS = [
   "https://gateway.tenderly.co/public/sepolia",
 ];
 
+function isLocalRpc(url: string): boolean {
+  return (
+    url.includes("127.0.0.1") ||
+    url.includes("localhost") ||
+    url.includes("0.0.0.0")
+  );
+}
+
 function getRpcEndpoints(): string[] {
   const serverRpc = typeof window === "undefined"
     ? (process.env.SEPOLIA_RPC_URL?.trim() || process.env.RPC_URL?.trim())
     : undefined;
   const envUrl = process.env.NEXT_PUBLIC_RPC_URL?.trim();
+
+  // If local RPC is specified, do not append public Sepolia fallbacks
+  const isLocal = Boolean(
+    (serverRpc && isLocalRpc(serverRpc)) || (envUrl && isLocalRpc(envUrl))
+  );
+
   const rawList = [
     serverRpc,
     envUrl,
-    ...PUBLIC_SEPOLIA_RPCS,
+    ...(isLocal ? [] : PUBLIC_SEPOLIA_RPCS),
   ].filter((url): url is string => Boolean(url && url.startsWith("http")));
 
   return Array.from(new Set(rawList));
@@ -25,14 +60,34 @@ function getRpcEndpoints(): string[] {
 
 let cachedProvider: ethers.FallbackProvider | null = null;
 
-export function getReadonlyProvider(): ethers.FallbackProvider {
+export function resetFallbackProvider(): void {
+  cachedProvider = null;
+}
+
+export const resetReadonlyProvider = resetFallbackProvider;
+
+export function getFallbackProvider(): ethers.FallbackProvider {
   if (cachedProvider) return cachedProvider;
 
+  const network = getNetworkConfig();
   const endpoints = getRpcEndpoints();
+  const isLocal = endpoints.some(isLocalRpc);
+
+  const customTimeout = process.env.RPC_STALL_TIMEOUT_MS
+    ? parseInt(process.env.RPC_STALL_TIMEOUT_MS, 10)
+    : NaN;
+
+  const stallTimeout =
+    Number.isFinite(customTimeout) && customTimeout > 0
+      ? customTimeout
+      : isLocal || process.env.NODE_ENV === "test"
+      ? 5000
+      : 750;
+
   const configs = endpoints.map((url, index) => {
     const jsonProvider = new ethers.JsonRpcProvider(
       url,
-      DEFAULT_SEPOLIA_NETWORK,
+      network,
       {
         staticNetwork: true,
         batchMaxCount: 1, // Prevent large JSON-RPC array batches that trigger -32005 rate limits on free tiers
@@ -43,15 +98,18 @@ export function getReadonlyProvider(): ethers.FallbackProvider {
       provider: jsonProvider,
       priority: index + 1,
       weight: 1,
-      stallTimeout: 750, // Rapid 750ms failover instead of hanging on stalled requests
+      stallTimeout,
     };
   });
 
-  cachedProvider = new ethers.FallbackProvider(configs, DEFAULT_SEPOLIA_NETWORK, {
+  cachedProvider = new ethers.FallbackProvider(configs, network, {
     quorum: 1,
   });
 
   return cachedProvider;
 }
 
-export const readonlyProvider = getReadonlyProvider();
+export const getReadonlyProvider = getFallbackProvider;
+
+export const readonlyProvider = getFallbackProvider();
+

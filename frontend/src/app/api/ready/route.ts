@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
-import { PHARMA_TREE_ABI, PHARMA_TREE_CONTRACT, PHARMA_TREE_FORWARDER_CONTRACT } from "@/lib/pharmaTree";
+import {
+  PHARMA_TREE_ABI,
+  PHARMA_TREE_CONTRACT,
+  PHARMA_TREE_FORWARDER_CONTRACT,
+  getLegacyBareHashMaxUnitId,
+} from "@/lib/pharmaTree";
 import { getReadonlyProvider } from "@/lib/rpc";
 import { getAppEnv } from "@/lib/env";
 
@@ -80,6 +85,10 @@ export async function GET(req: NextRequest) {
 
       const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, provider);
       const unitCounter = await contract.unitCounter();
+      const legacyCutoff = BigInt(getLegacyBareHashMaxUnitId());
+      if (unitCounter < legacyCutoff) {
+        throw new Error(`On-chain unitCounter (${unitCounter}) is below legacy cutoff (${legacyCutoff})`);
+      }
       const latency = Date.now() - t0;
 
       if (latency > 1500) {

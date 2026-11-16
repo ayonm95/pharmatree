@@ -78,7 +78,6 @@ async function hydrateUnit(
       metadata,
       gtin: gs1.gtin,
       lot: gs1.lot,
-      serial: gs1.serial,
     };
 
     await upsertUnitRecord(record);

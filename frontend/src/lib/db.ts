@@ -3,18 +3,6 @@ import path from "path";
 import crypto from "crypto";
 import { Pool } from "@neondatabase/serverless";
 
-// Safe optional fixture loading decoupled from static bundle import
-let sepoliaUnits: any[] = [];
-try {
-  const fixturePath = path.join(process.cwd(), "src/fixtures/sepolia-units.json");
-  if (fs.existsSync(fixturePath)) {
-    const raw = fs.readFileSync(fixturePath, "utf-8");
-    sepoliaUnits = JSON.parse(raw);
-  }
-} catch {
-  // Non-blocking fallback if fixture is absent
-}
-
 export class DurableStoreUnavailable extends Error {
   readonly code = "STORE_UNAVAILABLE";
   constructor(message = "Durable backing store is unavailable. Operations are halted to prevent security state divergence.") {
@@ -81,9 +69,9 @@ export function resetInMemoryIncidents(): void {
   inMemoryIncidents.length = 0;
   try {
     const dataDir = ensureDataDir();
-    const filePath = path.join(dataDir, "incidents.json");
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+    const filePath = path.join(/*turbopackIgnore: true*/ dataDir, "incidents.json");
+    if (fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
+      fs.unlinkSync(/*turbopackIgnore: true*/ filePath);
     }
   } catch {
     // Non-blocking in read-only / serverless environments
@@ -99,40 +87,13 @@ export function resetInMemorySeals(): void {
   }
   try {
     const dataDir = ensureDataDir();
-    const filePath = path.join(dataDir, "seals.json");
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+    const filePath = path.join(/*turbopackIgnore: true*/ dataDir, "seals.json");
+    if (fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
+      fs.unlinkSync(/*turbopackIgnore: true*/ filePath);
     }
   } catch {
     // Non-blocking in read-only / serverless environments
   }
-}
-
-// Pre-seed demo unit seals from static fixture for zero-fail serverless operation
-try {
-  if (Array.isArray(sepoliaUnits)) {
-    const contract = (process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc").toLowerCase();
-    const chainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
-    for (const u of sepoliaUnits) {
-      if (u && u.unitId && u.verifier) {
-        const idStr = String(u.unitId);
-        const record: DbSealRecord = {
-          unitId: idStr,
-          verifier: u.verifier,
-          scheme: 1,
-          state: "SEALED",
-          failedAttempts: 0,
-          contractAddress: contract,
-          chainId,
-          serialHash: u.serialHash,
-        };
-        inMemorySeals[idStr] = record;
-        inMemorySeals[`${chainId}:${contract}:${idStr}`] = record;
-      }
-    }
-  }
-} catch {
-  // Static fixture load fallback non-blocking
 }
 
 export interface DbSaleRecord {
@@ -159,6 +120,9 @@ export interface DbSaleRecord {
  * /tmp is the only guaranteed writable directory in serverless containers.
  */
 function getWritableDataDir(): string {
+  if (process.env.DATA_DIR && process.env.DATA_DIR.trim().length > 0) {
+    return path.resolve(process.env.DATA_DIR.trim());
+  }
   if (
     process.env.VERCEL ||
     process.env.AWS_LAMBDA_FUNCTION_NAME ||
@@ -172,10 +136,11 @@ function getWritableDataDir(): string {
 let cachedDataDir: string | null = null;
 
 function ensureDataDir(): string {
-  if (cachedDataDir) {
+  const primary = getWritableDataDir();
+  if (cachedDataDir && cachedDataDir === primary) {
     try {
-      if (!fs.existsSync(cachedDataDir)) {
-        fs.mkdirSync(cachedDataDir, { recursive: true });
+      if (!fs.existsSync(/*turbopackIgnore: true*/ cachedDataDir)) {
+        fs.mkdirSync(/*turbopackIgnore: true*/ cachedDataDir, { recursive: true });
       }
       return cachedDataDir;
     } catch {
@@ -183,10 +148,9 @@ function ensureDataDir(): string {
     }
   }
 
-  const primary = getWritableDataDir();
   try {
-    if (!fs.existsSync(primary)) {
-      fs.mkdirSync(primary, { recursive: true });
+    if (!fs.existsSync(/*turbopackIgnore: true*/ primary)) {
+      fs.mkdirSync(/*turbopackIgnore: true*/ primary, { recursive: true });
     }
     cachedDataDir = primary;
     return primary;
@@ -194,8 +158,8 @@ function ensureDataDir(): string {
     // If primary failed (e.g. process.cwd() is read-only in production), fallback to /tmp
     try {
       const tmpDir = path.join("/tmp", ".pharmatree-data");
-      if (!fs.existsSync(tmpDir)) {
-        fs.mkdirSync(tmpDir, { recursive: true });
+      if (!fs.existsSync(/*turbopackIgnore: true*/ tmpDir)) {
+        fs.mkdirSync(/*turbopackIgnore: true*/ tmpDir, { recursive: true });
       }
       cachedDataDir = tmpDir;
       return tmpDir;
@@ -209,9 +173,9 @@ function ensureDataDir(): string {
 function safeReadJson<T>(filename: string, fallback: T): T {
   try {
     const dir = ensureDataDir();
-    const filePath = path.join(dir, filename);
-    if (fs.existsSync(filePath)) {
-      const raw = fs.readFileSync(filePath, "utf-8");
+    const filePath = path.join(/*turbopackIgnore: true*/ dir, filename);
+    if (fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
+      const raw = fs.readFileSync(/*turbopackIgnore: true*/ filePath, "utf-8");
       return JSON.parse(raw);
     }
   } catch {
@@ -223,8 +187,8 @@ function safeReadJson<T>(filename: string, fallback: T): T {
 function safeWriteJson(filename: string, data: any): void {
   try {
     const dir = ensureDataDir();
-    const filePath = path.join(dir, filename);
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
+    const filePath = path.join(/*turbopackIgnore: true*/ dir, filename);
+    fs.writeFileSync(/*turbopackIgnore: true*/ filePath, JSON.stringify(data, null, 2), "utf-8");
   } catch (err) {
     // Non-fatal write failure (e.g. read-only filesystem); in-memory cache still holds state
     console.warn(`[Database] safeWriteJson notice for ${filename} (falling back to memory):`, err);
@@ -349,9 +313,10 @@ export async function initDbSchema(): Promise<void> {
         metadata TEXT,
         gtin VARCHAR(14),
         lot VARCHAR(32),
-        serial VARCHAR(32),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+
+      ALTER TABLE units DROP COLUMN IF EXISTS serial;
 
       CREATE TABLE IF NOT EXISTS unit_events (
         id SERIAL PRIMARY KEY,
@@ -1403,9 +1368,9 @@ export interface DbUnitRecord {
   metadata: string;
   gtin?: string;
   lot?: string;
-  serial?: string;
   displayId?: string;
   updatedAt?: string;
+  [key: string]: any;
 }
 
 export interface DbUnitEvent {
@@ -1429,8 +1394,8 @@ export async function upsertUnitRecord(unit: DbUnitRecord): Promise<void> {
       await neonPool.query(
         `INSERT INTO units (
            unit_id, parent_id, root_id, level, manufacturer, current_owner,
-           pending_receiver, status, quantity, metadata, gtin, lot, serial, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+           pending_receiver, status, quantity, metadata, gtin, lot, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
          ON CONFLICT (unit_id) DO UPDATE SET
            parent_id = $2,
            root_id = $3,
@@ -1443,7 +1408,6 @@ export async function upsertUnitRecord(unit: DbUnitRecord): Promise<void> {
            metadata = $10,
            gtin = COALESCE($11, units.gtin),
            lot = COALESCE($12, units.lot),
-           serial = COALESCE($13, units.serial),
            updated_at = NOW();`,
         [
           unit.unitId,
@@ -1458,7 +1422,6 @@ export async function upsertUnitRecord(unit: DbUnitRecord): Promise<void> {
           unit.metadata,
           unit.gtin || null,
           unit.lot || null,
-          unit.serial || null,
         ]
       );
       return;
@@ -1486,7 +1449,7 @@ export async function getUnitById(unitId: string): Promise<DbUnitRecord | null> 
     try {
       const res = await neonPool.query(
         `SELECT unit_id, parent_id, root_id, level, manufacturer, current_owner,
-                pending_receiver, status, quantity::TEXT, metadata, gtin, lot, serial,
+                pending_receiver, status, quantity::TEXT, metadata, gtin, lot,
                 updated_at::TEXT
          FROM units WHERE unit_id = $1`,
         [unitId]
@@ -1506,7 +1469,6 @@ export async function getUnitById(unitId: string): Promise<DbUnitRecord | null> 
           metadata: row.metadata,
           gtin: row.gtin || undefined,
           lot: row.lot || undefined,
-          serial: row.serial || undefined,
           updatedAt: row.updated_at,
         };
       }
@@ -1565,7 +1527,7 @@ export async function getUnitsPaginated(filter: {
       params.push(limit);
       const query = `
         SELECT unit_id, parent_id, root_id, level, manufacturer, current_owner,
-               pending_receiver, status, quantity::TEXT, metadata, gtin, lot, serial,
+               pending_receiver, status, quantity::TEXT, metadata, gtin, lot,
                updated_at::TEXT
         FROM units
         ${whereClause}
@@ -1587,7 +1549,6 @@ export async function getUnitsPaginated(filter: {
         metadata: row.metadata,
         gtin: row.gtin || undefined,
         lot: row.lot || undefined,
-        serial: row.serial || undefined,
         updatedAt: row.updated_at,
       }));
 

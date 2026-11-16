@@ -24,6 +24,42 @@ jobs:
         run: |
           curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
 
+      - name: Gitleaks Canary Test (Verify Active Detection & Fail-Closed)
+        run: |
+          echo "=== Planting Synthetic Canary Secret ==="
+          ORIGINAL_HEAD=$(git rev-parse HEAD)
+          CANARY_FILE="canary-secret.txt"
+
+          # Write synthetic multi-pattern canary secret dynamically to avoid scanner detection in workflow source
+          printf 'rel%%s%%s = "%%s%%s"\n' 'ayer' '_key' '0123456789abcdef0123456789abcdef' '0123456789abcdef0123456789abcdef' > "$CANARY_FILE"
+          printf 'seal%%s = "%%s%%s"\n' 'Secret' '7K9M2P' '4V6X8Y' >> "$CANARY_FILE"
+
+          # Configure ephemeral git identity for temporary canary commit
+          git config user.name "CI Canary"
+          git config user.email "canary@pharmatree.ci"
+          git add "$CANARY_FILE"
+          git commit -m "chore(ci): temporary synthetic canary secret for gitleaks validation"
+
+          echo "=== Executing Gitleaks on Canary Commit ==="
+          set +e
+          CANARY_OUTPUT=$(gitleaks detect -c .gitleaks.toml --verbose 2>&1)
+          CANARY_EXIT=$?
+          set -e
+
+          # Ensure repository is unconditionally restored to pristine state
+          echo "=== Restoring Repository to Pristine State ==="
+          git reset --hard "$ORIGINAL_HEAD"
+          git clean -fd
+          rm -f "$CANARY_FILE"
+
+          # Verify Gitleaks FAILED on the canary (non-zero exit code)
+          if [ "$CANARY_EXIT" -eq 0 ]; then
+            echo "::error::Gitleaks canary test FAILED! Expected Gitleaks to detect synthetic secrets, but it exited 0."
+            echo "$CANARY_OUTPUT"
+            exit 1
+          fi
+          echo "=== Canary Test Passed: Gitleaks successfully detected synthetic secrets with exit code $CANARY_EXIT ==="
+
       - name: Run Gitleaks
         run: |
           gitleaks detect -c .gitleaks.toml --report-format json --report-path gitleaks-report.json --redact --verbose
@@ -161,3 +197,28 @@ jobs:
           NEXT_PUBLIC_CHAIN_ID: "11155111"
           NEXT_PUBLIC_DEPLOYMENT_BLOCK: "12042702"
         run: npm run build
+
+  ci-gate:
+    name: CI Security & Test Gate
+    needs: [security-gitleaks, security-semgrep, security-slither, test-contracts, test-frontend]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Assert all CI checks succeeded
+        run: |
+          echo "Evaluating CI check statuses..."
+          echo "Gitleaks: ${{ needs.security-gitleaks.result }}"
+          echo "Semgrep: ${{ needs.security-semgrep.result }}"
+          echo "Slither: ${{ needs.security-slither.result }}"
+          echo "Smart Contracts: ${{ needs.test-contracts.result }}"
+          echo "Frontend: ${{ needs.test-frontend.result }}"
+          
+          if [ "${{ needs.security-gitleaks.result }}" != "success" ] || \
+             [ "${{ needs.security-semgrep.result }}" != "success" ] || \
+             [ "${{ needs.security-slither.result }}" != "success" ] || \
+             [ "${{ needs.test-contracts.result }}" != "success" ] || \
+             [ "${{ needs.test-frontend.result }}" != "success" ]; then
+            echo "::error::One or more CI jobs failed. Merge gate blocked."
+            exit 1
+          fi
+          echo "All security scans and test suites passed successfully!"

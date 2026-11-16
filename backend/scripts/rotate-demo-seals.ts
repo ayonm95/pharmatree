@@ -25,7 +25,7 @@ export function rotateDemoSeals() {
     DEFAULT_CONTRACT
   ).toLowerCase();
 
-  const fixturePath = path.resolve(__dirname, "../../frontend/src/fixtures/demo-fixtures.json");
+  const fixturePath = path.resolve(__dirname, "../../frontend/test/fixtures/demo-fixtures.json");
   const sepoliaUnitsPath = path.resolve(__dirname, "../../frontend/test/fixtures/sepolia-units.json");
 
   const demoFixtures = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
@@ -78,7 +78,7 @@ async function main() {
   console.log("=================================================");
   console.log(`DEMO_SEAL_CODES='${JSON.stringify(newCodes)}'`);
 
-  // Write updated verifiers to frontend/src/fixtures/sepolia-units.json
+  // Write updated verifiers to frontend/test/fixtures/sepolia-units.json
   const sepoliaUnitsPath = path.resolve(__dirname, "../../frontend/test/fixtures/sepolia-units.json");
   fs.writeFileSync(sepoliaUnitsPath, JSON.stringify(updatedVerifiers, null, 2) + "\n", "utf-8");
   console.log(`\n✅ Updated ${sepoliaUnitsPath} with new rotated verifiers (zero secrets).`);

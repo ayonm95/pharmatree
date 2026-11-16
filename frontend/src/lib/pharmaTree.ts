@@ -3,27 +3,19 @@ import sepoliaDeployments from "../deployments/sepolia.json";
 import { readonlyProvider } from "./rpc";
 import { computeSerialHash, normalizeSerial } from "./serial";
 
-/**
- * Resolves the legacy bare-hash cutoff dynamically from environment variables,
- * falling back to the verified Sepolia on-chain unitCounter (14).
- * Exposed via NEXT_PUBLIC_ for isomorphic client & server consistency.
- */
-export function getLegacyBareHashMaxUnitId(): number {
-  const envVal =
-    typeof process !== "undefined" && process.env
-      ? process.env.NEXT_PUBLIC_LEGACY_BARE_HASH_MAX_UNIT_ID ||
-        process.env.LEGACY_BARE_HASH_MAX_UNIT_ID
-      : undefined;
-  if (envVal) {
-    const parsed = parseInt(envVal, 10);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      return parsed;
-    }
-  }
-  return 14;
-}
+import {
+  getLegacyBareHashMaxUnitId,
+  LEGACY_BARE_HASH_MAX_UNIT_ID,
+  assertValidLegacyCutoff,
+  MAX_ALLOWED_LEGACY_CUTOFF,
+} from "./server/cutoffConfig";
 
-export const LEGACY_BARE_HASH_MAX_UNIT_ID: number = getLegacyBareHashMaxUnitId();
+export {
+  getLegacyBareHashMaxUnitId,
+  LEGACY_BARE_HASH_MAX_UNIT_ID,
+  assertValidLegacyCutoff,
+  MAX_ALLOWED_LEGACY_CUTOFF,
+};
 
 export { computeSerialHash, normalizeSerial };
 export const computeDomainSeparatedUnitHash = computeSerialHash;

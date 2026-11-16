@@ -1,41 +1,68 @@
 {
-  "description": "Triaged static analysis findings for PharmaTree smart contracts",
+  "description": "Triaged static analysis findings for PharmaTree smart contracts with exact Slither SHA-256 fingerprint IDs and state-machine justifications",
   "allowed_findings": [
     {
+      "id": "2a15a249e67a442b045b8be6fcb8a68cb686d26bb710da3c2b864f16a56b7683",
       "check": "incorrect-equality",
       "contract": "PharmaTree",
       "function": "dispensable",
-      "rationale": "Enum Status.Active and rootId == 0 checks are required state machine guards."
+      "line": 102,
+      "code": "require(units[_id].status == Status.Active, \"Unit is not active\");",
+      "rationale": "PharmaTree state machine requires strict enum equality units[_id].status == Status.Active so that only Active units can enter retail dispensing. Units in Created, InTransit, PendingTransfer, Recalled, Sold, or Rejected states must be explicitly rejected."
     },
     {
+      "id": "5f8c39cf638b88927ae373673f741eba9e6609be938f99ccfd349f86de1f982b",
+      "check": "incorrect-equality",
+      "contract": "PharmaTree",
+      "function": "dispensable",
+      "line": 103,
+      "code": "uint256 rId = units[_id].rootId == 0 ? _id : units[_id].rootId;",
+      "rationale": "PharmaTree hierarchical lineage model uses rootId == 0 to distinguish root genesis batches from child units. If rootId == 0, the unit is itself the root batch and its _id is looked up in recalledRoots. Strict equality to 0 is required by the tree structure."
+    },
+    {
+      "id": "bc0f1619b1a20beae6f5ca02fa8a88a4b9b4112d8408ec85a286e50a050504ba",
       "check": "incorrect-equality",
       "contract": "PharmaTree",
       "function": "recallRoot",
-      "rationale": "parentId == 0 check ensures only genesis root batches can be directly recalled."
+      "line": 196,
+      "code": "require(units[_rootId].parentId == 0, \"Can only recall root unit directly\");",
+      "rationale": "Batch recall invariant requires that recallRoot is only called on genesis root units (parentId == 0). Child units inherit recall status atomically through root batch checks in recalledRoots; direct recall on child units with parentId != 0 is prohibited."
     },
     {
+      "id": "3e779a2e52e836bcea3f45439270aadca3ce27add3928f67cccc6cdbc192fdd4",
       "check": "incorrect-equality",
       "contract": "PharmaTree",
       "function": "unrecallRoot",
-      "rationale": "parentId == 0 check ensures only genesis root batches can be un-recalled."
+      "line": 214,
+      "code": "require(units[_rootId].parentId == 0, \"Can only unrecall root unit directly\");",
+      "rationale": "Strict equality units[_rootId].parentId == 0 guarantees un-recall operations can only target root batch identifiers. Child units have non-zero parentId and inherit unrecall status from their root batch; direct unrecall on child units is prohibited."
     },
     {
+      "id": "68e89e72c88eb7e4f5ba473e2651784fcd24e6ce613389da3764219cb33b5235",
       "check": "incorrect-equality",
       "contract": "PharmaTree",
       "function": "acceptTransfer",
-      "rationale": "Status.PendingTransfer check ensures handshake transitions only from pending state."
+      "line": 422,
+      "code": "require(units[_id].status == Status.PendingTransfer, \"No transfer pending\");",
+      "rationale": "Two-step custody transfer protocol requires strict equality units[_id].status == Status.PendingTransfer. Handshake transfer acceptance can only transition out of PendingTransfer state, preventing unauthorized ownership modifications on active or sold inventory."
     },
     {
+      "id": "b0e075de326f88a7145fa8900c4a2436bfc94c028471b1fffc0aab227d377ad4",
       "check": "incorrect-equality",
       "contract": "PharmaTree",
       "function": "rejectTransfer",
-      "rationale": "Status.PendingTransfer check ensures rejection transitions only from pending state."
+      "line": 439,
+      "code": "require(units[_id].status == Status.PendingTransfer, \"No transfer pending\");",
+      "rationale": "Two-step custody rejection protocol requires strict equality units[_id].status == Status.PendingTransfer. Rejection transitions the unit to Rejected status only when a transfer is pending delivery to the sender, preventing rejection of active inventory."
     },
     {
+      "id": "9615319003c9fdc7c6c00d0ad3b4f8ab03a1351ff108eec77500a8871198ad42",
       "check": "incorrect-equality",
       "contract": "PharmaTree",
       "function": "_sellQuantity",
-      "rationale": "rootId == 0 check validates root vs child unit hierarchy invariant."
+      "line": 563,
+      "code": "rootId: units[_id].rootId == 0 ? _id : units[_id].rootId,",
+      "rationale": "Partial retail dispensing creates a new child unit and must preserve the immutable root batch reference. Strict equality units[_id].rootId == 0 correctly sets rootId = _id if dispensing from a root batch, or propagates existing rootId if dispensing from an intermediate package."
     }
   ]
 }

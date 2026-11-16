@@ -103,6 +103,25 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (!unitId && !computedSerialHash) {
+      return await uniform404();
+    }
+
+    // 1. Query unit counter on-chain dynamically BEFORE cutoff application
+    let totalUnits: bigint;
+    try {
+      totalUnits = await contract.unitCounter();
+    } catch {
+      return NextResponse.json(
+        {
+          authentic: false,
+          error: "RPC_FAILOVER_BUSY",
+          message: "Failed to communicate with Sepolia RPC nodes. Please retry scan.",
+        },
+        { status: 502, headers: rateHeaders }
+      );
+    }
+
     if (computedSerialHash) {
       try {
         let onChainUnitId = await contract.unitBySerialHash(computedSerialHash);
@@ -115,13 +134,13 @@ export async function POST(req: NextRequest) {
           const rawBareHash = ethers.keccak256(ethers.toUtf8Bytes(rawSerial));
           if (bareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
             const candidateId = await contract.unitBySerialHash(bareHash);
-            if (candidateId > BigInt(0) && candidateId <= BigInt(maxLegacyCutoff)) {
+            if (candidateId > BigInt(0) && candidateId <= BigInt(maxLegacyCutoff) && candidateId <= totalUnits) {
               onChainUnitId = candidateId;
             }
           }
           if (onChainUnitId === BigInt(0) && rawBareHash.toLowerCase() !== computedSerialHash.toLowerCase()) {
             const candidateId = await contract.unitBySerialHash(rawBareHash);
-            if (candidateId > BigInt(0) && candidateId <= BigInt(maxLegacyCutoff)) {
+            if (candidateId > BigInt(0) && candidateId <= BigInt(maxLegacyCutoff) && candidateId <= totalUnits) {
               onChainUnitId = candidateId;
             }
           }
@@ -147,21 +166,6 @@ export async function POST(req: NextRequest) {
 
     if (!unitId) {
       return await uniform404();
-    }
-
-    // 1. Check unit counter on-chain
-    let totalUnits: bigint;
-    try {
-      totalUnits = await contract.unitCounter();
-    } catch {
-      return NextResponse.json(
-        {
-          authentic: false,
-          error: "RPC_FAILOVER_BUSY",
-          message: "Failed to communicate with Sepolia RPC nodes. Please retry scan.",
-        },
-        { status: 502, headers: rateHeaders }
-      );
     }
 
     // Check if ID is out of bounds (uniform 404 response without information leakage)

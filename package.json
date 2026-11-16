@@ -15,6 +15,7 @@
     "test": "npm --prefix backend test",
     "test:backend": "npm --prefix backend test",
     "test:frontend": "npm test --workspace=frontend",
+    "test:integration": "npm --prefix backend run test:integration",
     "test:all": "npm --prefix backend test && npm test --workspace=frontend && npm run build --workspace=frontend",
     "deploy:sepolia": "npm --prefix backend run deploy:sepolia"
   },

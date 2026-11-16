@@ -543,9 +543,10 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **460 passing automated tests** across two distinct verification tiers:
+The monorepo features **460 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
 - **PR Deterministic Suite**: **397 tests** (93 Hardhat smart contract & invariant tests + 304 Vitest frontend API security, GS1 flow, tenant auth, and evaluator tests across 25 test files).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
+- **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
 - **Full Automated Suite**: **460 tests** (100% green).
 
 ```bash
@@ -558,6 +559,9 @@ npm run test:frontend
 # Run full PR deterministic test suite across both packages (397 tests)
 npm run test:all
 
+# Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
+npm run test:integration
+
 # Run nightly Sepolia oracle suite (63 tests)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
@@ -567,6 +571,43 @@ npm run lint
 # Run production Next.js Turbopack build (17/17 static pages)
 npm run build
 ```
+
+### 15.1 Test Suite Inventory & Mocking Audit (Mocked vs. Live EVM)
+
+| File / Test Suite | Framework | Contract Interaction | Server / Network Context | Database Store | Mocking Level |
+|---|---|---|---|---|---|
+| `backend/test/PharmaTree.test.ts` | Mocha / Hardhat | **LIVE EVM** (in-process Hardhat) | In-process contract calls | N/A | **Live EVM** |
+| `backend/test/PosInvariants.test.ts` | Mocha / Hardhat | **LIVE EVM** (in-process Hardhat) | In-process contract calls | N/A | **Live EVM** |
+| `backend/test/AtomicSellRace.test.ts` | Mocha / Hardhat | **LIVE EVM** (mempool control) | In-process contract calls | N/A | **Live EVM** |
+| `backend/test/Eip712Forwarder.test.ts` | Mocha / Hardhat | **LIVE EVM** (in-process Hardhat) | In-process contract calls | N/A | **Live EVM** |
+| `backend/test/Gs1AndSeals.test.ts` | Mocha / Hardhat | Pure crypto / ethers | In-process logic calls | In-memory | **Pure Unit** |
+| `frontend/test/newUnitGs1Flow.test.ts` | Vitest | **MOCKED** (`vi.mock` PharmaTree) | In-process handler invocation | Mocked / in-memory | **Mocked Contract Integration** |
+| `frontend/test/tierEvaluator.test.ts` | Vitest | None (plain objects) | In-process pure function | None | **Pure Unit** |
+| `frontend/test/adversarialRemediationVerification.test.ts` | Vitest | **MOCKED** (`vi.mock`) | In-process handler invocation | In-memory fallback | **Mocked Contract + Route Handler** |
+| `frontend/test/sealIssuancePipeline.test.ts` | Vitest | **MOCKED** (`vi.mock`) | In-process handler invocation | In-memory fallback | **Mocked Contract + Route Handler** |
+| `frontend/test/cutoffHardening.test.ts` | Vitest | None | In-process config asserts | None | **Pure Unit** |
+| `frontend/test/adversarialSepoliaOracleChallenger2.test.ts` | Vitest | **MOCKED** (PR) / Live Sepolia (Nightly) | In-process handler invocation | In-memory fallback | **Mocked Contract / Nightly Live** |
+| **`backend/scripts/run-real-integration-test.ts`** | **Automated Harness** | **LIVE EVM** (`127.0.0.1:8545`) | **REAL HTTP SERVER** (`127.0.0.1:3001`) | Live DB/disk fallback | **100% UNMOCKED LIVE INTEGRATION** |
+
+### 15.2 Real End-to-End Integration Test Harness (`npm run test:integration`)
+
+To bridge the gap between in-process contract unit tests and mocked API route tests, the repository includes an automated, self-contained live integration test runner:
+```bash
+npm run test:integration
+```
+
+**Lifecycle & Verification Steps**:
+1. **Hardhat Node Daemon**: Spawns an isolated local EVM node at `http://127.0.0.1:8545` (Chain ID 31337) with automining.
+2. **Contract Deployment (`deploy-local.ts`)**: Deploys `PharmaTreeForwarder` and `PharmaTree` onto the live local chain; grants `MANUFACTURER_ROLE` to Hardhat Account #1 (`0x70997970C51812dc3A010C7d01b50e0d17dc79C8`).
+3. **Next.js Server Daemon**: Boots Next.js on dedicated port 3001 (`http://127.0.0.1:3001`) with live RPC bound to `127.0.0.1:8545`, dynamic local chain ID `31337`, and authenticated tenant context.
+4. **Health Readiness Polling**: Polls `/api/health` until HTTP 200, verifying that Next.js has established active JSON-RPC connectivity and queried `unitCounter()` from the live smart contract.
+5. **Live Verification Flow**:
+   - **On-Chain Unit Creation**: Mints root unit via manufacturer wallet (`createRootUnit`) with PT1 domain-separated `serialHash`; asserts on-chain `unitBySerialHash === 1`.
+   - **EIP-712 Seal Issuance**: Signs EIP-712 typed data `IssueSeal` with manufacturer private key; dispatches HTTP `POST /api/units/issue-seal`; asserts HTTP 201/200, valid 12-char Crockford secret, server-side HMAC verifier, and 409 Conflict rejection upon signature replay.
+   - **Canonical GS1 Digital Link**: Queries `GET /01/{gtin}/10/{lot}/21/{serial}` with `redirect: "manual"`; asserts HTTP 307 redirect to `/verify?unitId=1...`; asserts HTTP 404 on tampered serial.
+   - **5-Tier POS Verification**: Queries `POST /api/pos/verify` pre-scratch (`tamperSealStatus: "unverified"`, Tier 1 authentic); queries with `scratchSecret` (`tamperSealStatus: "verified"`, Tier 5 authentic); queries second time and asserts `tamperSealStatus: "consumed"`.
+   - **Consumer UI Verification**: Queries `GET /verify?unitId=1...`; asserts HTTP 200 and SSR page markup.
+6. **Graceful Teardown**: Intercepts `finally` block and signals (`SIGTERM`, `SIGINT`, `uncaughtException`), terminating child process groups and verifying network ports 8545 and 3001 are immediately released with zero orphans.
 
 ### Live Sepolia Verification Suites
 

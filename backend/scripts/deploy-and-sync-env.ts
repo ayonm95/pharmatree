@@ -396,6 +396,7 @@ async function main() {
     qaAuditor: qaAddress,
     relayer: "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
     seededUnitsCount: 10,
+    legacyBareHashMaxUnitId: 14,
     deployedAt: new Date().toISOString(),
   };
 

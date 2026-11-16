@@ -17,5 +17,6 @@
   "qaAuditor": "0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70",
   "relayer": "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
   "seededUnitsCount": 10,
+  "legacyBareHashMaxUnitId": 14,
   "deployedAt": "2026-11-01T18:13:50.264Z"
 }

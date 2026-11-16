@@ -647,16 +647,16 @@ describe("Step 2: New-Unit Verification End-to-End & GS1 Digital Link Flow", () 
   // --------------------------------------------------------------------------
   // 7. Dynamic Cutoff Configuration Test
   // --------------------------------------------------------------------------
-  it("13. should evaluate dynamic legacy cutoff via NEXT_PUBLIC_LEGACY_BARE_HASH_MAX_UNIT_ID", () => {
-    // Default fallback
+  it("13. should enforce server-only legacy cutoff and reject bare hash for unit #15 even if override is attempted", () => {
+    // Default fallback from server manifest
     expect(getLegacyBareHashMaxUnitId()).toBe(14);
     expect(LEGACY_BARE_HASH_MAX_UNIT_ID).toBe(14);
 
-    // Dynamic override
+    // Dynamic override attempt via NEXT_PUBLIC_ env var must have ZERO effect
     process.env.NEXT_PUBLIC_LEGACY_BARE_HASH_MAX_UNIT_ID = "20";
-    expect(getLegacyBareHashMaxUnitId()).toBe(20);
+    expect(getLegacyBareHashMaxUnitId()).toBe(14);
 
-    // Bare hash unit #15 now allowed when cutoff is raised to 20
+    // Bare hash unit #15 remains strictly rejected under server-only hardening
     const evaluationInput: EvaluateTiersInput = {
       unitId: 15,
       totalUnitsOnChain: BigInt(20),
@@ -677,7 +677,7 @@ describe("Step 2: New-Unit Verification End-to-End & GS1 Digital Link Flow", () 
     };
 
     const res = evaluateTiers(evaluationInput);
-    expect(res.authentic).toBe(true);
-    expect(res.packagingSerialVerified).toBe(true);
+    expect(res.authentic).toBe(false);
+    expect(res.packagingSerialVerified).toBe(false);
   });
 });
