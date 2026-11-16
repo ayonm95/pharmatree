@@ -229,16 +229,16 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (304 tests across 25 test files)
+# Run fast standard frontend test suite (318 tests across 26 test files)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (397 tests: 93 Hardhat + 304 Vitest)
+# Run full monorepo PR deterministic test suite (411 tests: 93 Hardhat + 318 Vitest across 26 test files)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 460 total automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 474 total automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)
@@ -250,6 +250,14 @@ npm run lint
 # Run production Turbopack build (19 routes: 17 static page worker targets)
 npm run build
 ```
+
+### 🔒 CI Security Gates & Automated Triage Gatekeepers
+
+- **Slither Static Analysis & AST Fingerprint Triage**: Analyzes Solidity smart contracts with Slither v0.11.6 across 102 vulnerability detectors. All 7 Medium findings are triaged using exact 64-character lowercase hex SHA-256 AST fingerprints in `backend/slither-triage.json` and validated by `scripts/check-slither-triage.py`. Any AST alteration or regression immediately fails CI.
+- **Gitleaks CI Secret Scanning & Canary Positive Control**: Runs Gitleaks in CI with a dedicated canary test step in `.github/workflows/ci.yml` that plants synthetic credentials, asserts non-zero exit code as an active positive control, restores pristine git state, and performs a full-history scan across all 267+ commits with zero leaks detected.
+- **Fail-Closed CI Aggregator Gate (`ci-gate`)**: Status check aggregator job requiring all 5 security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`) to pass before permitting branch merge.
+- **Plaintext Serial Elimination**: Zero unhashed cleartext packaging serials stored in the database (`serial VARCHAR(32)` dropped from `units` table via `ALTER TABLE units DROP COLUMN IF EXISTS serial;`); demo test fixtures relocated to `frontend/test/fixtures/demo-fixtures.json` outside the Next.js runtime bundle; and plaintext serials masked in `GET /api/units` (`[PROTECTED]`).
+- **Server-Only Cutoff Hardening**: Dynamic legacy cutoff configuration (`legacyBareHashMaxUnitId: 14` in `backend/deployments/sepolia.json` and `frontend/src/lib/server/cutoffConfig.ts`) with hard runtime boot assertion `<= 14`, ensuring bare UTF-8 hash fallback is strictly prohibited for units > 14.
 
 ### Live Sepolia Verification Suites
 

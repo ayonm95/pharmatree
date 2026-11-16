@@ -543,26 +543,26 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **460 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
-- **PR Deterministic Suite**: **397 tests** (93 Hardhat smart contract & invariant tests + 304 Vitest frontend API security, GS1 flow, tenant auth, and evaluator tests across 25 test files).
+The monorepo features **474 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
+- **PR Deterministic Suite**: **411 tests** (93 Hardhat smart contract & invariant tests + 318 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 26 test files).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
-- **Full Automated Suite**: **460 tests** (100% green).
+- **Full Automated Suite**: **474 tests** (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (304 tests)
+# Run frontend deterministic PR test suite (318 tests across 26 test files)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (397 tests)
+# Run full PR deterministic test suite across both packages (411 tests)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests)
+# Run nightly Sepolia oracle suite (63 tests; 474 total automated tests)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run linter and type-checking
@@ -634,6 +634,33 @@ File                      |  % Stmts | % Branch |  % Funcs |  % Lines |Uncovered
 --------------------------|----------|----------|----------|----------|----------------|
 ```
 
+### 15.3 Automated CI Security Scanners & Triage Gatekeepers
+
+To ensure rigorous defense-in-depth and prevent silent security regressions, the CI pipeline enforces automated security scanners and gatekeepers before code can merge:
+
+1. **Slither Static Analysis & AST Fingerprint Triage**:
+   - Analyzes all Solidity smart contracts across 102 vulnerability detectors.
+   - All 7 Medium findings are triaged using exact 64-character lowercase hex SHA-256 AST fingerprints in `backend/slither-triage.json` and enforced by `scripts/check-slither-triage.py`.
+   - Each entry contains technical state-machine justifications explaining why the finding is acceptable (e.g. constant string hashes, internal library helpers). Any modification to the AST invalidates the fingerprint and fails CI.
+
+2. **Gitleaks CI Secret Scanning & Canary Positive Control**:
+   - Executes Gitleaks secret detection across all commits in git history.
+   - Includes an active canary test step in `.github/workflows/ci.yml`: plants synthetic canary credentials dynamically (`AKIAIOSFODNN7EXAMPLE`, `7K9M2P4V6X8Y`), asserts non-zero exit code as a positive control confirming detection capability, restores pristine repository state, and then runs clean full-history scan.
+
+3. **Semgrep SAST Scanning**:
+   - Scans JavaScript/TypeScript codebases with security rule sets for Next.js and Node.js.
+   - Custom triage policies in `scripts/check-semgrep-triage.py` ensure 0 untriaged findings.
+
+4. **Fail-Closed CI Aggregator Gate (`ci-gate`)**:
+   - Status check aggregator job running `if: always()` in GitHub Actions.
+   - Explicitly checks results of all 5 jobs: `security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`.
+   - Fails closed if any job failed or was skipped/cancelled, guaranteeing no code reaches `main` without 100% green security verification.
+
+5. **Plaintext Serial Elimination & Cutoff Hardening**:
+   - Enforces database schema without unhashed packaging serials (`serial VARCHAR(32)` dropped from `units` table).
+   - Test fixtures isolated in `frontend/test/fixtures/` outside production build bundle.
+   - Server-only cutoff configuration (`frontend/src/lib/server/cutoffConfig.ts` & `backend/deployments/sepolia.json`) with runtime boot assertion `cutoff <= 14`.
+
 ---
 
 ## 16. Comprehensive Threat Model Matrix
@@ -645,9 +672,12 @@ File                      |  % Stmts | % Branch |  % Funcs |  % Lines |Uncovered
 | **Custody Diversion & Theft** | High | Diverted inventory sold outside authorized channel | **Mutual Handshake & Dispenser RBAC**: POS validates `unit.currentOwner == vendorAddress` and requires `DISPENSER_ROLE`. Unprivileged handlers cannot dispense. |
 | **Sequential ID Scanning & Cloning** | High | Attacker guesses unsold IDs (1..N) to print fake stickers | **Unguessable Serials (`serialHash`)**: New mints require non-zero serial. Tested via off-chain `keccak256`. Missing/wrong serial returns uniform 404. |
 | **Compromised Insider Privileges** | High | Rogue distributor or pharmacy actor sells stolen/counterfeit stock | **Administrative Revocation**: Admins can immediately revoke `HANDLER_ROLE` or `DISPENSER_ROLE`, freezing all on-chain operations on the target's inventory. |
+| **Plaintext Serial Exposure (`THREAT-SERIAL-LEAK`)** | High | Cleartext serial numbers exposed via DB dumps, client bundles, or unauthenticated API endpoints, allowing counterfeiters to forge physical packaging barcodes | **Zero Cleartext Serials**: Dropped `serial` column in Neon DB schema; relocated `demo-fixtures.json` to `test/fixtures/`; masked `/api/units` with `[PROTECTED]`; enforced domain-separated `keccak256(abi.encode("PT1", gtin, lot, serial))` on-chain. |
+| **Build-Time Cutoff Tampering (`THREAT-CUTOFF-TAMPER`)** | High | Attacker overrides client-side build variables to bypass PT1 domain separation and mint units under bare-hash legacy scheme | **Server-Only Cutoff Hardening**: Dynamic legacy cutoff sourced strictly from `backend/deployments/sepolia.json` (`legacyBareHashMaxUnitId: 14`) via `cutoffConfig.ts` with hard boot assertion `cutoff <= 14`. Re-reads `unitCounter()` dynamically. |
 | **Contaminated Stock Reclamation** | Medium | Sender un-rejects recalled or rejected shipment | **QA Quarantine Gate**: Sender cannot self-reclaim. Only authorized `QA_ROLE` can call `clearRejected(id, evidenceHash)` with immutable event trail. |
 | **Phishing / Lookalike Domains**| Medium | Counterfeiter prints QR pointing to fake verify domain | **Direct POS App Ingestion & DNSSEC**: POS scanners bypass QR hostnames to query pre-configured APIs. Web portal secured via DNSSEC and TLS. |
 | **Gasless Relayer DoS** | Medium | Malicious client exhausts relayer native gas | **Tiered Daily Quotas**: Strict per-tenant and per-IP sub-limits, Upstash sliding-window rate limit, IPv6 /64 bucketing, and 0.001 ETH balance circuit breaker. |
+| **Silent Scanner Green Bypass (`THREAT-SCANNER-BYPASS`)** | Medium | CI security scanners misconfigured or silently exit 0 when rules are disabled or path-filtered, hiding active secrets or vulnerabilities | **Canary Positive Control & AST Hash Triage**: Gitleaks canary test plants synthetic secrets and verifies non-zero exit before scanning; Slither enforces exact 64-char hex SHA-256 AST fingerprints; fail-closed `ci-gate` aggregator enforces all 5 jobs succeed. |
 | **Lockout Reset Signature Replay** | Low | Replay of manufacturer unlock signature in 10m window | **Atomic Single-Use Nonces**: Challenges bind `(unitId, RESET_SEAL, nonce, timestamp)`. Nonces consumed in `used_reset_nonces`. |
 | **Physical Pill Substitution** | Inherent | Counterfeiter opens authentic box, swaps pills, reseals | **Scratch-Off Tamper Seals**: Concealed 12-char Crockford secret destroyed upon initial unboxing; cannot be reconstructed once scratched. |
 
