@@ -495,23 +495,36 @@ NEXT_PUBLIC_DEPLOYMENT_BLOCK=12042702
 
 # Gasless Relayer Hot Key (Unprivileged: 0 roles on PharmaTree)
 RELAYER_PRIVATE_KEY=your_unprivileged_relayer_private_key
+RELAYER_MIN_ETH=0.01
 
-# Neon PostgreSQL Database
+# Neon PostgreSQL Database & Fallback
 DATABASE_URL=postgresql://user:password@endpoint.neon.tech/neondb?sslmode=require
+POSTGRES_URL=postgresql://user:password@endpoint.neon.tech/neondb?sslmode=require
+DATA_DIR=/tmp/pharmatree-data
 
 # Cryptographic Pepper for Tamper Seal HMAC
 SEAL_PEPPER=your-high-entropy-server-seal-pepper-secret
 
-# Security Policies & Operational Toggles
+# Deployment & Environment Resolution
+VERCEL_ENV=production              # production | preview | development
+APP_ENV=production                 # production | staging | development | test
+NEXT_PUBLIC_APP_ENV=production     # client-visible environment sync
+
+# Diagnostic Telemetry & Readiness Gate
+READY_TOKEN=your-random-high-entropy-ready-token
+
+# Security Policies, Anonymization & Operational Toggles
 TRUSTED_PROXY=vercel               # vercel | cloudflare | disabled
+CLIENT_IP_SECRET=your-random-ip-anonymization-salt
+ALLOW_LEGACY_SEALS=false           # strict false in production; blocks legacy 4-digit PINs
+RPC_STALL_TIMEOUT_MS=2000          # stall threshold before flagging degraded RPC
+
+# Multi-Tenant POS Configuration (JSON dictionary of tenant profiles)
+PHARMA_TENANTS_CONFIG='[{"id":"tenant-alpha","key":"secret_key_1","name":"Alpha Dispensary","tier":"standard","quotaPerMinute":60,"active":true}]'
 
 # Distributed Rate Limiting (Upstash Redis - Required in Production)
 UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
 UPSTASH_REDIS_REST_TOKEN=your_upstash_rest_token
-
-# IPFS Pinata Storage (Server-side only)
-PINATA_API_KEY=your_pinata_api_key
-PINATA_SECRET_API_KEY=your_pinata_secret_api_key
 ```
 
 ---
@@ -543,11 +556,11 @@ npm run dev
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **474 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
-- **PR Deterministic Suite**: **411 tests** (93 Hardhat smart contract & invariant tests + 318 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 26 test files).
+The monorepo features **491 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
+- **PR Deterministic Suite**: **428 tests** (93 Hardhat smart contract & invariant tests + 335 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 28 test files).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
-- **Full Automated Suite**: **474 tests** (100% green).
+- **Full Automated Suite**: **491 tests** (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)

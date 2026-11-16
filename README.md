@@ -229,16 +229,16 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (318 tests across 26 test files)
+# Run fast standard frontend test suite (335 tests across 28 test files)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (411 tests: 93 Hardhat + 318 Vitest across 26 test files)
+# Run full monorepo PR deterministic test suite (428 tests: 93 Hardhat + 335 Vitest across 28 test files)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 474 total automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 491 total automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)

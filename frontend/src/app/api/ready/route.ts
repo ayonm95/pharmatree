@@ -14,8 +14,10 @@ export const dynamic = "force-dynamic";
 interface CachedReadiness {
   timestamp: number;
   statusCode: number;
+  commitSha: string;
   publicBody: {
     ready: boolean;
+    commitSha: string;
     checks: Record<string, "ok" | "warn" | "fail">;
   };
   gatedDetails: Record<string, any>;
@@ -27,6 +29,10 @@ const CACHE_TTL_MS = 10_000;
 
 export async function GET(req: NextRequest) {
   const now = Date.now();
+  const commitSha =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ||
+    "local-dev";
 
   // Inspect auth token for gated diagnostic disclosure
   const readyToken = process.env.READY_TOKEN?.trim();
@@ -40,7 +46,10 @@ export async function GET(req: NextRequest) {
       : { ...cache.publicBody, cached: true };
     return NextResponse.json(body, {
       status: cache.statusCode,
-      headers: { "Cache-Control": "private, max-age=10" },
+      headers: {
+        "Cache-Control": "private, max-age=10",
+        "X-Deployment-Sha": cache.commitSha,
+      },
     });
   }
 
@@ -206,6 +215,7 @@ export async function GET(req: NextRequest) {
 
   const publicBody = {
     ready: allPassed,
+    commitSha,
     checks,
   };
 
@@ -213,6 +223,7 @@ export async function GET(req: NextRequest) {
   cache = {
     timestamp: now,
     statusCode,
+    commitSha,
     publicBody,
     gatedDetails: details,
   };
@@ -223,6 +234,9 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(responseBody, {
     status: statusCode,
-    headers: { "Cache-Control": "private, max-age=10" },
+    headers: {
+      "Cache-Control": "private, max-age=10",
+      "X-Deployment-Sha": commitSha,
+    },
   });
 }

@@ -88,6 +88,9 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     const json = await res.json();
     expect(res.status).toBe(200);
     expect(json.ready).toBe(true);
+    expect(json.commitSha).toBeDefined();
+    expect(typeof json.commitSha).toBe("string");
+    expect(res.headers.get("x-deployment-sha")).toBe(json.commitSha);
     expect(json.checks).toEqual({
       rpc: "ok",
       database: "ok",
@@ -133,6 +136,8 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     const res2 = await GET(req);
     const json2 = await res2.json();
     expect(json2.cached).toBe(true);
+    expect(json2.commitSha).toBeDefined();
+    expect(res2.headers.get("x-deployment-sha")).toBe(json2.commitSha);
   });
 
   it("4. RPC Failure Mode: returns 503 when contract bytecode is missing on chain", async () => {
@@ -193,5 +198,32 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     const json = await res.json();
     expect(json.ready).toBe(false);
     expect(json.checks.rpc).toBe("fail");
+  });
+
+  it("8. Commit SHA Exposure: exposes VERCEL_GIT_COMMIT_SHA in body and X-Deployment-Sha header", async () => {
+    vi.setSystemTime(Date.now() + 85_000);
+    const originalSha = process.env.VERCEL_GIT_COMMIT_SHA;
+    process.env.VERCEL_GIT_COMMIT_SHA = "7cb67c2e9d2468135790abcdef1234567890dead";
+    try {
+      mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+      mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
+      mockUnitCounterValue = BigInt(14);
+      mockQuery.mockResolvedValue({ rows: [{ "?column?": 1 }], rowCount: 1 });
+
+      const { GET } = await import("@/app/api/ready/route");
+      const req = new NextRequest("http://localhost:3000/api/ready");
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.commitSha).toBe("7cb67c2e9d2468135790abcdef1234567890dead");
+      expect(res.headers.get("x-deployment-sha")).toBe("7cb67c2e9d2468135790abcdef1234567890dead");
+    } finally {
+      if (originalSha !== undefined) {
+        process.env.VERCEL_GIT_COMMIT_SHA = originalSha;
+      } else {
+        delete process.env.VERCEL_GIT_COMMIT_SHA;
+      }
+    }
   });
 });

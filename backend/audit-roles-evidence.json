@@ -1,0 +1,324 @@
+{
+  "timestamp": "2026-11-16T11:01:30.449Z",
+  "network": "sepolia",
+  "chainId": 11155111,
+  "blockNumber": 12146900,
+  "contracts": {
+    "pharmaTree": "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc",
+    "safeMultisig": "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811"
+  },
+  "rpcEndpointUsed": "https://ethereum-sepolia-rpc.publicnode.com/",
+  "zeroSignerEnforced": true,
+  "onChainState": {
+    "admin": "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811",
+    "pendingAdmin": "0x0000000000000000000000000000000000000000",
+    "unitCounter": "14",
+    "safeThreshold": 2,
+    "safeOwnersCount": 3,
+    "safeOwners": [
+      "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+      "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
+      "0x1589df48e9F04926E260Bf813c42dFb4a71893A3"
+    ],
+    "safeNonce": "2"
+  },
+  "accountRoleAudits": [
+    {
+      "label": "Gnosis Safe 2-of-3 Multisig",
+      "address": "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811",
+      "roles": {
+        "DEFAULT_ADMIN_ROLE": true,
+        "MANUFACTURER_ROLE": false,
+        "HANDLER_ROLE": false,
+        "DISPENSER_ROLE": false,
+        "QA_ROLE": false
+      },
+      "totalRolesHeld": 1
+    },
+    {
+      "label": "Deployer / Manufacturer EOA",
+      "address": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+      "roles": {
+        "DEFAULT_ADMIN_ROLE": false,
+        "MANUFACTURER_ROLE": true,
+        "HANDLER_ROLE": false,
+        "DISPENSER_ROLE": false,
+        "QA_ROLE": false
+      },
+      "totalRolesHeld": 1
+    },
+    {
+      "label": "Relayer EOA (Gasless Forwarder)",
+      "address": "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
+      "roles": {
+        "DEFAULT_ADMIN_ROLE": false,
+        "MANUFACTURER_ROLE": false,
+        "HANDLER_ROLE": false,
+        "DISPENSER_ROLE": false,
+        "QA_ROLE": false
+      },
+      "totalRolesHeld": 0
+    },
+    {
+      "label": "Pharmacy / Dispensary",
+      "address": "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
+      "roles": {
+        "DEFAULT_ADMIN_ROLE": false,
+        "MANUFACTURER_ROLE": false,
+        "HANDLER_ROLE": true,
+        "DISPENSER_ROLE": true,
+        "QA_ROLE": false
+      },
+      "totalRolesHeld": 2
+    },
+    {
+      "label": "QA Auditor",
+      "address": "0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70",
+      "roles": {
+        "DEFAULT_ADMIN_ROLE": false,
+        "MANUFACTURER_ROLE": false,
+        "HANDLER_ROLE": false,
+        "DISPENSER_ROLE": false,
+        "QA_ROLE": true
+      },
+      "totalRolesHeld": 1
+    },
+    {
+      "label": "Operations Lead / Distributor",
+      "address": "0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
+      "roles": {
+        "DEFAULT_ADMIN_ROLE": false,
+        "MANUFACTURER_ROLE": false,
+        "HANDLER_ROLE": false,
+        "DISPENSER_ROLE": false,
+        "QA_ROLE": false
+      },
+      "totalRolesHeld": 0
+    }
+  ],
+  "assertions": [
+    {
+      "id": "SEC-01",
+      "description": "PharmaTree admin() strictly matches 2-of-3 Gnosis Safe multisig address",
+      "passed": true,
+      "expected": "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811",
+      "actual": "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811"
+    },
+    {
+      "id": "SEC-02",
+      "description": "PharmaTree pendingAdmin() is zero address (no active/unsettled handover)",
+      "passed": true,
+      "expected": "0x0000000000000000000000000000000000000000",
+      "actual": "0x0000000000000000000000000000000000000000"
+    },
+    {
+      "id": "SEC-03",
+      "description": "Gnosis Safe multisig holds DEFAULT_ADMIN_ROLE",
+      "passed": true,
+      "expected": "DEFAULT_ADMIN_ROLE: true",
+      "actual": "DEFAULT_ADMIN_ROLE: true"
+    },
+    {
+      "id": "SEC-04",
+      "description": "Deployer EOA does NOT hold DEFAULT_ADMIN_ROLE (admin privileges revoked)",
+      "passed": true,
+      "expected": "DEFAULT_ADMIN_ROLE: false",
+      "actual": "DEFAULT_ADMIN_ROLE: false"
+    },
+    {
+      "id": "SEC-05",
+      "description": "Gasless Meta-Tx Relayer holds ZERO smart contract roles (unprivileged forwarder invariant)",
+      "passed": true,
+      "expected": "Total roles held: 0",
+      "actual": "Total roles held: 0"
+    },
+    {
+      "id": "SEC-06",
+      "description": "Gnosis Safe threshold is configured to 2 (2-of-3 quorum required)",
+      "passed": true,
+      "expected": "threshold: 2",
+      "actual": "threshold: 2"
+    },
+    {
+      "id": "SEC-07",
+      "description": "Gnosis Safe has exactly 3 configured signers",
+      "passed": true,
+      "expected": "owners count: 3",
+      "actual": "owners count: 3"
+    },
+    {
+      "id": "SEC-08",
+      "description": "Gnosis Safe owners match expected 3 signer addresses (deployer, pharmacy, distributor)",
+      "passed": true,
+      "expected": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537, 0xe88a5608B536BCc9d557823234BacA9a00F2540B, 0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
+      "actual": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537, 0xe88a5608B536BCc9d557823234BacA9a00F2540B, 0x1589df48e9F04926E260Bf813c42dFb4a71893A3"
+    },
+    {
+      "id": "SEC-09",
+      "description": "Deployer EOA retains MANUFACTURER_ROLE to mint genuine batches",
+      "passed": true,
+      "expected": "MANUFACTURER_ROLE: true",
+      "actual": "MANUFACTURER_ROLE: true"
+    },
+    {
+      "id": "SEC-10",
+      "description": "Pharmacy holds HANDLER_ROLE and DISPENSER_ROLE",
+      "passed": true,
+      "expected": "HANDLER_ROLE: true, DISPENSER_ROLE: true",
+      "actual": "HANDLER: true, DISPENSER: true"
+    },
+    {
+      "id": "SEC-11",
+      "description": "QA Auditor holds QA_ROLE",
+      "passed": true,
+      "expected": "QA_ROLE: true",
+      "actual": "QA_ROLE: true"
+    }
+  ],
+  "allAssertionsPassed": true,
+  "environmentInventory": {
+    "filesScanned": [
+      "vercel.env",
+      "backend/.env",
+      "frontend/.env.local",
+      "frontend/.env.vercel"
+    ],
+    "inventories": [
+      {
+        "fileName": "vercel.env",
+        "variableCount": 10,
+        "keys": [
+          "DATABASE_URL",
+          "NEXT_PUBLIC_CHAIN_ID",
+          "NEXT_PUBLIC_DEPLOYMENT_BLOCK",
+          "NEXT_PUBLIC_PHARMA_TREE_CONTRACT",
+          "NEXT_PUBLIC_RELAYER_ADDRESS",
+          "NEXT_PUBLIC_RPC_URL",
+          "NEXT_PUBLIC_TRUSTED_FORWARDER",
+          "RELAYER_PRIVATE_KEY",
+          "SEAL_PEPPER",
+          "TRUSTED_PROXY"
+        ]
+      },
+      {
+        "fileName": "backend/.env",
+        "variableCount": 12,
+        "keys": [
+          "ETHERSCAN_API_KEY",
+          "PRIVATE_KEY",
+          "RELAYER_PRIVATE_KEY",
+          "SEPOLIA_CHAIN_ID",
+          "SEPOLIA_CONTRACT_ADDRESS",
+          "SEPOLIA_DEPLOYMENT_BLOCK",
+          "SEPOLIA_PRIVATE_KEY_DISTRIBUTOR",
+          "SEPOLIA_PRIVATE_KEY_MANUFACTURER",
+          "SEPOLIA_QA_ADDRESS",
+          "SEPOLIA_RELAYER_ADDRESS",
+          "SEPOLIA_RPC_URL",
+          "TRUSTED_FORWARDER"
+        ]
+      },
+      {
+        "fileName": "frontend/.env.local",
+        "variableCount": 10,
+        "keys": [
+          "DEMO_DISPENSER_KEY",
+          "DEMO_SANDBOX_ENABLED",
+          "DEMO_SEAL_CODES",
+          "NEXT_PUBLIC_CHAIN_ID",
+          "NEXT_PUBLIC_DEPLOYMENT_BLOCK",
+          "NEXT_PUBLIC_PHARMA_TREE_CONTRACT",
+          "NEXT_PUBLIC_RELAYER_ADDRESS",
+          "NEXT_PUBLIC_RPC_URL",
+          "NEXT_PUBLIC_TRUSTED_FORWARDER",
+          "RELAYER_PRIVATE_KEY"
+        ]
+      },
+      {
+        "fileName": "frontend/.env.vercel",
+        "variableCount": 6,
+        "keys": [
+          "NEXT_PUBLIC_CHAIN_ID",
+          "NEXT_PUBLIC_DEPLOYMENT_BLOCK",
+          "NEXT_PUBLIC_PHARMA_TREE_CONTRACT",
+          "NEXT_PUBLIC_RELAYER_ADDRESS",
+          "NEXT_PUBLIC_RPC_URL",
+          "NEXT_PUBLIC_TRUSTED_FORWARDER"
+        ]
+      }
+    ],
+    "criticalKeysSummary": [
+      {
+        "key": "NEXT_PUBLIC_PHARMA_TREE_CONTRACT",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "NEXT_PUBLIC_TRUSTED_FORWARDER",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "NEXT_PUBLIC_DEPLOYMENT_BLOCK",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "NEXT_PUBLIC_RPC_URL",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "NEXT_PUBLIC_CHAIN_ID",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "NEXT_PUBLIC_RELAYER_ADDRESS",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "RELAYER_PRIVATE_KEY",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": true
+      },
+      {
+        "key": "SEAL_PEPPER",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "DATABASE_URL",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "TRUSTED_PROXY",
+        "definedInVercelEnv": true,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "READY_TOKEN",
+        "definedInVercelEnv": false,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "APP_ENV",
+        "definedInVercelEnv": false,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "CLIENT_IP_SECRET",
+        "definedInVercelEnv": false,
+        "definedInBackendEnv": false
+      },
+      {
+        "key": "RELAYER_MIN_ETH",
+        "definedInVercelEnv": false,
+        "definedInBackendEnv": false
+      }
+    ],
+    "redactionAttestation": "100% of variable values were redacted; only variable names/keys were inspected and serialized."
+  }
+}

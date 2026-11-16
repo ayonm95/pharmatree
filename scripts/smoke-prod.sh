@@ -1,0 +1,346 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# PharmaTree Production Smoke Verification Script
+# Probes the 5 essential production endpoints for security, integrity, and privacy:
+#   1. /api/health     - HTTP 200 & zero unauthenticated diagnostic leakage
+#   2. /api/ready      - Public readiness status & commitSha exposure
+#   3. /api/units      - Packaging serial masking (***XXXX or omitted)
+#   4. /api/pos/sell   - Unauthenticated POST rejected with HTTP 401 UNAUTHORIZED
+#   5. /api/pos/verify - Nonexistent unit returns uniform HTTP 404 UNIT_NOT_FOUND
+#
+# Usage:
+#   scripts/smoke-prod.sh [BASE_URL] [READY_TOKEN]
+#   BASE_URL defaults to http://localhost:3000
+# ==============================================================================
+
+set -euo pipefail
+
+BOLD="\033[1m"
+GREEN="\033[32m"
+RED="\033[31m"
+YELLOW="\033[33m"
+BLUE="\033[34m"
+CYAN="\033[36m"
+RESET="\033[0m"
+
+BASE_URL="${1:-http://localhost:3000}"
+BASE_URL="${BASE_URL%/}"
+READY_TOKEN="${2:-${READY_TOKEN:-}}"
+
+PASSED_COUNT=0
+FAILED_COUNT=0
+
+log_info() {
+  echo -e "${BLUE}[INFO]${RESET} $1"
+}
+
+log_pass() {
+  echo -e "${GREEN}[PASS]${RESET} $1"
+  PASSED_COUNT=$((PASSED_COUNT + 1))
+}
+
+log_fail() {
+  echo -e "${RED}[FAIL]${RESET} $1"
+  FAILED_COUNT=$((FAILED_COUNT + 1))
+}
+
+echo -e "${BOLD}${CYAN}====================================================================${RESET}"
+echo -e "${BOLD}${CYAN}          PharmaTree Production Smoke Verification Probe            ${RESET}"
+echo -e "${BOLD}${CYAN}====================================================================${RESET}"
+echo -e "Target Base URL: ${BOLD}${BASE_URL}${RESET}"
+if [ -n "${READY_TOKEN}" ]; then
+  echo -e "Ready Token:     ${BOLD}[CONFIGURED]${RESET}"
+else
+  echo -e "Ready Token:     ${YELLOW}[NOT PROVIDED] (testing unauthenticated paths)${RESET}"
+fi
+echo -e "Timestamp:       $(date -u +"%Y-%m-%dT%H:%M:%SZ")\n"
+
+CURL_EXTRA_ARGS=()
+if [ -n "${VERCEL_PROTECTION_BYPASS:-}" ]; then
+  CURL_EXTRA_ARGS+=("-H" "x-vercel-protection-bypass: ${VERCEL_PROTECTION_BYPASS}")
+fi
+
+run_curl() {
+  if [ ${#CURL_EXTRA_ARGS[@]} -gt 0 ]; then
+    curl -s -i "${CURL_EXTRA_ARGS[@]}" "$@" || true
+  else
+    curl -s -i "$@" || true
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Check 1: /api/health (Sanitized Health Status & Zero Diagnostic Leakage)
+# ------------------------------------------------------------------------------
+log_info "1/5 Probing /api/health (HTTP 200 & Zero Diagnostic Leakage)..."
+HEALTH_RAW=$(run_curl "${BASE_URL}/api/health")
+
+if [ -z "${HEALTH_RAW}" ]; then
+  log_fail "Could not connect to ${BASE_URL}/api/health"
+else
+  HEALTH_CHECK=$(echo "${HEALTH_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+if not raw.strip():
+    print("FAIL: empty response from server")
+    sys.exit(1)
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+
+if status_code != "200":
+    print(f"FAIL: HTTP {status_code} (expected 200)")
+    sys.exit(1)
+
+try:
+    data = json.loads(body)
+    if "status" not in data and "checks" not in data:
+        print("FAIL: missing status or checks in body")
+        sys.exit(1)
+    if "diagnostics" in data:
+        print("FAIL: unauthenticated diagnostics leakage detected")
+        sys.exit(1)
+    if "relayerAddress" in data or "relayerBalance" in data:
+        print("FAIL: relayer balance/address leaked")
+        sys.exit(1)
+    print("OK")
+except Exception as e:
+    print(f"FAIL: invalid JSON in response: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+
+  if [ "${HEALTH_CHECK}" = "OK" ]; then
+    log_pass "/api/health returned HTTP 200 with zero unauthenticated diagnostic leakage"
+  else
+    log_fail "/api/health check failed: ${HEALTH_CHECK}"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
+# Check 2: /api/ready (Readiness Gate & Commit SHA Exposure)
+# ------------------------------------------------------------------------------
+log_info "2/5 Probing /api/ready (Readiness Gate & Commit SHA Exposure)..."
+READY_RAW=$(run_curl "${BASE_URL}/api/ready")
+
+if [ -z "${READY_RAW}" ]; then
+  log_fail "Could not connect to ${BASE_URL}/api/ready"
+else
+  READY_CHECK=$(echo "${READY_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+if not raw.strip():
+    print("FAIL: empty response from server")
+    sys.exit(1)
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+
+deploy_sha_hdr = None
+for line in header_lines:
+    if line.lower().startswith("x-deployment-sha:"):
+        deploy_sha_hdr = line.split(":", 1)[1].strip()
+
+if status_code not in ("200", "503"):
+    print(f"FAIL: HTTP {status_code} (expected 200 or 503)")
+    sys.exit(1)
+
+try:
+    data = json.loads(body)
+    ready = data.get("ready")
+    if not isinstance(ready, bool):
+        print(f"FAIL: ready field is not boolean: {ready}")
+        sys.exit(1)
+    commit_sha = data.get("commitSha")
+    if not commit_sha or not isinstance(commit_sha, str):
+        print("FAIL: commitSha missing or not string in /api/ready response body")
+        sys.exit(1)
+    if "details" in data:
+        print("FAIL: unauthenticated details leakage in /api/ready")
+        sys.exit(1)
+    print(f"OK:{status_code}:{commit_sha}:{deploy_sha_hdr or commit_sha}")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/ready: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+
+  if [[ "${READY_CHECK}" == OK:* ]]; then
+    IFS=':' read -r _ R_STATUS R_SHA R_HDR <<< "${READY_CHECK}"
+    log_pass "/api/ready returned HTTP ${R_STATUS} (ready: boolean, commitSha: ${R_SHA}, header: ${R_HDR})"
+  else
+    log_fail "/api/ready failed validation: ${READY_CHECK}"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
+# Check 3: /api/units (Packaging Serial Masking)
+# ------------------------------------------------------------------------------
+log_info "3/5 Probing /api/units (Packaging Serial Masking)..."
+UNITS_RAW=$(run_curl "${BASE_URL}/api/units?limit=5")
+
+if [ -z "${UNITS_RAW}" ]; then
+  log_fail "Could not connect to ${BASE_URL}/api/units"
+else
+  UNITS_CHECK=$(echo "${UNITS_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+if not raw.strip():
+    print("FAIL: empty response from server")
+    sys.exit(1)
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+
+if status_code != "200":
+    print(f"FAIL: HTTP {status_code} (expected 200)")
+    sys.exit(1)
+
+try:
+    data = json.loads(body)
+    units = data.get("units", [])
+    if not isinstance(units, list):
+        print("FAIL: units field is not a list")
+        sys.exit(1)
+    for u in units:
+        serial = u.get("serial")
+        if serial is not None:
+            if not (str(serial).startswith("***") or str(serial) == "[PROTECTED]"):
+                print(f"FAIL: unmasked serial detected: {serial}")
+                sys.exit(1)
+    print(f"OK:{len(units)}")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/units: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+
+  if [[ "${UNITS_CHECK}" == OK:* ]]; then
+    UNIT_COUNT="${UNITS_CHECK#OK:}"
+    log_pass "/api/units returned HTTP 200 with masked/omitted packaging serials across ${UNIT_COUNT} unit(s)"
+  else
+    log_fail "/api/units failed serial masking validation: ${UNITS_CHECK}"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
+# Check 4: /api/pos/sell (Unauthenticated Request Fail-Closed 401)
+# ------------------------------------------------------------------------------
+log_info "4/5 Probing /api/pos/sell (Unauthenticated POST -> 401 UNAUTHORIZED)..."
+SELL_RAW=$(run_curl -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"unitId": 1, "recipient": "0x1111111111111111111111111111111111111111"}' \
+  "${BASE_URL}/api/pos/sell")
+
+if [ -z "${SELL_RAW}" ]; then
+  log_fail "Could not connect to ${BASE_URL}/api/pos/sell"
+else
+  SELL_CHECK=$(echo "${SELL_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+if not raw.strip():
+    print("FAIL: empty response from server")
+    sys.exit(1)
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+
+if status_code != "401":
+    print(f"FAIL: HTTP {status_code} (expected 401 UNAUTHORIZED)")
+    sys.exit(1)
+
+try:
+    data = json.loads(body)
+    err = str(data.get("error", ""))
+    success = data.get("success")
+    if success is not False:
+        print(f"FAIL: success field is {success} (expected false)")
+        sys.exit(1)
+    if "UNAUTHORIZED" not in err and "MISSING_TENANT" not in err:
+        print(f"FAIL: unexpected error string: {err}")
+        sys.exit(1)
+    print("OK")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/pos/sell: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+
+  if [ "${SELL_CHECK}" = "OK" ]; then
+    log_pass "/api/pos/sell correctly rejected unauthenticated request with HTTP 401 UNAUTHORIZED"
+  else
+    log_fail "/api/pos/sell check failed: ${SELL_CHECK}"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
+# Check 5: /api/pos/verify (Nonexistent Unit Uniform 404 UNIT_NOT_FOUND)
+# ------------------------------------------------------------------------------
+log_info "5/5 Probing /api/pos/verify (Nonexistent Unit Uniform 404 UNIT_NOT_FOUND)..."
+VERIFY_RAW=$(run_curl -X POST \
+  -H "Content-Type: application/json" \
+  -H "x-tenant-key: test-tenant-key-probe" \
+  -d '{"unitId": 999999999, "serial": "NONEXISTENT_SERIAL_CANARY_PROBE_99999"}' \
+  "${BASE_URL}/api/pos/verify")
+
+if [ -z "${VERIFY_RAW}" ]; then
+  log_fail "Could not connect to ${BASE_URL}/api/pos/verify"
+else
+  VERIFY_CHECK=$(echo "${VERIFY_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+if not raw.strip():
+    print("FAIL: empty response from server")
+    sys.exit(1)
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+
+if status_code != "404":
+    print(f"FAIL: HTTP {status_code} (expected 404)")
+    sys.exit(1)
+
+try:
+    data = json.loads(body)
+    authentic = data.get("authentic")
+    reason = data.get("reason")
+    if authentic is not False:
+        print(f"FAIL: authentic should be false, got {authentic}")
+        sys.exit(1)
+    if reason != "UNIT_NOT_FOUND":
+        print(f"FAIL: reason should be UNIT_NOT_FOUND, got {reason}")
+        sys.exit(1)
+    print("OK")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/pos/verify: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+
+  if [ "${VERIFY_CHECK}" = "OK" ]; then
+    log_pass "/api/pos/verify returned uniform HTTP 404 UNIT_NOT_FOUND for nonexistent unit"
+  else
+    log_fail "/api/pos/verify failed validation: ${VERIFY_CHECK}"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
+# Summary & Exit Code
+# ------------------------------------------------------------------------------
+echo -e "\n${BOLD}${CYAN}--------------------------------------------------------------------${RESET}"
+echo -e "Production Smoke Verification Summary:"
+echo -e "  Passed: ${GREEN}${PASSED_COUNT}/5${RESET}"
+echo -e "  Failed: ${RED}${FAILED_COUNT}/5${RESET}"
+echo -e "${BOLD}${CYAN}--------------------------------------------------------------------${RESET}"
+
+if [ "${FAILED_COUNT}" -eq 0 ]; then
+  echo -e "${GREEN}${BOLD}✓ ALL 5 PRODUCTION SMOKE CHECKS PASSED SUCCESSFULLY.${RESET}\n"
+  exit 0
+else
+  echo -e "${RED}${BOLD}✗ SMOKE VERIFICATION FAILED WITH ${FAILED_COUNT} ERROR(S).${RESET}\n"
+  exit 1
+fi

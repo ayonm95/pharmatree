@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { Pool } from "@neondatabase/serverless";
+import { Pool as NeonPool } from "@neondatabase/serverless";
+import { Pool as PgPool } from "pg";
 
 export class DurableStoreUnavailable extends Error {
   readonly code = "STORE_UNAVAILABLE";
@@ -11,27 +12,48 @@ export class DurableStoreUnavailable extends Error {
   }
 }
 
-// Try loading neon serverless driver if DATABASE_URL is set
-export let neonPool: Pool | null = null;
-const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+// Unified interface supporting both @neondatabase/serverless and pg.Pool
+export type AnyPgPool = NeonPool | PgPool | any;
 
-if (DATABASE_URL) {
+export function initializeDatabasePool(url?: string): AnyPgPool | null {
+  const connStr = url || process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (!connStr) {
+    return null;
+  }
   try {
-    neonPool = new Pool({
-      connectionString: DATABASE_URL,
-      max: 2,
-      connectionTimeoutMillis: 3000,
-      idleTimeoutMillis: 10000,
-    });
-  } catch (err) {
-    console.warn("[Database] Neon driver initialization failed:", err);
-    if (process.env.NODE_ENV === "production") {
-      throw new DurableStoreUnavailable("Failed to initialize Neon connection pool in production.");
+    if (connStr.includes("neon.tech")) {
+      return new NeonPool({
+        connectionString: connStr,
+        max: 2,
+        connectionTimeoutMillis: 3000,
+        idleTimeoutMillis: 10000,
+      });
+    } else {
+      return new PgPool({
+        connectionString: connStr,
+        max: 10,
+        connectionTimeoutMillis: 3000,
+        idleTimeoutMillis: 10000,
+      });
     }
+  } catch (err) {
+    console.warn("[Database] Database driver initialization failed:", err);
+    if (process.env.NODE_ENV === "production") {
+      throw new DurableStoreUnavailable("Failed to initialize database connection pool in production.");
+    }
+    return null;
   }
 }
 
-export function setMockNeonPool(mock: Pool | null): void {
+// Try loading database driver if DATABASE_URL is set
+export let neonPool: AnyPgPool | null = null;
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+
+if (DATABASE_URL) {
+  neonPool = initializeDatabasePool(DATABASE_URL);
+}
+
+export function setMockNeonPool(mock: AnyPgPool | null): void {
   neonPool = mock;
 }
 
@@ -221,6 +243,9 @@ export interface DbIncidentReport {
 
 // Initialize tables if connected to PostgreSQL
 let schemaInitialized = false;
+export function _resetSchemaInitializedForTesting(): void {
+  schemaInitialized = false;
+}
 export async function initDbSchema(): Promise<void> {
   if (!neonPool || schemaInitialized) return;
   try {
@@ -315,8 +340,6 @@ export async function initDbSchema(): Promise<void> {
         lot VARCHAR(32),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
-
-      ALTER TABLE units DROP COLUMN IF EXISTS serial;
 
       CREATE TABLE IF NOT EXISTS unit_events (
         id SERIAL PRIMARY KEY,

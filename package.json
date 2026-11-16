@@ -17,7 +17,8 @@
     "test:frontend": "npm test --workspace=frontend",
     "test:integration": "npm --prefix backend run test:integration",
     "test:all": "npm --prefix backend test && npm test --workspace=frontend && npm run build --workspace=frontend",
-    "deploy:sepolia": "npm --prefix backend run deploy:sepolia"
+    "deploy:sepolia": "npm --prefix backend run deploy:sepolia",
+    "db:migrate": "tsx database/migrate.ts"
   },
   "keywords": [
     "blockchain",
@@ -30,5 +31,11 @@
     "hardhat"
   ],
   "author": "Ayon Moitra",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  }
 }
