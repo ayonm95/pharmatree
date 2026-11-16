@@ -227,10 +227,11 @@ jobs:
             frontend/package-lock.json
             backend/package-lock.json
 
-      - name: Install dependencies
+      - name: Install dependencies and compile contracts
         run: |
           cd frontend && npm ci
           cd ../backend && npm ci
+          npx hardhat compile
 
       - name: Run Postgres Concurrency & Invariant Test Suite
         working-directory: ./frontend
