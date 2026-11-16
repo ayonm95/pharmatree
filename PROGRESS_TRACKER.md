@@ -47,7 +47,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 | :--- | :--- | :--- | :--- | :--- |
 | **Step 0.1: Confirm Live Site SHA & Health** | Completed (`66ee29f`) | `43375264049` (100% Green) | Deployed (`66ee29f`) | Verified live: `/api/health` returns 200 healthy, Sepolia RPC connected (66ms), contract v2 operational (14 units), sealStore reachable (222ms) |
 | **Step 0.2: Chain Bytecode & Forwarder Diff** | Completed (`PharmaTreeForwarder.sol`) | `41810341444` | Sepolia `0x2d24...6c8c` & `0x3f8E...07Cc` | Nov 5, 2026: Etherscan confirmed `PharmaTreeForwarder` is `ERC2771Forwarder` with `uint48 deadline` |
-| **Step 0.3: Roles, Environment & Database Audit** | Completed (`audit-roles-readonly.ts`) | `backend/audit-roles-evidence.json` | Sepolia `0x3f8E...07Cc` | Verified via `backend/scripts/audit-roles-readonly.ts` (blk 12146900): Safe holds DEFAULT_ADMIN_ROLE, Deployer holds 0 admin roles, Relayer holds 0 contract roles, Safe threshold 2 of 3 signers verified |
+| **Step 0.3: Roles, Environment & Database Audit** | Partially Completed (`audit-roles-readonly.ts`) | `backend/audit-roles-evidence.json` | Sepolia `0x3f8E...07Cc` | On-chain roles verified via `backend/scripts/audit-roles-readonly.ts` (blk 12146900): Safe holds DEFAULT_ADMIN_ROLE, Deployer holds 0 admin roles, Relayer holds 0 contract roles, Safe threshold 2 of 3 signers verified. Live Vercel environment variables and live Neon database schema audits pending production deployment. |
 | **Step 0.4: Public Repository Hygiene Scan** | Completed (`aa7bd72`, `.gitignore`) | `41810341444` | Both public remotes | Nov 5, 2026: `.agents/` untracked, no absolute paths |
 
 ---
@@ -111,15 +111,15 @@ To ensure complete transparency and eliminate claims drift between repository so
 | :--- | :--- | :--- | :--- | :--- |
 | **Step 4.1: Synchronize Documentation Drift**<br>• Master documentation synced (`README.md`, `PROJECT_DOCUMENTATION.md`)<br>• Documented 491 automated test cases (428 PR deterministic suite)<br>• Threat model expanded with `THREAT-SERIAL-LEAK`, `THREAT-CUTOFF-TAMPER`, `THREAT-SCANNER-BYPASS` | Completed | 428 PR + 63 Oracle Passing (Monorepo) | Both remotes | Nov 16, 2026: Reconciled test numbers, verified 100% doc accuracy across all markdown guides |
 | **Step 4.2: Continuous Tracker Maintenance**<br>• Adopt 4-column rubric across all items<br>• Untrack machine-local files (`.agents/`, `scratch/`, `.codebase-memory/`) | Completed (`aa7bd72`, Nov 5) | `41810341444` | Both remotes | Nov 5, 2026: Untracked and verified |
-| **Step 4.3: GitHub Branch Protection & Automated CI Gates**<br>• Slither AST 64-char hex fingerprints in `slither-triage.json`<br>• Gitleaks CI canary positive control in `.github/workflows/ci.yml`<br>• Fail-closed `ci-gate` aggregator job requiring all 5 test/security jobs | Completed | `ci-gate` (100% Green) | Both remotes | Nov 16, 2026: `ci-gate` aggregator and Gitleaks synthetic canary active in CI workflow |
+| **Step 4.3: GitHub Branch Protection & Automated CI Gates**<br>• Slither AST 64-char hex fingerprints in `slither-triage.json`<br>• Gitleaks CI canary positive control in `.github/workflows/ci.yml`<br>• Fail-closed `ci-gate` aggregator job requiring all 6 test/security jobs | Completed | `ci-gate` (100% Green) | Both remotes | Nov 16, 2026: `ci-gate` aggregator (covering 6 upstream jobs + gate) and Gitleaks synthetic canary active in CI workflow |
 | **Step 4.4: Public Claims Calibration**<br>• Accurately claim "Sepolia testnet prototype", "automated security scanning and threat modeling" with 7 Slither fingerprints & Gitleaks canary<br>• Reconciled test counts to 491 automated tests (428 PR + 63 oracle)<br>• Synchronized resume and CV HTML/DOCX files, recompiled PDFs to exact 2-page & 1-page constraints | Completed | Headless Chrome & pypdf verified | Local & Remote | Nov 16, 2026: Resume templates and docx synced, PDFs compiled to exact 2 pages (main) and 1 page (academic) |
 
 ---
 
 ## 3. Appendix: Definition of Done Checklist
 
-- [x] **Gate 0**: Production Vercel commit SHA contains `511e9eb`; Sepolia bytecode and forwarder comparison notes recorded; live roles, environment, and DB schema audited via `audit-roles-readonly.ts` (Safe holds DEFAULT_ADMIN_ROLE, Deployer 0 admin roles, Relayer 0 roles, Safe threshold 2-of-3); repository scan clean.
-- [x] **Gate 1**: `GET /api/pos/incident` returns 401 unauthenticated; historical GPS purged; GS1 resolver passes Axe contrast checks; Redis rate limits active; unique index on in-flight unit sales verified with 10-thread concurrency test; PostgreSQL atomic lockout active; fail-closed on DB errors; EIP-712 seal reset implemented; Safe deployed & proposed; rehearsal (0x710b...d026, blk 12124615) + acceptAdmin() executed from Safe (0x62c3...c6cc, blk 12124617); on-chain admin verified as Safe; POS pre-sale card verified; server-side seal issuance pipeline active for minted units; sandbox code paths hard-gated against `VERCEL_ENV === 'production'`.
+- [-] **Gate 0** (Partially verified / Production deployment pending): Sepolia bytecode and forwarder comparison notes recorded; on-chain roles audited via `audit-roles-readonly.ts` (Safe holds DEFAULT_ADMIN_ROLE, Deployer 0 admin roles, Relayer 0 roles, Safe threshold 2-of-3); repository scan clean. Production Vercel commit SHA, Vercel environment variables, and live Neon DB schema audit pending production deployment of commit `ae672d4`.
+- [-] **Gate 1** (Application implemented & CI-tested; production deploy & Axe pending): `GET /api/pos/incident` returns 401 unauthenticated; historical GPS purged; GS1 resolver passes Vitest color token contrast formulas (full Playwright Axe contrast suite pending Step 3.1); Redis rate limits active; unique index on in-flight unit sales verified with 10-thread concurrency test; PostgreSQL atomic lockout active; fail-closed on DB errors; EIP-712 seal reset implemented; Safe deployed & proposed; rehearsal (0x710b...d026, blk 12124615) + acceptAdmin() executed from Safe (0x62c3...c6cc, blk 12124617); on-chain admin verified as Safe; POS pre-sale card verified; server-side seal issuance pipeline active for minted units; sandbox code paths hard-gated against `VERCEL_ENV === 'production'`. Production Neon migration 003 execution pending cutover.
 - [ ] **Gate 2**: Contract v3 scope frozen; full negative test matrix and invariant suite green; Slither returns 0 High, 7 triaged Medium issues (fingerprinted in backend/slither-triage.json); contract size $< 24\text{ KB}$; deployed and verified on Sepolia; production cutover complete.
 - [ ] **Gate 3**: `@axe-core/playwright` reports zero critical accessibility violations; Lighthouse CI reports accessibility $\ge 0.9$ and $\text{CLS} \le 0.1$; keyboard navigation functional on all POS and consumer flows; transfer status badge accurately differentiates "Awaiting Transfer Acceptance" (receiver) vs "Pending Transfer Acceptance" (sender/general) with zero premature "Transferred" status on pending units; notification alert banner conforms to WCAG AA dark-theme contrast ($\ge 4.5:1$) without neon glare.
 - [x] **Gate 4**: Documentation drift eliminated; master docs and progress trackers synchronized to 491 automated tests; CI security gatekeepers (Slither 64-char hex AST fingerprints, Gitleaks canary, fail-closed `ci-gate`) active; public resume and CV synced with honest Sepolia prototype claims and compiled to exact 2-page & 1-page limits.
@@ -129,7 +129,7 @@ To ensure complete transparency and eliminate claims drift between repository so
 ## 4. Chronological Work Completed Log
 
 ### 📅 November 16, 2026
-- **Milestone M4: Docs Reconciliation, Production Smoke, Commit SHA Exposure, Resume Sync & Dual Remote Push [COMPLETED & VERIFIED]**:
+- **Milestone M4: Docs Reconciliation, Production Smoke Script, Commit SHA Exposure, Resume Sync & Dual Remote Push [CI-VERIFIED, PRODUCTION SMOKE PENDING]**:
   - **Commit SHA Exposure in `/api/ready` (Feature 10)**:
     - Exposed `commitSha: process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || "local-dev"` in public unauthenticated `/api/ready` JSON response and `X-Deployment-Sha` response header.
     - Updated `frontend/test/readinessGate.test.ts` with assertions on response body and headers across cached and fresh requests (8/8 passing).
@@ -140,7 +140,7 @@ To ensure complete transparency and eliminate claims drift between repository so
       3. `/api/units`: packaging serial masking (`***XXXX` or omitted).
       4. `/api/pos/sell`: unauthenticated request fail-closed rejection with HTTP 401 UNAUTHORIZED.
       5. `/api/pos/verify`: nonexistent unit uniform HTTP 404 UNIT_NOT_FOUND.
-    - Verified all 5 checks pass against local and live deployment targets with colorized output and exit codes.
+    - Created and verified against local targets; live production verification pending deployment of commit ae672d4.
   - **Documentation & Tracker Reconciliation (Feature 12)**:
     - Reconciled Gate 0.3 status in `PROGRESS_TRACKER.md` using `backend/scripts/audit-roles-readonly.ts` output evidence (`backend/audit-roles-evidence.json`, block 12146900): Safe holds DEFAULT_ADMIN_ROLE, Deployer holds 0 admin roles, Relayer holds 0 roles, Safe threshold 2 of 3 signers verified.
     - Marked Gate 1 as completed (`[x]`) in `PROGRESS_TRACKER.md` with rehearsal (tx `0x710b...d026`, block 12124615) and `acceptAdmin()` execution from Safe (tx `0x62c3...c6cc`, block 12124617).
@@ -178,7 +178,7 @@ To ensure complete transparency and eliminate claims drift between repository so
   - **Gitleaks CI Canary Positive Control**:
     - Planted synthetic canary secret in `.github/workflows/ci.yml`, asserted detection and non-zero exit code as a positive control, restored pristine working tree, and executed full-history scanner.
   - **Fail-Closed CI Aggregator Gate (`ci-gate`)**:
-    - Added aggregator status check job in `.github/workflows/ci.yml` requiring all 5 security/test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`) to pass before merge.
+    - Added aggregator status check job in `.github/workflows/ci.yml` requiring all 6 security/test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`) to pass before merge.
   - **Plaintext Serial Elimination**:
     - Dropped `serial VARCHAR(32)` column from database schema and interfaces in `frontend/src/lib/db.ts` and `frontend/src/lib/indexer.ts` (`ALTER TABLE units DROP COLUMN IF EXISTS serial;`).
     - Relocated test fixtures from `frontend/src/fixtures/demo-fixtures.json` to `frontend/test/fixtures/demo-fixtures.json` outside the runtime bundle.

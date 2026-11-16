@@ -1,11 +1,34 @@
 import fs from "fs";
 import path from "path";
+import dns from "dns";
 import { Pool as PgPool } from "pg";
 import { Pool as NeonPool, neonConfig } from "@neondatabase/serverless";
 import ws from "ws";
 
 // Configure WebSocket for Neon in Node environments
 neonConfig.webSocketConstructor = ws;
+
+// Ensure DNS fallback to public resolvers (8.8.8.8, 1.1.1.1) when local system resolver fails
+const originalLookup = dns.lookup;
+const fallbackResolver = new dns.Resolver();
+fallbackResolver.setServers(["8.8.8.8", "1.1.1.1"]);
+
+(dns.lookup as any) = function (hostname: string, options: any, callback: any) {
+  if (typeof options === "function") {
+    callback = options;
+    options = {};
+  }
+  originalLookup(hostname, options, (err, address, family) => {
+    if (!err) return callback(null, address, family);
+    fallbackResolver.resolve4(hostname, (resErr, addresses) => {
+      if (resErr || !addresses || addresses.length === 0) return callback(err);
+      if (options && options.all) {
+        return callback(null, addresses.map((a) => ({ address: a, family: 4 })));
+      }
+      return callback(null, addresses[0], 4);
+    });
+  });
+};
 
 // Automatically load local environment variables if available
 const envFiles = [".env", "vercel.env", "frontend/.env.local", "frontend/.env.vercel", "backend/.env"];

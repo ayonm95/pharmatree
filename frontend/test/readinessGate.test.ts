@@ -88,6 +88,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     const json = await res.json();
     expect(res.status).toBe(200);
     expect(json.ready).toBe(true);
+    expect(json.status).toBe("ready");
     expect(json.commitSha).toBeDefined();
     expect(typeof json.commitSha).toBe("string");
     expect(res.headers.get("x-deployment-sha")).toBe(json.commitSha);
@@ -151,6 +152,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
 
     const json = await res.json();
     expect(json.ready).toBe(false);
+    expect(json.status).toBe("not_ready");
     expect(json.checks.rpc).toBe("fail");
   });
 
@@ -166,6 +168,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
 
     const json = await res.json();
     expect(json.ready).toBe(false);
+    expect(json.status).toBe("not_ready");
     expect(json.checks.database).toBe("fail");
   });
 
@@ -181,6 +184,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
 
     const json = await res.json();
     expect(json.ready).toBe(false);
+    expect(json.status).toBe("not_ready");
     expect(json.checks.relayer).toBe("fail");
   });
 
@@ -197,6 +201,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
 
     const json = await res.json();
     expect(json.ready).toBe(false);
+    expect(json.status).toBe("not_ready");
     expect(json.checks.rpc).toBe("fail");
   });
 
@@ -225,5 +230,84 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
         delete process.env.VERCEL_GIT_COMMIT_SHA;
       }
     }
+  });
+
+  it("9. Migration Version Check: returns 200 ready: true and status: 'ready' when schema_migrations records 003_drop_serial_column_safe.sql", async () => {
+    vi.setSystemTime(Date.now() + 105_000);
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+    mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
+    mockUnitCounterValue = BigInt(14);
+
+    mockQuery.mockImplementation(async (sql: string, params?: any[]) => {
+      if (sql.includes("schema_migrations")) {
+        expect(params).toEqual(["003_drop_serial_column_safe.sql"]);
+        return { rows: [{ "?column?": 1 }], rowCount: 1 };
+      }
+      return { rows: [{ "?column?": 1 }], rowCount: 1 };
+    });
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const json = await res.json();
+    expect(json.ready).toBe(true);
+    expect(json.status).toBe("ready");
+    expect(json.checks.database).toBe("ok");
+  });
+
+  it("10. Migration Version Check: returns 503 ready: false and status: 'not_ready' when schema_migrations returns 0 rows", async () => {
+    vi.setSystemTime(Date.now() + 125_000);
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+    mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
+    mockUnitCounterValue = BigInt(14);
+
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("schema_migrations")) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [{ "?column?": 1 }], rowCount: 1 };
+    });
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
+    const res = await GET(req);
+    expect(res.status).toBe(503);
+
+    const json = await res.json();
+    expect(json.ready).toBe(false);
+    expect(json.status).toBe("not_ready");
+    expect(json.checks.database).toBe("fail");
+    expect(json.details.database.error).toContain("Schema migration behind");
+  });
+
+  it("11. Migration Version Check: returns 503 ready: false and status: 'not_ready' when schema_migrations query throws", async () => {
+    vi.setSystemTime(Date.now() + 145_000);
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+    mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
+    mockUnitCounterValue = BigInt(14);
+
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("schema_migrations")) {
+        throw new Error('relation "schema_migrations" does not exist');
+      }
+      return { rows: [{ "?column?": 1 }], rowCount: 1 };
+    });
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
+    const res = await GET(req);
+    expect(res.status).toBe(503);
+
+    const json = await res.json();
+    expect(json.ready).toBe(false);
+    expect(json.status).toBe("not_ready");
+    expect(json.checks.database).toBe("fail");
+    expect(json.details.database.error).toContain('relation "schema_migrations" does not exist');
   });
 });

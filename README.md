@@ -255,8 +255,8 @@ npm run build
 
 - **Slither Static Analysis & AST Fingerprint Triage**: Analyzes Solidity smart contracts with Slither v0.11.6 across 102 vulnerability detectors. All 7 Medium findings are triaged using exact 64-character lowercase hex SHA-256 AST fingerprints in `backend/slither-triage.json` and validated by `scripts/check-slither-triage.py`. Any AST alteration or regression immediately fails CI.
 - **Gitleaks CI Secret Scanning & Canary Positive Control**: Runs Gitleaks in CI with a dedicated canary test step in `.github/workflows/ci.yml` that plants synthetic credentials, asserts non-zero exit code as an active positive control, restores pristine git state, and performs a full-history scan across all 267+ commits with zero leaks detected.
-- **Fail-Closed CI Aggregator Gate (`ci-gate`)**: Status check aggregator job requiring all 5 security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`) to pass before permitting branch merge.
-- **Plaintext Serial Elimination**: Zero unhashed cleartext packaging serials stored in the database (`serial VARCHAR(32)` dropped from `units` table via `ALTER TABLE units DROP COLUMN IF EXISTS serial;`); demo test fixtures relocated to `frontend/test/fixtures/demo-fixtures.json` outside the Next.js runtime bundle; and plaintext serials masked in `GET /api/units` (`[PROTECTED]`).
+- **Fail-Closed CI Aggregator Gate (`ci-gate`)**: Status check aggregator job requiring all 6 security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`) to pass before permitting branch merge.
+- **Plaintext Serial Elimination**: Zero unhashed cleartext packaging serials stored in the database schema (serial column removal managed via versioned migration `database/migrations/003_drop_serial_column_safe.sql` executed by `npm run db:migrate`; destructive runtime DDL eliminated from `initDbSchema()`); demo test fixtures relocated to `frontend/test/fixtures/demo-fixtures.json` outside the Next.js runtime bundle; and plaintext serials masked in `GET /api/units` (`[PROTECTED]`).
 - **Server-Only Cutoff Hardening**: Dynamic legacy cutoff configuration (`legacyBareHashMaxUnitId: 14` in `backend/deployments/sepolia.json` and `frontend/src/lib/server/cutoffConfig.ts`) with hard runtime boot assertion `<= 14`, ensuring bare UTF-8 hash fallback is strictly prohibited for units > 14.
 
 ### Live Sepolia Verification Suites
@@ -287,6 +287,62 @@ To grant roles to an authorized handler:
 
 ```bash
 cd backend && npx hardhat run scripts/grant-roles.ts --network sepolia
+```
+
+---
+
+## 🚀 Production Deployment Order & Database Migrations
+
+To safely promote changes to production without downtime or schema divergence, follow this strict deployment order:
+
+### 1. Rehearse Migration on an Isolated Neon Branch
+Before modifying production data, rehearse versioned migrations against an ephemeral Neon database branch:
+```bash
+# 1. Create a point-in-time branch of production Neon
+neonctl branches create --name rehearse-migration-003
+
+# 2. Run the migration runner against the branch connection string
+DATABASE_URL="postgresql://user:password@ephemeral-branch.neon.tech/neondb?sslmode=require" npm run db:migrate
+
+# 3. Verify schema state and baseline integrity
+# Confirm schema_migrations contains 001_initial_schema.sql, 002_composite_key_seal_secrets.sql, 003_drop_serial_column_safe.sql
+# Confirm \d units shows no 'serial' column and total row counts remain preserved
+```
+
+### 2. Deploy Application to Production Vercel
+Deploy the verified Git commit (e.g. `ae672d4`) to Vercel production:
+```bash
+git push origin main
+# Wait for Vercel production build and deployment to complete
+```
+
+### 3. Run Live Production Smoke Verification
+Probe the live production endpoints and confirm the deployed commit SHA:
+```bash
+./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN"
+```
+The script verifies:
+1. `GET /api/health`: Returns HTTP 200 with zero unauthenticated diagnostic leakage.
+2. `GET /api/ready`: Returns `ready: true`, matches header `X-Deployment-Sha`, and exposes `commitSha` matching `git rev-parse HEAD`.
+3. `GET /api/units`: Returns unit list with packaging serials masked (`***XXXX` or omitted).
+4. `POST /api/pos/sell`: Fails closed with HTTP 401 UNAUTHORIZED on unauthenticated requests.
+5. `POST /api/pos/verify`: Returns uniform HTTP 404 UNIT_NOT_FOUND on non-existent units.
+
+### 4. Execute Migration 003 on Production Neon
+Only after the production application deployment passes all 5 smoke checks, run migration 003 against production Neon:
+```bash
+DATABASE_URL="$PRODUCTION_DATABASE_URL" npm run db:migrate
+```
+
+### 5. Rollback Procedure
+If any deployment check or post-deployment verification fails:
+1. **Application Rollback**:
+   ```bash
+   vercel rollback
+   ```
+   Instantly restores previous production deployment.
+2. **Database Rollback**:
+   If database schema issues arise, restore the Neon connection string to the pre-migration point-in-time branch snapshot created in Step 1.
 ```
 
 ---

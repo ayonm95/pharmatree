@@ -435,10 +435,11 @@ To eliminate single-point-of-failure risks associated with a single deployer EOA
 - **Sepolia Safe Address**: `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`
 - **Safe Web App Portal**: [app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)
 - **Quorum Threshold**: 2 of 3 authorized signers
-- **Configured Signer EOAs**:
+- **Configured Signer EOAs** (Sepolia testnet prototype keys operated by developer representing simulated participant roles):
   1. `0x65371f0ddFa0AD6e7655243cD2A2567328EA1537` (Deployer / Manufacturer)
-  2. `0xe88a5608B536BCc9d557823234BacA9a00F2540B` (Security Officer)
-  3. `0x1589df48e9F04926E260Bf813c42dFb4a71893A3` (Operations Lead)
+  2. `0xe88a5608B536BCc9d557823234BacA9a00F2540B` (Simulated Pharmacy / Dispensary)
+  3. `0x1589df48e9F04926E260Bf813c42dFb4a71893A3` (Simulated Distributor / Handler)
+  *Note: All three signers are testnet prototype accounts operated by the developer for on-chain 2-of-3 multisig verification. In mainnet production, signers will be migrated to independent organizational hardware wallets via Safe `swapOwner`.*
 - **Two-Step On-Chain Handover (Completed & Verified)**:
   1. Deployer EOA called `PharmaTree.proposeNewAdmin(0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)` (`tx: 0x13a3febbe3789688d38e7fbd4aff9e78277111f41000c8dd8c65701fe6b5d1e8`, mined in block 12124349).
   2. Safe Rehearsal executed on Sepolia: 2-of-3 multisig transaction (`tx: 0x710b71e9bb910cf6227fdd1777c900751a80a635025d9f871c334a802873d026`, block 12124615) verifying multisig authorization.
@@ -509,6 +510,8 @@ SEAL_PEPPER=your-high-entropy-server-seal-pepper-secret
 VERCEL_ENV=production              # production | preview | development
 APP_ENV=production                 # production | staging | development | test
 NEXT_PUBLIC_APP_ENV=production     # client-visible environment sync
+VERCEL_GIT_COMMIT_SHA=ae672d4...   # Injected by Vercel; exposed via /api/ready JSON and X-Deployment-Sha header
+NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA= # Optional client-side fallback commit SHA
 
 # Diagnostic Telemetry & Readiness Gate
 READY_TOKEN=your-random-high-entropy-ready-token
@@ -551,6 +554,35 @@ cd backend && npx hardhat run scripts/deploy.ts --network localhost
 # Start frontend dev server
 npm run dev
 ```
+
+### 14.3 Production Deployment Order & Zero-Downtime Rollback
+
+To prevent data corruption, schema mismatches, and deployment outages, follow this five-stage deployment order:
+
+```
+[Stage 1: Neon Rehearsal] ──> [Stage 2: Vercel Deploy] ──> [Stage 3: Smoke Probe] ──> [Stage 4: Neon Migration 003]
+         │                              │                           │
+         └── (fails: abort)             └── (fails: rollback)       └── (fails: vercel rollback)
+```
+
+1. **Stage 1: Rehearse Migration on Isolated Neon Branch**:
+   - Create ephemeral branch from production: `neonctl branches create --name rehearse-migration-003`
+   - Run migrations against branch: `DATABASE_URL="$BRANCH_URL" npm run db:migrate`
+   - Assert `schema_migrations` records 001, 002, 003.
+   - Assert `\d units` confirms absence of `serial` column and unit row count is preserved.
+2. **Stage 2: Deploy Application Commit to Production**:
+   - Push green commit (e.g. `ae672d4`) to remote repository.
+   - Vercel builds Next.js application and deploys to production edge network.
+3. **Stage 3: Automated Live Smoke Verification**:
+   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN"`
+   - Assert `X-Deployment-Sha` and `commitSha` match `git rev-parse HEAD`.
+   - Assert all 5 endpoint security checks return `PASS`.
+4. **Stage 4: Apply Migration 003 to Production Neon**:
+   - Execute: `DATABASE_URL="$PROD_DATABASE_URL" npm run db:migrate`
+   - Idempotent runner executes `003_drop_serial_column_safe.sql` in an atomic transaction.
+5. **Stage 5: Rollback Playbook**:
+   - If smoke test fails: `vercel rollback` to immediately revert edge routing to previous deployment.
+   - If database issue arises: Restore Neon database connection string to pre-migration snapshot branch.
 
 ---
 
@@ -600,7 +632,7 @@ npm run build
 | `frontend/test/sealIssuancePipeline.test.ts` | Vitest | **MOCKED** (`vi.mock`) | In-process handler invocation | In-memory fallback | **Mocked Contract + Route Handler** |
 | `frontend/test/cutoffHardening.test.ts` | Vitest | None | In-process config asserts | None | **Pure Unit** |
 | `frontend/test/adversarialSepoliaOracleChallenger2.test.ts` | Vitest | **MOCKED** (PR) / Live Sepolia (Nightly) | In-process handler invocation | In-memory fallback | **Mocked Contract / Nightly Live** |
-| **`backend/scripts/run-real-integration-test.ts`** | **Automated Harness** | **LIVE EVM** (`127.0.0.1:8545`) | **REAL HTTP SERVER** (`127.0.0.1:3001`) | Live DB/disk fallback | **100% UNMOCKED LIVE INTEGRATION** |
+| **`backend/scripts/run-real-integration-test.ts`** | **Automated Harness** | **LIVE EVM** (`127.0.0.1:8545`) | **REAL HTTP SERVER** (`127.0.0.1:3001`) | PostgreSQL (CI service container / Neon in prod; ephemeral disk fallback only if unconfigured) | **100% UNMOCKED LIVE INTEGRATION** |
 
 ### 15.2 Real End-to-End Integration Test Harness (`npm run test:integration`)
 
@@ -666,11 +698,11 @@ To ensure rigorous defense-in-depth and prevent silent security regressions, the
 
 4. **Fail-Closed CI Aggregator Gate (`ci-gate`)**:
    - Status check aggregator job running `if: always()` in GitHub Actions.
-   - Explicitly checks results of all 5 jobs: `security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`.
+   - Explicitly checks results of all 6 jobs: `security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`.
    - Fails closed if any job failed or was skipped/cancelled, guaranteeing no code reaches `main` without 100% green security verification.
 
 5. **Plaintext Serial Elimination & Cutoff Hardening**:
-   - Enforces database schema without unhashed packaging serials (`serial VARCHAR(32)` dropped from `units` table).
+   - Enforces database schema without unhashed packaging serials (serial column dropped via versioned migration `database/migrations/003_drop_serial_column_safe.sql`; pending execution on production Neon).
    - Test fixtures isolated in `frontend/test/fixtures/` outside production build bundle.
    - Server-only cutoff configuration (`frontend/src/lib/server/cutoffConfig.ts` & `backend/deployments/sepolia.json`) with runtime boot assertion `cutoff <= 14`.
 
@@ -690,7 +722,7 @@ To ensure rigorous defense-in-depth and prevent silent security regressions, the
 | **Contaminated Stock Reclamation** | Medium | Sender un-rejects recalled or rejected shipment | **QA Quarantine Gate**: Sender cannot self-reclaim. Only authorized `QA_ROLE` can call `clearRejected(id, evidenceHash)` with immutable event trail. |
 | **Phishing / Lookalike Domains**| Medium | Counterfeiter prints QR pointing to fake verify domain | **Direct POS App Ingestion & DNSSEC**: POS scanners bypass QR hostnames to query pre-configured APIs. Web portal secured via DNSSEC and TLS. |
 | **Gasless Relayer DoS** | Medium | Malicious client exhausts relayer native gas | **Tiered Daily Quotas**: Strict per-tenant and per-IP sub-limits, Upstash sliding-window rate limit, IPv6 /64 bucketing, and 0.001 ETH balance circuit breaker. |
-| **Silent Scanner Green Bypass (`THREAT-SCANNER-BYPASS`)** | Medium | CI security scanners misconfigured or silently exit 0 when rules are disabled or path-filtered, hiding active secrets or vulnerabilities | **Canary Positive Control & AST Hash Triage**: Gitleaks canary test plants synthetic secrets and verifies non-zero exit before scanning; Slither enforces exact 64-char hex SHA-256 AST fingerprints; fail-closed `ci-gate` aggregator enforces all 5 jobs succeed. |
+| **Silent Scanner Green Bypass (`THREAT-SCANNER-BYPASS`)** | Medium | CI security scanners misconfigured or silently exit 0 when rules are disabled or path-filtered, hiding active secrets or vulnerabilities | **Canary Positive Control & AST Hash Triage**: Gitleaks canary test plants synthetic secrets and verifies non-zero exit before scanning; Slither enforces exact 64-char hex SHA-256 AST fingerprints; fail-closed `ci-gate` aggregator enforces all 6 jobs succeed. |
 | **Lockout Reset Signature Replay** | Low | Replay of manufacturer unlock signature in 10m window | **Atomic Single-Use Nonces**: Challenges bind `(unitId, RESET_SEAL, nonce, timestamp)`. Nonces consumed in `used_reset_nonces`. |
 | **Physical Pill Substitution** | Inherent | Counterfeiter opens authentic box, swaps pills, reseals | **Scratch-Off Tamper Seals**: Concealed 12-char Crockford secret destroyed upon initial unboxing; cannot be reconstructed once scratched. |
 

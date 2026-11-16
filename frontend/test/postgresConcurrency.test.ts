@@ -84,7 +84,114 @@ registerTenantInMemory({
 const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 const hasRealDb = Boolean(databaseUrl);
 
+/**
+ * Security Guard: Refuses to execute destructive or live concurrency tests against
+ * remote, cloud-hosted, non-local, or non-test databases.
+ */
+export function assertSafeTestDatabase(databaseUrl: string | undefined): void {
+  if (!databaseUrl || databaseUrl.trim() === "") {
+    throw new Error("[SECURITY GUARD] Refusing to run tests: DATABASE_URL is missing or empty.");
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("[SECURITY GUARD] Refusing to run database mutation tests when NODE_ENV === 'production'.");
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(databaseUrl);
+  } catch (err: any) {
+    throw new Error(`[SECURITY GUARD] Invalid DATABASE_URL format: ${err?.message || err}`);
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const cleanHostname = hostname.replace(/^\[|\]$/g, "");
+
+  const cloudKeywords = ["neon.tech", "aws", "rds", "supabase", "elephantsql", "render.com", "fly.dev"];
+  if (cloudKeywords.some((kw) => hostname.includes(kw))) {
+    throw new Error(`[SECURITY GUARD] Refusing to run destructive tests against remote/cloud database: ${hostname}`);
+  }
+
+  const allowedHosts = ["localhost", "127.0.0.1", "::1", "postgres", "0.0.0.0"];
+  if (!allowedHosts.includes(hostname) && !allowedHosts.includes(cleanHostname)) {
+    throw new Error(`[SECURITY GUARD] Host '${hostname}' is not an allowed local test host: [${allowedHosts.join(", ")}].`);
+  }
+
+  const dbName = parsed.pathname.replace(/^\//, "").toLowerCase();
+  if (!dbName.includes("test")) {
+    throw new Error(`[SECURITY GUARD] Refusing to run tests against non-test database: '${dbName}'. Database name must contain 'test'.`);
+  }
+}
+
 describe("Milestone M2: Postgres CI & Concurrency Test Suite", () => {
+  describe("Security Guard: assertSafeTestDatabase", () => {
+    it("throws if databaseUrl is missing or empty", () => {
+      expect(() => assertSafeTestDatabase(undefined)).toThrow(/missing or empty/);
+      expect(() => assertSafeTestDatabase("")).toThrow(/missing or empty/);
+      expect(() => assertSafeTestDatabase("   ")).toThrow(/missing or empty/);
+    });
+
+    it("throws if process.env.NODE_ENV === 'production'", () => {
+      const origEnv = process.env.NODE_ENV;
+      try {
+        (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+        expect(() =>
+          assertSafeTestDatabase("postgresql://postgres:pass@localhost:5432/pharmatree_test")
+        ).toThrow(/NODE_ENV === 'production'/);
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+      }
+    });
+
+    it("throws if URL contains cloud keywords (neon.tech, aws, rds, supabase, etc.)", () => {
+      const cloudUrls = [
+        "postgresql://user:pass@ep-cool-123456.aws.neon.tech/testdb",
+        "postgresql://user:pass@db.rds.amazonaws.com:5432/testdb",
+        "postgresql://user:pass@db.supabase.co:5432/testdb",
+        "postgresql://user:pass@postgres.elephantsql.com:5432/testdb",
+        "postgresql://user:pass@dpg-xxx.render.com:5432/testdb",
+        "postgresql://user:pass@app.fly.dev:5432/testdb",
+      ];
+      for (const url of cloudUrls) {
+        expect(() => assertSafeTestDatabase(url)).toThrow(/remote\/cloud database/);
+      }
+    });
+
+    it("throws if hostname is not in allowed local test hosts", () => {
+      const forbiddenHosts = [
+        "postgresql://user:pass@192.168.1.50:5432/testdb",
+        "postgresql://user:pass@staging-db.internal:5432/testdb",
+        "postgresql://user:pass@mycompany.com:5432/testdb",
+      ];
+      for (const url of forbiddenHosts) {
+        expect(() => assertSafeTestDatabase(url)).toThrow(/not an allowed local test host/);
+      }
+    });
+
+    it("throws if database name does not contain 'test'", () => {
+      const nonTestDbs = [
+        "postgresql://postgres:pass@localhost:5432/pharmatree_production",
+        "postgresql://postgres:pass@127.0.0.1:5432/main",
+        "postgresql://postgres:pass@postgres:5432/live",
+      ];
+      for (const url of nonTestDbs) {
+        expect(() => assertSafeTestDatabase(url)).toThrow(/Database name must contain 'test'/);
+      }
+    });
+
+    it("accepts valid local test database URLs", () => {
+      const validUrls = [
+        "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test",
+        "postgresql://postgres:testpassword@localhost:5432/test_db",
+        "postgresql://postgres:testpassword@postgres:5432/test",
+        "postgresql://postgres:testpassword@0.0.0.0:5432/my_test_db",
+        "postgresql://postgres:testpassword@[::1]:5432/test_database",
+      ];
+      for (const url of validUrls) {
+        expect(() => assertSafeTestDatabase(url)).not.toThrow();
+      }
+    });
+  });
   // Test Case 4: Fail-closed 503 on stopped/unreachable DB in production mode
   // Runs in all environments to prove fail-closed security invariants
   describe("Test Case 4: DB Stopped in Production Mode Returns 503 STORE_UNAVAILABLE", () => {
@@ -255,6 +362,7 @@ describe("Milestone M2: Postgres CI & Concurrency Test Suite", () => {
 
     beforeAll(async () => {
       if (hasRealDb) {
+        assertSafeTestDatabase(databaseUrl);
         const pool = initializeDatabasePool(databaseUrl);
         setMockNeonPool(pool);
         await initDbSchema();
@@ -407,6 +515,9 @@ describe("Milestone M2: Postgres CI & Concurrency Test Suite", () => {
 
     it("Test Case 5: Mutation test - dropping one_inflight_sale_per_unit index fails concurrency, restoring it succeeds", async () => {
       const unitId = 999;
+
+      // 0. Safety Guard: strictly verify database is local test database before mutating schema
+      assertSafeTestDatabase(databaseUrl);
 
       // 1. Drop the partial unique index
       await neonPool!.query("DROP INDEX IF EXISTS one_inflight_sale_per_unit;");

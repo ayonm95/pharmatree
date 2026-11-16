@@ -17,6 +17,7 @@ interface CachedReadiness {
   commitSha: string;
   publicBody: {
     ready: boolean;
+    status: "ready" | "not_ready";
     commitSha: string;
     checks: Record<string, "ok" | "warn" | "fail">;
   };
@@ -118,27 +119,43 @@ export async function GET(req: NextRequest) {
 
   // 2. Probe Database (seal_secrets & composite schema)
   const dbProbe = (async () => {
-    const t0 = Date.now();
-    const { neonPool, initDbSchema } = await import("@/lib/db");
-    if (!neonPool) {
-      const env = getAppEnv();
-      if (env === "production" || env === "staging") {
-        throw new Error("Neon pool not configured in live environment");
+    try {
+      const t0 = Date.now();
+      const { neonPool, initDbSchema } = await import("@/lib/db");
+      if (!neonPool) {
+        const env = getAppEnv();
+        if (env === "production" || env === "staging") {
+          throw new Error("Neon pool not configured in live environment");
+        }
+        checks.database = "ok";
+        details.database = { mode: "in-memory" };
+        return;
       }
-      checks.database = "ok";
-      details.database = { mode: "in-memory" };
-      return;
-    }
 
-    await initDbSchema();
-    const res = await neonPool.query("SELECT 1 FROM seal_secrets LIMIT 1;");
-    const latency = Date.now() - t0;
-    checks.database = "ok";
-    details.database = {
-      latencyMs: latency,
-      connected: true,
-      rowCount: res.rowCount,
-    };
+      await initDbSchema();
+
+      const REQUIRED_MIGRATION = "003_drop_serial_column_safe.sql";
+      const migrationRes = await neonPool.query(
+        "SELECT 1 FROM schema_migrations WHERE name = $1 LIMIT 1;",
+        [REQUIRED_MIGRATION]
+      );
+      if (!migrationRes.rows || migrationRes.rows.length === 0) {
+        throw new Error(`Schema migration behind: required ${REQUIRED_MIGRATION} not recorded in schema_migrations`);
+      }
+
+      const res = await neonPool.query("SELECT 1 FROM seal_secrets LIMIT 1;");
+      const latency = Date.now() - t0;
+      checks.database = "ok";
+      details.database = {
+        latencyMs: latency,
+        connected: true,
+        rowCount: res.rowCount,
+        migration: REQUIRED_MIGRATION,
+      };
+    } catch (err: any) {
+      checks.database = "fail";
+      details.database = { error: err?.message || String(err) };
+    }
   })();
 
   // 3. Probe Upstash Redis (rate limiting & state store)
@@ -215,6 +232,7 @@ export async function GET(req: NextRequest) {
 
   const publicBody = {
     ready: allPassed,
+    status: (allPassed ? "ready" : "not_ready") as "ready" | "not_ready",
     commitSha,
     checks,
   };
