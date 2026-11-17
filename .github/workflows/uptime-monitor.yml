@@ -1,0 +1,24 @@
+name: PharmaTree External Uptime Monitor
+
+on:
+  schedule:
+    # Run every 10 minutes
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  uptime-probe:
+    name: Uptime & Security Probes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Uptime Probes
+        run: |
+          python3 scripts/monitor-uptime.py
