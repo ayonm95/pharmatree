@@ -8,6 +8,7 @@ import {
 } from "@/lib/pharmaTree";
 import { getReadonlyProvider } from "@/lib/rpc";
 import { getAppEnv } from "@/lib/env";
+import { evaluateEnvReadiness } from "@/lib/server/envReadiness";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,10 @@ interface CachedReadiness {
     pendingMigrations: string[];
     checks: Record<string, "ok" | "warn" | "fail">;
   };
+  gatedEnv: {
+    missingEnv: string[];
+    placeholderEnv: string[];
+  };
   gatedDetails: Record<string, any>;
 }
 
@@ -55,7 +60,7 @@ export async function GET(req: NextRequest) {
   // Serve from cache if fresh (< 10 seconds)
   if (cache && now - cache.timestamp < CACHE_TTL_MS) {
     const body = isAuthorized
-      ? { ...cache.publicBody, details: cache.gatedDetails, cached: true }
+      ? { ...cache.publicBody, ...cache.gatedEnv, details: cache.gatedDetails, cached: true }
       : { ...cache.publicBody, cached: true };
     return NextResponse.json(body, {
       status: cache.statusCode,
@@ -66,13 +71,23 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  const appEnv = getAppEnv();
+  const envCheck = evaluateEnvReadiness(process.env as Record<string, string | undefined>, appEnv);
+
   const checks: Record<string, "ok" | "warn" | "fail"> = {
     rpc: "fail",
     database: "fail",
     redis: "fail",
     relayer: "fail",
+    env: envCheck.ok ? "ok" : "fail",
   };
-  const details: Record<string, any> = {};
+  const details: Record<string, any> = {
+    env: {
+      enforced: envCheck.enforced,
+      missingEnv: envCheck.missing,
+      placeholderEnv: envCheck.placeholder,
+    },
+  };
   let pendingMigrations: string[] = [];
 
   const timeoutMs = 2_000;
@@ -245,7 +260,8 @@ export async function GET(req: NextRequest) {
     (checks.rpc === "ok" || checks.rpc === "warn") &&
     checks.database === "ok" &&
     checks.redis === "ok" &&
-    (checks.relayer === "ok" || checks.relayer === "warn");
+    (checks.relayer === "ok" || checks.relayer === "warn") &&
+    checks.env === "ok";
 
   const statusCode = allPassed ? 200 : 503;
 
@@ -257,17 +273,23 @@ export async function GET(req: NextRequest) {
     checks,
   };
 
+  const gatedEnv = {
+    missingEnv: envCheck.missing,
+    placeholderEnv: envCheck.placeholder,
+  };
+
   // Cache result for 10 seconds
   cache = {
     timestamp: now,
     statusCode,
     commitSha,
     publicBody,
+    gatedEnv,
     gatedDetails: details,
   };
 
   const responseBody = isAuthorized
-    ? { ...publicBody, details, cached: false }
+    ? { ...publicBody, ...gatedEnv, details, cached: false }
     : { ...publicBody, cached: false };
 
   return NextResponse.json(responseBody, {

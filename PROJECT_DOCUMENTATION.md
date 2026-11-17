@@ -528,9 +528,12 @@ RPC_STALL_TIMEOUT_MS=2000          # stall threshold before flagging degraded RP
 # Multi-Tenant POS Configuration (JSON dictionary of tenant profiles)
 PHARMA_TENANTS_CONFIG='[{"id":"tenant-alpha","key":"secret_key_1","name":"Alpha Dispensary","tier":"standard","quotaPerMinute":60,"active":true}]'
 
-# Distributed Rate Limiting (Upstash Redis - Required in Production for fail-closed POS rate limiting)
+# Distributed Rate Limiting (Upstash Redis / Vercel KV - Required in Production for fail-closed POS rate limiting)
+# Either standard Upstash Redis or Vercel KV (KV_REST_API_*) is supported
 UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
 UPSTASH_REDIS_REST_TOKEN=your_upstash_rest_token
+KV_REST_API_URL=https://your-upstash-redis-endpoint.upstash.io
+KV_REST_API_TOKEN=your_upstash_rest_token
 ```
 
 ---

@@ -144,12 +144,17 @@ To ensure complete transparency and eliminate claims drift between repository so
   - **Documentation & Tracker Reconciliation (Feature 12)**:
     - Reconciled Gate 0.3 status in `PROGRESS_TRACKER.md` using `backend/scripts/audit-roles-readonly.ts` output evidence (`backend/audit-roles-evidence.json`, block 12146900): Safe holds DEFAULT_ADMIN_ROLE, Deployer holds 0 admin roles, Relayer holds 0 roles, Safe threshold 2 of 3 signers verified (developer-operated Sepolia testnet prototype keys).
     - Reconciled Slither static analysis claims to "0 High, 7 triaged Medium" across Step 2.4 and Gate 2 checklist.
-    - Reconciled monorepo test counts: **445 PR fast suite** (93 Hardhat + 352 Vitest across 29 test files; 348 passing + 4 skipped without DB, 352 in CI with `postgres:16`), **63 Nightly oracle**, **508 full automated suite total** (100% green).
-    - Updated `AGENTS.md` and `PROJECT_DOCUMENTATION.md` Section 13 Environment Variables with all active runtime variables (`READY_TOKEN`, `VERCEL_ENV`, `APP_ENV`, `NEXT_PUBLIC_APP_ENV`, `RELAYER_MIN_ETH`, `RPC_STALL_TIMEOUT_MS`, `CLIENT_IP_SECRET`, `ALLOW_LEGACY_SEALS`, `PHARMA_TENANTS_CONFIG`, `DATA_DIR`, `POSTGRES_URL`) and removed dead `PINATA_*` keys.
+    - Reconciled monorepo test counts: **454 PR fast suite** in CI (93 Hardhat + 361 Vitest across 31 test files; 357 passing + 4 skipped without DB locally), **63 Nightly oracle**, **517 full automated suite total** (100% green).
+    - Updated `AGENTS.md` and `PROJECT_DOCUMENTATION.md` Section 13 Environment Variables with all active runtime variables (`READY_TOKEN`, `VERCEL_ENV`, `APP_ENV`, `NEXT_PUBLIC_APP_ENV`, `RELAYER_MIN_ETH`, `RPC_STALL_TIMEOUT_MS`, `CLIENT_IP_SECRET`, `ALLOW_LEGACY_SEALS`, `PHARMA_TENANTS_CONFIG`, `DATA_DIR`, `POSTGRES_URL`, `UPSTASH_REDIS_REST_URL` / `KV_REST_API_URL`, `UPSTASH_REDIS_REST_TOKEN` / `KV_REST_API_TOKEN`) and removed dead `PINATA_*` keys.
     - Synchronized `PROGRESS.md` to reflect active milestones and verified statuses.
+  - **Environment Readiness & Vercel KV Dual-Support (Feature 14)**:
+    - Implemented pure, zero-throw `evaluateEnvReadiness(env, appEnv)` in `frontend/src/lib/server/envReadiness.ts` and 19 unit tests in `frontend/test/envReadiness.test.ts`.
+    - Integrated native support for Vercel KV (`KV_REST_API_URL`, `KV_REST_API_TOKEN`) alongside `UPSTASH_REDIS_REST_*` in `rateLimit.ts` and `envReadiness.ts`.
+    - Wired `checks.env` and `checks.redis` into `/api/ready`, folding both into `allPassed` and gating `missingEnv` / `placeholderEnv` diagnostics behind `READY_TOKEN`.
+    - Hardened `scripts/smoke-prod.sh` Check 2 to strictly require HTTP 200, `ready: true`, `checks.redis == "ok"`, and `checks.env == "ok"`.
   - **Resume Claims Synchronization & Dual Remote Git Push (Feature 13)**:
     - Synchronized resume templates in `/Users/ayon/Downloads/resume/` to "automated security scanning and threat modeling (7 Slither Medium triage fingerprints, Gitleaks CI canary)".
-    - Executed full monorepo verification: `npm run test:all` (93 Hardhat + 352 Vitest + Next.js build), Turbopack build (17/17 routes), and ESLint (0 errors, 0 warnings).
+    - Executed full monorepo verification: `npm run test:all` (93 Hardhat + 361 Vitest + Next.js build), Turbopack build (17/17 routes), and ESLint (0 errors, 0 warnings).
     - Pushed cleanly to both remotes: `origin main` and `public-repo main` with author `ayonm95` (strict ZERO AI co-authorship trailers).
 
 - **Milestone 5: Rulesets, Consolidation & Dual Remote Push [COMPLETED & VERIFIED]**:

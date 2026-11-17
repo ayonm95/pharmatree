@@ -176,14 +176,16 @@ export function getClientIp(req: NextRequest): string {
 const upstashRatelimitMap = new Map<string, any>();
 
 export function isUpstashConfigured(): boolean {
-  return Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+  const hasUpstash = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+  const hasVercelKv = Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
+  return hasUpstash || hasVercelKv;
 }
 
 // Startup guard — logged once per cold start
 if (process.env.VERCEL_ENV === "production" && !isUpstashConfigured()) {
   console.error(
-    "[STARTUP] CRITICAL: UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN not set in production. " +
-    "/pos/sell is fail-closed until Upstash is configured."
+    "[STARTUP] CRITICAL: UPSTASH_REDIS_REST_URL/TOKEN or KV_REST_API_URL/TOKEN not set in production. " +
+    "/pos/sell is fail-closed until Upstash/KV is configured."
   );
 }
 

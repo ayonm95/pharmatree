@@ -148,15 +148,22 @@ for line in header_lines:
     if line.lower().startswith("x-deployment-sha:"):
         deploy_sha_hdr = line.split(":", 1)[1].strip()
 
-if status_code not in ("200", "503"):
-    print(f"FAIL: HTTP {status_code} (expected 200 or 503)")
+if status_code != "200":
+    print(f"FAIL: HTTP {status_code} (expected 200 OK with ready: true)")
     sys.exit(1)
 
 try:
     data = json.loads(body)
     ready = data.get("ready")
-    if not isinstance(ready, bool):
-        print(f"FAIL: ready field is not boolean: {ready}")
+    if ready is not True:
+        print(f"FAIL: ready field is {ready} (expected true)")
+        sys.exit(1)
+    checks = data.get("checks", {})
+    if checks.get("redis") != "ok":
+        print(f"FAIL: checks.redis is \"{checks.get('redis')}\" (expected \"ok\")")
+        sys.exit(1)
+    if checks.get("env") != "ok":
+        print(f"FAIL: checks.env is \"{checks.get('env')}\" (expected \"ok\")")
         sys.exit(1)
     commit_sha = data.get("commitSha")
     if not commit_sha or not isinstance(commit_sha, str):
@@ -164,6 +171,9 @@ try:
         sys.exit(1)
     if "details" in data:
         print("FAIL: unauthenticated details leakage in /api/ready")
+        sys.exit(1)
+    if "missingEnv" in data or "placeholderEnv" in data:
+        print("FAIL: unauthenticated missingEnv/placeholderEnv leakage in /api/ready")
         sys.exit(1)
 
     if expected_sha:

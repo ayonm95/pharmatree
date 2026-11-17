@@ -109,6 +109,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
       database: "ok",
       redis: "ok",
       relayer: "ok",
+      env: "ok",
     });
     expect(json.pendingMigrations).toEqual([]);
 
@@ -375,5 +376,72 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     expect(json.status).toBe("not_ready");
     expect(json.checks.database).toBe("fail");
     expect(json.details.database.error).toContain('relation "schema_migrations" does not exist');
+  });
+
+  it("13. Environment Gating: Without token, response body has no missingEnv or placeholderEnv keys", async () => {
+    vi.setSystemTime(Date.now() + 185_000);
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    const json = await res.json();
+
+    expect(json).not.toHaveProperty("missingEnv");
+    expect(json).not.toHaveProperty("placeholderEnv");
+    expect(json).not.toHaveProperty("details");
+  });
+
+  it("14. Environment Gating: With token, lists missingEnv and placeholderEnv names only", async () => {
+    vi.setSystemTime(Date.now() + 205_000);
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
+    const res = await GET(req);
+    const json = await res.json();
+
+    expect(json).toHaveProperty("missingEnv");
+    expect(json).toHaveProperty("placeholderEnv");
+    expect(Array.isArray(json.missingEnv)).toBe(true);
+    expect(Array.isArray(json.placeholderEnv)).toBe(true);
+    // Never leaks secrets or values
+    const out = JSON.stringify(json);
+    expect(out).not.toContain("0x4444");
+    expect(out).not.toContain("testpassword");
+  });
+
+  it("15. Environment Gating: Unset Upstash/KV in production fails ready with 503 and checks.env fail", async () => {
+    vi.setSystemTime(Date.now() + 225_000);
+    const origAppEnv = process.env.APP_ENV;
+    const origUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const origUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const origKvUrl = process.env.KV_REST_API_URL;
+    const origKvToken = process.env.KV_REST_API_TOKEN;
+
+    try {
+      process.env.APP_ENV = "production";
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      delete process.env.KV_REST_API_URL;
+      delete process.env.KV_REST_API_TOKEN;
+
+      const { GET } = await import("@/app/api/ready/route");
+      const req = new NextRequest("http://localhost:3000/api/ready", {
+        headers: { "x-ready-token": "test-secret-token-12345" },
+      });
+      const res = await GET(req);
+      expect(res.status).toBe(503);
+
+      const json = await res.json();
+      expect(json.ready).toBe(false);
+      expect(json.checks.env).toBe("fail");
+      expect(json.missingEnv).toContain("UPSTASH_REDIS_REST_URL|KV_REST_API_URL");
+      expect(json.missingEnv).toContain("UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN");
+    } finally {
+      process.env.APP_ENV = origAppEnv;
+      if (origUpstashUrl) process.env.UPSTASH_REDIS_REST_URL = origUpstashUrl;
+      if (origUpstashToken) process.env.UPSTASH_REDIS_REST_TOKEN = origUpstashToken;
+      if (origKvUrl) process.env.KV_REST_API_URL = origKvUrl;
+      if (origKvToken) process.env.KV_REST_API_TOKEN = origKvToken;
+    }
   });
 });

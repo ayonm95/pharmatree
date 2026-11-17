@@ -186,8 +186,8 @@ Ensure the following variables are configured:
 - `DATABASE_URL`: Connection string for Neon PostgreSQL (`neondb?sslmode=require`).
 - `SEAL_PEPPER`: Secret cryptographic pepper for Tier 5 HMAC verifiers.
 - `TRUSTED_PROXY`: Reverse proxy trust mode (`vercel` for Vercel edge, `cloudflare`, or `disabled`).
-- `UPSTASH_REDIS_REST_URL`: (Required in Production) Distributed sliding-window rate limiting endpoint URL.
-- `UPSTASH_REDIS_REST_TOKEN`: (Required in Production) Upstash REST API token.
+- `UPSTASH_REDIS_REST_URL` / `KV_REST_API_URL`: (Required in Production) Distributed sliding-window rate limiting endpoint URL (either Upstash direct or Vercel KV).
+- `UPSTASH_REDIS_REST_TOKEN` / `KV_REST_API_TOKEN`: (Required in Production) Upstash / Vercel KV REST API token.
 
 ### 3. Run Development Server
 
