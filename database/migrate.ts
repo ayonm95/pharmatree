@@ -47,11 +47,37 @@ export interface MigrationOptions {
   connectionString?: string;
   migrationsDir?: string;
   pool?: any;
+  confirmHost?: boolean;
 }
 
 export interface MigrationResult {
   applied: string[];
   skipped: string[];
+}
+
+export function extractHostFromConnectionString(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    const match = url.match(/@([^:/]+)/);
+    return match ? match[1].replace(/^\[|\]$/g, "") : "unknown-host";
+  }
+}
+
+export function isLocalDatabaseHost(host: string): boolean {
+  const h = host.toLowerCase().trim().replace(/^\[|\]$/g, "");
+  const LOCAL_HOSTS = new Set([
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "0.0.0.0",
+    "postgres",
+    "test-postgres",
+  ]);
+  if (LOCAL_HOSTS.has(h)) return true;
+  if (h.endsWith(".local") || h.endsWith(".internal")) return true;
+  return false;
 }
 
 export function getDatabasePool(connectionString: string): PgPool | NeonPool {
@@ -69,6 +95,27 @@ export async function runMigrations(options: MigrationOptions = {}): Promise<Mig
   const connectionString = options.connectionString || process.env.DATABASE_URL;
   if (!options.pool && !connectionString) {
     throw new Error("[db:migrate] DATABASE_URL environment variable is required.");
+  }
+
+  const targetHost = connectionString
+    ? extractHostFromConnectionString(connectionString)
+    : "in-memory-pool";
+  const isLocal = isLocalDatabaseHost(targetHost);
+
+  console.log(`[MIGRATE] Target database host: ${targetHost}`);
+
+  const hasConfirmFlag = Boolean(
+    options.confirmHost ||
+    process.argv.includes("--confirm-host") ||
+    process.env.CONFIRM_MIGRATE_HOST === "true"
+  );
+
+  if (!isLocal && !hasConfirmFlag && connectionString) {
+    const errMessage =
+      `[db:migrate] Refusing to run migrations on non-local database host '${targetHost}'. ` +
+      `Pass '--confirm-host' flag to proceed.`;
+    console.error(errMessage);
+    throw new Error(errMessage);
   }
 
   const migrationsDir = options.migrationsDir || path.resolve(__dirname, "migrations");
@@ -150,7 +197,8 @@ export async function runMigrations(options: MigrationOptions = {}): Promise<Mig
 
 // CLI entry point
 if (require.main === module || (process.argv[1] && process.argv[1].endsWith("migrate.ts"))) {
-  runMigrations()
+  const confirmHost = process.argv.includes("--confirm-host");
+  runMigrations({ confirmHost })
     .then((res) => {
       console.log(`[db:migrate] Complete. Total migrations tracked: ${res.applied.length + res.skipped.length}`);
       process.exit(0);

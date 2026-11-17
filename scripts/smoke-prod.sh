@@ -4,7 +4,7 @@
 # Probes the 5 essential production endpoints for security, integrity, and privacy:
 #   1. /api/health     - HTTP 200 & zero unauthenticated diagnostic leakage
 #   2. /api/ready      - Public readiness status & commitSha exposure
-#   3. /api/units      - Packaging serial masking (***XXXX or omitted)
+#   3. /api/units      - Packaging serial masking ([PROTECTED] or omitted)
 #   4. /api/pos/sell   - Unauthenticated POST rejected with HTTP 401 UNAUTHORIZED
 #   5. /api/pos/verify - Nonexistent unit returns uniform HTTP 404 UNIT_NOT_FOUND
 #
@@ -26,6 +26,7 @@ RESET="\033[0m"
 BASE_URL="${1:-http://localhost:3000}"
 BASE_URL="${BASE_URL%/}"
 READY_TOKEN="${2:-${READY_TOKEN:-}}"
+EXPECTED_SHA="${3:-${EXPECTED_SHA:-}}"
 
 PASSED_COUNT=0
 FAILED_COUNT=0
@@ -52,6 +53,9 @@ if [ -n "${READY_TOKEN}" ]; then
   echo -e "Ready Token:     ${BOLD}[CONFIGURED]${RESET}"
 else
   echo -e "Ready Token:     ${YELLOW}[NOT PROVIDED] (testing unauthenticated paths)${RESET}"
+fi
+if [ -n "${EXPECTED_SHA}" ]; then
+  echo -e "Expected SHA:    ${BOLD}${EXPECTED_SHA}${RESET}"
 fi
 echo -e "Timestamp:       $(date -u +"%Y-%m-%dT%H:%M:%SZ")\n"
 
@@ -129,6 +133,7 @@ else
   READY_CHECK=$(echo "${READY_RAW}" | python3 -c '
 import sys, json
 raw = sys.stdin.read()
+expected_sha = sys.argv[1].strip() if len(sys.argv) > 1 else ""
 if not raw.strip():
     print("FAIL: empty response from server")
     sys.exit(1)
@@ -160,15 +165,35 @@ try:
     if "details" in data:
         print("FAIL: unauthenticated details leakage in /api/ready")
         sys.exit(1)
-    print(f"OK:{status_code}:{commit_sha}:{deploy_sha_hdr or commit_sha}")
+
+    if expected_sha:
+        def match_sha(target, exp):
+            if not target: return False
+            t, e = target.lower().strip(), exp.lower().strip()
+            return t == e or t.startswith(e) or e.startswith(t)
+
+        if not match_sha(commit_sha, expected_sha):
+            print(f"FAIL: commitSha ({commit_sha}) does not match expected ({expected_sha})")
+            sys.exit(1)
+        if not deploy_sha_hdr or not match_sha(deploy_sha_hdr, expected_sha):
+            print(f"FAIL: x-deployment-sha header ({deploy_sha_hdr}) does not match expected ({expected_sha})")
+            sys.exit(1)
+
+    pending = data.get("pendingMigrations", [])
+    pending_str = ",".join(pending) if isinstance(pending, list) else ""
+    print(f"OK:{status_code}:{commit_sha}:{deploy_sha_hdr or commit_sha}:{pending_str}")
 except Exception as e:
     print(f"FAIL: invalid JSON in /api/ready: {e}")
     sys.exit(1)
-' 2>&1 || true)
+' "${EXPECTED_SHA}" 2>&1 || true)
 
   if [[ "${READY_CHECK}" == OK:* ]]; then
-    IFS=':' read -r _ R_STATUS R_SHA R_HDR <<< "${READY_CHECK}"
-    log_pass "/api/ready returned HTTP ${R_STATUS} (ready: boolean, commitSha: ${R_SHA}, header: ${R_HDR})"
+    IFS=':' read -r _ R_STATUS R_SHA R_HDR R_PENDING <<< "${READY_CHECK}"
+    if [ -n "${R_PENDING}" ]; then
+      log_pass "/api/ready returned HTTP ${R_STATUS} (ready: boolean, commitSha: ${R_SHA}, header: ${R_HDR}, pendingMigrations: [${R_PENDING}])"
+    else
+      log_pass "/api/ready returned HTTP ${R_STATUS} (ready: boolean, commitSha: ${R_SHA}, header: ${R_HDR})"
+    fi
   else
     log_fail "/api/ready failed validation: ${READY_CHECK}"
   fi
@@ -178,7 +203,7 @@ fi
 # Check 3: /api/units (Packaging Serial Masking)
 # ------------------------------------------------------------------------------
 log_info "3/5 Probing /api/units (Packaging Serial Masking)..."
-UNITS_RAW=$(run_curl "${BASE_URL}/api/units?limit=5")
+UNITS_RAW=$(run_curl "${BASE_URL}/api/units?limit=50")
 
 if [ -z "${UNITS_RAW}" ]; then
   log_fail "Could not connect to ${BASE_URL}/api/units"
@@ -208,8 +233,8 @@ try:
     for u in units:
         serial = u.get("serial")
         if serial is not None:
-            if not (str(serial).startswith("***") or str(serial) == "[PROTECTED]"):
-                print(f"FAIL: unmasked serial detected: {serial}")
+            if str(serial) != "[PROTECTED]":
+                print(f"FAIL: unmasked serial detected: {serial} (strictly expected [PROTECTED] or omitted)")
                 sys.exit(1)
     print(f"OK:{len(units)}")
 except Exception as e:
@@ -249,28 +274,37 @@ status_line = header_lines[0] if header_lines else ""
 status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
 body = parts[1] if len(parts) > 1 else ""
 
-if status_code != "401":
-    print(f"FAIL: HTTP {status_code} (expected 401 UNAUTHORIZED)")
+if status_code == "401":
+    try:
+        data = json.loads(body)
+        err = str(data.get("error", ""))
+        success = data.get("success")
+        if success is not False:
+            print(f"FAIL: success field is {success} (expected false)")
+            sys.exit(1)
+        if err != "MISSING_TENANT_KEY":
+            print(f"FAIL: expected error \"MISSING_TENANT_KEY\", got: \"{err}\"")
+            sys.exit(1)
+        print("OK:HTTP 401 UNAUTHORIZED (MISSING_TENANT_KEY)")
+    except Exception as e:
+        print(f"FAIL: invalid JSON in /api/pos/sell: {e}")
+        sys.exit(1)
+elif status_code == "503":
+    try:
+        data = json.loads(body)
+        err = str(data.get("error", ""))
+        msg = str(data.get("message", ""))
+        print(f"FAIL: Server returned HTTP 503 ({err}: {msg}). Upstash Redis is unconfigured in Vercel or rate limiter failed closed.")
+    except Exception:
+        print("FAIL: Server returned HTTP 503 Service Unavailable. Upstash Redis is unconfigured in Vercel or rate limiter failed closed.")
     sys.exit(1)
-
-try:
-    data = json.loads(body)
-    err = str(data.get("error", ""))
-    success = data.get("success")
-    if success is not False:
-        print(f"FAIL: success field is {success} (expected false)")
-        sys.exit(1)
-    if "UNAUTHORIZED" not in err and "MISSING_TENANT" not in err:
-        print(f"FAIL: unexpected error string: {err}")
-        sys.exit(1)
-    print("OK")
-except Exception as e:
-    print(f"FAIL: invalid JSON in /api/pos/sell: {e}")
+else:
+    print(f"FAIL: HTTP {status_code} (strictly expected 401 UNAUTHORIZED with error \"MISSING_TENANT_KEY\")")
     sys.exit(1)
 ' 2>&1 || true)
 
-  if [ "${SELL_CHECK}" = "OK" ]; then
-    log_pass "/api/pos/sell correctly rejected unauthenticated request with HTTP 401 UNAUTHORIZED"
+  if [[ "${SELL_CHECK}" == OK:* ]]; then
+    log_pass "/api/pos/sell correctly rejected unauthenticated request with ${SELL_CHECK#OK:}"
   else
     log_fail "/api/pos/sell check failed: ${SELL_CHECK}"
   fi

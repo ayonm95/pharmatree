@@ -93,8 +93,12 @@ export function assertSafeTestDatabase(databaseUrl: string | undefined): void {
     throw new Error("[SECURITY GUARD] Refusing to run tests: DATABASE_URL is missing or empty.");
   }
 
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("[SECURITY GUARD] Refusing to run database mutation tests when NODE_ENV === 'production'.");
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL_ENV === "production" ||
+    process.env.APP_ENV === "production"
+  ) {
+    throw new Error("[SECURITY GUARD] Refusing to run database mutation tests when NODE_ENV, VERCEL_ENV, or APP_ENV is 'production'.");
   }
 
   let parsed: URL;
@@ -131,15 +135,31 @@ describe("Milestone M2: Postgres CI & Concurrency Test Suite", () => {
       expect(() => assertSafeTestDatabase("   ")).toThrow(/missing or empty/);
     });
 
-    it("throws if process.env.NODE_ENV === 'production'", () => {
-      const origEnv = process.env.NODE_ENV;
+    it("throws if process.env.NODE_ENV, VERCEL_ENV, or APP_ENV is 'production'", () => {
+      const origNodeEnv = process.env.NODE_ENV;
+      const origVercelEnv = process.env.VERCEL_ENV;
+      const origAppEnv = process.env.APP_ENV;
+      const testDbUrl = "postgresql://postgres:pass@localhost:5432/pharmatree_test";
+
       try {
         (process.env as Record<string, string | undefined>).NODE_ENV = "production";
-        expect(() =>
-          assertSafeTestDatabase("postgresql://postgres:pass@localhost:5432/pharmatree_test")
-        ).toThrow(/NODE_ENV === 'production'/);
+        expect(() => assertSafeTestDatabase(testDbUrl)).toThrow(/is 'production'/);
       } finally {
-        (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+        (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
+      }
+
+      try {
+        (process.env as Record<string, string | undefined>).VERCEL_ENV = "production";
+        expect(() => assertSafeTestDatabase(testDbUrl)).toThrow(/is 'production'/);
+      } finally {
+        (process.env as Record<string, string | undefined>).VERCEL_ENV = origVercelEnv;
+      }
+
+      try {
+        (process.env as Record<string, string | undefined>).APP_ENV = "production";
+        expect(() => assertSafeTestDatabase(testDbUrl)).toThrow(/is 'production'/);
+      } finally {
+        (process.env as Record<string, string | undefined>).APP_ENV = origAppEnv;
       }
     });
 

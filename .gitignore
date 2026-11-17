@@ -55,6 +55,8 @@ backend/coverage/
 coverage.json
 backend/coverage.json
 .nyc_output/
+.vitest/
+*/.vitest/
 
 # Temporary & Local Data directories
 .data/

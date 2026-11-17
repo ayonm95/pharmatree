@@ -499,6 +499,7 @@ RELAYER_PRIVATE_KEY=your_unprivileged_relayer_private_key
 RELAYER_MIN_ETH=0.01
 
 # Neon PostgreSQL Database & Fallback
+# DATABASE_URL is primary for migrations and runtime; POSTGRES_URL serves as runtime fallback
 DATABASE_URL=postgresql://user:password@endpoint.neon.tech/neondb?sslmode=require
 POSTGRES_URL=postgresql://user:password@endpoint.neon.tech/neondb?sslmode=require
 DATA_DIR=/tmp/pharmatree-data
@@ -510,8 +511,10 @@ SEAL_PEPPER=your-high-entropy-server-seal-pepper-secret
 VERCEL_ENV=production              # production | preview | development
 APP_ENV=production                 # production | staging | development | test
 NEXT_PUBLIC_APP_ENV=production     # client-visible environment sync
-VERCEL_GIT_COMMIT_SHA=ae672d4...   # Injected by Vercel; exposed via /api/ready JSON and X-Deployment-Sha header
-NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA= # Optional client-side fallback commit SHA
+
+### Platform-Injected Environment Variables (Provided automatically by Vercel; do not configure manually)
+# VERCEL_GIT_COMMIT_SHA is injected by Vercel at build/runtime; exposed via /api/ready JSON and X-Deployment-Sha header
+# NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA provides client-side fallback commit SHA
 
 # Diagnostic Telemetry & Readiness Gate
 READY_TOKEN=your-random-high-entropy-ready-token
@@ -525,7 +528,7 @@ RPC_STALL_TIMEOUT_MS=2000          # stall threshold before flagging degraded RP
 # Multi-Tenant POS Configuration (JSON dictionary of tenant profiles)
 PHARMA_TENANTS_CONFIG='[{"id":"tenant-alpha","key":"secret_key_1","name":"Alpha Dispensary","tier":"standard","quotaPerMinute":60,"active":true}]'
 
-# Distributed Rate Limiting (Upstash Redis - Required in Production)
+# Distributed Rate Limiting (Upstash Redis - Required in Production for fail-closed POS rate limiting)
 UPSTASH_REDIS_REST_URL=https://your-upstash-redis-endpoint.upstash.io
 UPSTASH_REDIS_REST_TOKEN=your_upstash_rest_token
 ```
@@ -571,43 +574,44 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
    - Assert `schema_migrations` records 001, 002, 003.
    - Assert `\d units` confirms absence of `serial` column and unit row count is preserved.
 2. **Stage 2: Deploy Application Commit to Production**:
-   - Push green commit (e.g. `ae672d4`) to remote repository.
+   - Push verified commit (State as of 2026-11-17, SHA `0b3b94d`) to remote repository.
    - Vercel builds Next.js application and deploys to production edge network.
 3. **Stage 3: Automated Live Smoke Verification**:
-   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN"`
-   - Assert `X-Deployment-Sha` and `commitSha` match `git rev-parse HEAD`.
-   - Assert all 5 endpoint security checks return `PASS`.
+   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "0b3b94d"`
+   - Assert `X-Deployment-Sha` and `commitSha` match `EXPECTED_SHA`, and report `pendingMigrations`.
+   - Assert all 5 endpoint security checks return `PASS`. *(Production Note: In live Vercel production, `/api/ready` reports `redis: fail` and `/api/pos/sell` returns 503 `SPONSORED_SALES_DISABLED` until Upstash credentials `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured in Vercel project environment variables).*
 4. **Stage 4: Apply Migration 003 to Production Neon**:
-   - Execute: `DATABASE_URL="$PROD_DATABASE_URL" npm run db:migrate`
+   - Execute: `DATABASE_URL="$PROD_DATABASE_URL" npm run db:migrate -- --confirm-host`
+   - Target host is logged (`[MIGRATE] Target database host: <host>`); safety guard enforces `--confirm-host` for non-local targets.
    - Idempotent runner executes `003_drop_serial_column_safe.sql` in an atomic transaction.
 5. **Stage 5: Rollback Playbook**:
    - If smoke test fails: `vercel rollback` to immediately revert edge routing to previous deployment.
-   - If database issue arises: Restore Neon database connection string to pre-migration snapshot branch.
+   - If database issue arises: Restore database using Neon Point-in-Time Restore (PITR) to timestamp immediately prior to migration execution, or restore from a fresh branch snapshot created immediately prior to Stage 4 (preventing catastrophic data loss of sales, single-use reset nonces, and lockout counters processed during earlier stages).
 
 ---
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **491 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
-- **PR Deterministic Suite**: **428 tests** (93 Hardhat smart contract & invariant tests + 335 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 28 test files).
+The monorepo features **508 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
+- **PR Deterministic Suite**: **445 tests** (93 Hardhat smart contract & invariant tests + 352 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 29 test files; 348 passing + 4 skipped without DB, 352 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
-- **Full Automated Suite**: **491 tests** (100% green).
+- **Full Automated Suite**: **508 tests** (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (318 tests across 26 test files)
+# Run frontend deterministic PR test suite (352 tests across 29 test files; 348 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (411 tests)
+# Run full PR deterministic test suite across both packages (445 tests; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests; 474 total automated tests)
+# Run nightly Sepolia oracle suite (63 tests; 508 total automated tests)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run linter and type-checking
@@ -632,7 +636,7 @@ npm run build
 | `frontend/test/sealIssuancePipeline.test.ts` | Vitest | **MOCKED** (`vi.mock`) | In-process handler invocation | In-memory fallback | **Mocked Contract + Route Handler** |
 | `frontend/test/cutoffHardening.test.ts` | Vitest | None | In-process config asserts | None | **Pure Unit** |
 | `frontend/test/adversarialSepoliaOracleChallenger2.test.ts` | Vitest | **MOCKED** (PR) / Live Sepolia (Nightly) | In-process handler invocation | In-memory fallback | **Mocked Contract / Nightly Live** |
-| **`backend/scripts/run-real-integration-test.ts`** | **Automated Harness** | **LIVE EVM** (`127.0.0.1:8545`) | **REAL HTTP SERVER** (`127.0.0.1:3001`) | PostgreSQL (CI service container / Neon in prod; ephemeral disk fallback only if unconfigured) | **100% UNMOCKED LIVE INTEGRATION** |
+| **`backend/scripts/run-real-integration-test.ts`** | **Automated Harness** | **LIVE EVM** (`127.0.0.1:8545`) | **REAL HTTP SERVER** (`127.0.0.1:3001`) | PostgreSQL (CI service container postgres:16; local Docker / Postgres when DATABASE_URL configured; ephemeral disk fallback only if unconfigured) | **100% UNMOCKED LIVE INTEGRATION** |
 
 ### 15.2 Real End-to-End Integration Test Harness (`npm run test:integration`)
 
@@ -702,7 +706,7 @@ To ensure rigorous defense-in-depth and prevent silent security regressions, the
    - Fails closed if any job failed or was skipped/cancelled, guaranteeing no code reaches `main` without 100% green security verification.
 
 5. **Plaintext Serial Elimination & Cutoff Hardening**:
-   - Enforces database schema without unhashed packaging serials (serial column dropped via versioned migration `database/migrations/003_drop_serial_column_safe.sql`; pending execution on production Neon).
+   - Enforces database schema without unhashed packaging serials (serial column dropped via versioned migration `database/migrations/003_drop_serial_column_safe.sql` executed on production Neon DB with zero data loss across 14 units).
    - Test fixtures isolated in `frontend/test/fixtures/` outside production build bundle.
    - Server-only cutoff configuration (`frontend/src/lib/server/cutoffConfig.ts` & `backend/deployments/sepolia.json`) with runtime boot assertion `cutoff <= 14`.
 

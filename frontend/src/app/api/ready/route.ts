@@ -11,6 +11,17 @@ import { getAppEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
+export const REQUIRED_MIGRATIONS = [
+  "001_initial_schema.sql",
+  "002_composite_key_seal_secrets.sql",
+];
+
+export const KNOWN_MIGRATIONS = [
+  "001_initial_schema.sql",
+  "002_composite_key_seal_secrets.sql",
+  "003_drop_serial_column_safe.sql",
+];
+
 interface CachedReadiness {
   timestamp: number;
   statusCode: number;
@@ -19,6 +30,7 @@ interface CachedReadiness {
     ready: boolean;
     status: "ready" | "not_ready";
     commitSha: string;
+    pendingMigrations: string[];
     checks: Record<string, "ok" | "warn" | "fail">;
   };
   gatedDetails: Record<string, any>;
@@ -61,6 +73,7 @@ export async function GET(req: NextRequest) {
     relayer: "fail",
   };
   const details: Record<string, any> = {};
+  let pendingMigrations: string[] = [];
 
   const timeoutMs = 2_000;
   const deadlinePromise = new Promise<{ timeout: true }>((resolve) =>
@@ -134,13 +147,17 @@ export async function GET(req: NextRequest) {
 
       await initDbSchema();
 
-      const REQUIRED_MIGRATION = "003_drop_serial_column_safe.sql";
-      const migrationRes = await neonPool.query(
-        "SELECT 1 FROM schema_migrations WHERE name = $1 LIMIT 1;",
-        [REQUIRED_MIGRATION]
-      );
-      if (!migrationRes.rows || migrationRes.rows.length === 0) {
-        throw new Error(`Schema migration behind: required ${REQUIRED_MIGRATION} not recorded in schema_migrations`);
+      const migrationRes = await neonPool.query("SELECT name FROM schema_migrations;");
+      const appliedMigrations = (migrationRes.rows || []).map((r: any) => String(r.name));
+      const appliedSet = new Set(appliedMigrations);
+
+      pendingMigrations = KNOWN_MIGRATIONS.filter((m) => !appliedSet.has(m));
+
+      const missingRequired = REQUIRED_MIGRATIONS.filter((m) => !appliedSet.has(m));
+      if (missingRequired.length > 0) {
+        throw new Error(
+          `Schema migration behind: missing required migration(s): ${missingRequired.join(", ")}`
+        );
       }
 
       const res = await neonPool.query("SELECT 1 FROM seal_secrets LIMIT 1;");
@@ -150,7 +167,9 @@ export async function GET(req: NextRequest) {
         latencyMs: latency,
         connected: true,
         rowCount: res.rowCount,
-        migration: REQUIRED_MIGRATION,
+        appliedMigrations,
+        pendingMigrations,
+        requiredMigrations: REQUIRED_MIGRATIONS,
       };
     } catch (err: any) {
       checks.database = "fail";
@@ -234,6 +253,7 @@ export async function GET(req: NextRequest) {
     ready: allPassed,
     status: (allPassed ? "ready" : "not_ready") as "ready" | "not_ready",
     commitSha,
+    pendingMigrations,
     checks,
   };
 

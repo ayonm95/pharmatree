@@ -77,7 +77,19 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     mockProvider.getNetwork.mockResolvedValue({ chainId: BigInt(11155111) });
     mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50"); // valid bytecode
     mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000")); // 0.1 ETH
-    mockQuery.mockResolvedValue({ rows: [{ "?column?": 1 }], rowCount: 1 });
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("schema_migrations")) {
+        return {
+          rows: [
+            { name: "001_initial_schema.sql" },
+            { name: "002_composite_key_seal_secrets.sql" },
+            { name: "003_drop_serial_column_safe.sql" },
+          ],
+          rowCount: 3,
+        };
+      }
+      return { rows: [{ "?column?": 1 }], rowCount: 1 };
+    });
   });
 
   it("1. Public Access: returns 200 and clean booleans without leaking relayer balance or addresses", async () => {
@@ -98,6 +110,7 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
       redis: "ok",
       relayer: "ok",
     });
+    expect(json.pendingMigrations).toEqual([]);
 
     // Verify ZERO public leakage
     expect(json.details).toBeUndefined();
@@ -213,7 +226,18 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
       mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
       mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
       mockUnitCounterValue = BigInt(14);
-      mockQuery.mockResolvedValue({ rows: [{ "?column?": 1 }], rowCount: 1 });
+      mockQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes("schema_migrations")) {
+          return {
+            rows: [
+              { name: "001_initial_schema.sql" },
+              { name: "002_composite_key_seal_secrets.sql" },
+            ],
+            rowCount: 2,
+          };
+        }
+        return { rows: [{ "?column?": 1 }], rowCount: 1 };
+      });
 
       const { GET } = await import("@/app/api/ready/route");
       const req = new NextRequest("http://localhost:3000/api/ready");
@@ -232,16 +256,21 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     }
   });
 
-  it("9. Migration Version Check: returns 200 ready: true and status: 'ready' when schema_migrations records 003_drop_serial_column_safe.sql", async () => {
+  it("9. Migration Decoupling: DB at 002 returns HTTP 200 ready: true with pendingMigrations: ['003_drop_serial_column_safe.sql']", async () => {
     vi.setSystemTime(Date.now() + 105_000);
     mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
     mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
     mockUnitCounterValue = BigInt(14);
 
-    mockQuery.mockImplementation(async (sql: string, params?: any[]) => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.includes("schema_migrations")) {
-        expect(params).toEqual(["003_drop_serial_column_safe.sql"]);
-        return { rows: [{ "?column?": 1 }], rowCount: 1 };
+        return {
+          rows: [
+            { name: "001_initial_schema.sql" },
+            { name: "002_composite_key_seal_secrets.sql" },
+          ],
+          rowCount: 2,
+        };
       }
       return { rows: [{ "?column?": 1 }], rowCount: 1 };
     });
@@ -255,9 +284,10 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     expect(json.ready).toBe(true);
     expect(json.status).toBe("ready");
     expect(json.checks.database).toBe("ok");
+    expect(json.pendingMigrations).toEqual(["003_drop_serial_column_safe.sql"]);
   });
 
-  it("10. Migration Version Check: returns 503 ready: false and status: 'not_ready' when schema_migrations returns 0 rows", async () => {
+  it("10. Migration Decoupling: DB at 003 returns HTTP 200 ready: true with pendingMigrations: []", async () => {
     vi.setSystemTime(Date.now() + 125_000);
     mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
     mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
@@ -265,7 +295,42 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
 
     mockQuery.mockImplementation(async (sql: string) => {
       if (sql.includes("schema_migrations")) {
-        return { rows: [], rowCount: 0 };
+        return {
+          rows: [
+            { name: "001_initial_schema.sql" },
+            { name: "002_composite_key_seal_secrets.sql" },
+            { name: "003_drop_serial_column_safe.sql" },
+          ],
+          rowCount: 3,
+        };
+      }
+      return { rows: [{ "?column?": 1 }], rowCount: 1 };
+    });
+
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const json = await res.json();
+    expect(json.ready).toBe(true);
+    expect(json.status).toBe("ready");
+    expect(json.checks.database).toBe("ok");
+    expect(json.pendingMigrations).toEqual([]);
+  });
+
+  it("11. Migration Decoupling: DB at 001 (missing 002) returns HTTP 503 ready: false", async () => {
+    vi.setSystemTime(Date.now() + 145_000);
+    mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
+    mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
+    mockUnitCounterValue = BigInt(14);
+
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("schema_migrations")) {
+        return {
+          rows: [{ name: "001_initial_schema.sql" }],
+          rowCount: 1,
+        };
       }
       return { rows: [{ "?column?": 1 }], rowCount: 1 };
     });
@@ -282,10 +347,11 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     expect(json.status).toBe("not_ready");
     expect(json.checks.database).toBe("fail");
     expect(json.details.database.error).toContain("Schema migration behind");
+    expect(json.details.database.error).toContain("002_composite_key_seal_secrets.sql");
   });
 
-  it("11. Migration Version Check: returns 503 ready: false and status: 'not_ready' when schema_migrations query throws", async () => {
-    vi.setSystemTime(Date.now() + 145_000);
+  it("12. Migration Decoupling: DB down / schema_migrations query throws returns HTTP 503 ready: false", async () => {
+    vi.setSystemTime(Date.now() + 165_000);
     mockProvider.getCode.mockResolvedValue("0x608060405234801561001057600080fd5b50");
     mockProvider.getBalance.mockResolvedValue(BigInt("100000000000000000"));
     mockUnitCounterValue = BigInt(14);

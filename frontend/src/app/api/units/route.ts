@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
     // Zero data leakage: Mask cleartext packaging serials in public queries
     const sanitizedUnits = result.units.map((u: any) => ({
       ...u,
-      serial: u.serial ? `***${String(u.serial).slice(-4)}` : undefined,
+      serial: u.serial ? "[PROTECTED]" : undefined,
     }));
 
     return NextResponse.json(

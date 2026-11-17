@@ -113,6 +113,8 @@ flowchart TD
 | **Dedicated QA Auditor** | `0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70` | Independent quality auditor (`QA_ROLE`, zero Handler/Dispenser/Admin) |
 | **Hot Relayer (Gasless)** | `0x335684Cfb813f673fed3f2bb87BF2778D4E96A72` | ERC-2771 meta-transaction relayer (holds zero protocol roles) |
 
+*Note on Safe 2-of-3 Multisig: All three signers (`0x65371f0ddFa0AD6e7655243cD2A2567328EA1537`, `0xe88a5608B536BCc9d557823234BacA9a00F2540B`, `0x1589df48e9F04926E260Bf813c42dFb4a71893A3`) are developer-operated Sepolia testnet prototype accounts for on-chain 2-of-3 multisig verification. In mainnet production, signers will be migrated to independent organizational hardware wallets via Safe `swapOwner`.*
+
 ### 🔗 Live 1-Click Verification Links
 
 > **Note on Verification URLs**: Genesis units #1–#14 support legacy bare-hash resolution (`?id=&serial=`), whereas newly minted units (#15+) encode canonical GS1 Digital Link URLs (`/01/{gtin}/10/{lot}/21/{serial}`) enforcing cryptographic PT1 domain separation.
@@ -229,16 +231,16 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (335 tests across 28 test files)
+# Run fast standard frontend test suite (352 tests across 29 test files; 348 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (428 tests: 93 Hardhat + 335 Vitest across 28 test files)
+# Run full monorepo PR deterministic test suite (445 tests: 93 Hardhat + 352 Vitest across 29 test files; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 491 total automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 508 total monorepo automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)
@@ -310,7 +312,7 @@ DATABASE_URL="postgresql://user:password@ephemeral-branch.neon.tech/neondb?sslmo
 ```
 
 ### 2. Deploy Application to Production Vercel
-Deploy the verified Git commit (e.g. `ae672d4`) to Vercel production:
+Deploy the verified Git commit (State as of 2026-11-17, SHA `0b3b94d`) to Vercel production:
 ```bash
 git push origin main
 # Wait for Vercel production build and deployment to complete
@@ -319,19 +321,19 @@ git push origin main
 ### 3. Run Live Production Smoke Verification
 Probe the live production endpoints and confirm the deployed commit SHA:
 ```bash
-./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN"
+./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "0b3b94d"
 ```
 The script verifies:
 1. `GET /api/health`: Returns HTTP 200 with zero unauthenticated diagnostic leakage.
-2. `GET /api/ready`: Returns `ready: true`, matches header `X-Deployment-Sha`, and exposes `commitSha` matching `git rev-parse HEAD`.
-3. `GET /api/units`: Returns unit list with packaging serials masked (`***XXXX` or omitted).
-4. `POST /api/pos/sell`: Fails closed with HTTP 401 UNAUTHORIZED on unauthenticated requests.
+2. `GET /api/ready`: Returns `ready: true`, matches header `X-Deployment-Sha`, exposes `commitSha` matching `EXPECTED_SHA`, and reports `pendingMigrations`.
+3. `GET /api/units`: Returns unit list with packaging serials masked (`[PROTECTED]` or omitted).
+4. `POST /api/pos/sell`: Fails closed with HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`) on unauthenticated requests. *(Production Note: In live Vercel production, `/api/ready` currently reports `redis: fail` and `/api/pos/sell` returns 503 `SPONSORED_SALES_DISABLED` until Upstash credentials `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured in Vercel project environment variables).*
 5. `POST /api/pos/verify`: Returns uniform HTTP 404 UNIT_NOT_FOUND on non-existent units.
 
 ### 4. Execute Migration 003 on Production Neon
-Only after the production application deployment passes all 5 smoke checks, run migration 003 against production Neon:
+Only after the production application deployment passes all 5 smoke checks, run migration 003 against production Neon using the host-confirmed runner:
 ```bash
-DATABASE_URL="$PRODUCTION_DATABASE_URL" npm run db:migrate
+DATABASE_URL="$PRODUCTION_DATABASE_URL" npm run db:migrate -- --confirm-host
 ```
 
 ### 5. Rollback Procedure
@@ -342,8 +344,7 @@ If any deployment check or post-deployment verification fails:
    ```
    Instantly restores previous production deployment.
 2. **Database Rollback**:
-   If database schema issues arise, restore the Neon connection string to the pre-migration point-in-time branch snapshot created in Step 1.
-```
+   If database schema issues arise, restore the database using Neon Point-in-Time Restore (PITR) to the timestamp immediately preceding migration execution, or restore from a fresh branch snapshot created immediately prior to Step 4 (preventing catastrophic loss of sales, single-use reset nonces, and lockout counters processed during earlier steps).
 
 ---
 
