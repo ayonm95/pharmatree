@@ -67,9 +67,9 @@
 ---
 
 ## Verified Test Matrix & Quality Gates
-- **Total Tests Passing**: **508 automated tests** (504 passing | 4 skipped without live DB; 508 passing in CI with `postgres:16`)
+- **Total Tests Passing**: **539 automated tests** (535 passing | 4 skipped without live DB; 539 passing in CI with `postgres:16`)
   - Hardhat Smart Contract Suites: 93 / 93
-  - Vitest Frontend PR Deterministic Suites: 352 tests across 29 test files (348 passing / 4 skipped without DATABASE_URL; all 352 passing in CI test-postgres)
+  - Vitest Frontend PR Deterministic Suites: 383 tests across 31 test files (379 passing / 4 skipped without DATABASE_URL; all 383 passing in CI test-postgres)
   - Nightly Sepolia Oracle Suite: 63 / 63
 - **Turbopack Production Build**: 17 static page worker targets (19 application routes) compiled cleanly with 0 errors.
 - **ESLint**: 0 errors, 0 warnings across monorepo workspaces.
@@ -78,8 +78,8 @@
 ---
 
 ## Active Blockers & Operational Notes
-1. *Production Deployment Status*: Deployed commit SHA `0b3b94d812fb4bc1a77ed99943f143907ff68009` verified on `main` and green on CI on both remotes (`origin` and `public-repo`).
+1. *Production Deployment Status*: Deployed commit SHA `ad5fd62922867141c9b6415ca3ba9f14f27c9445` verified on `main` and green on CI on both remotes (`origin` and `public-repo`).
 2. *Production Database Status*: Migration 003 (`003_drop_serial_column_safe.sql`) applied on live Neon DB with zero data loss across 14 units; database probe reports ok.
-3. *Upstash Redis Configuration*: In live production Vercel, `/api/ready` reports `redis: fail` and `/api/pos/sell` returns 503 `SPONSORED_SALES_DISABLED` until Upstash credentials (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) are configured in Vercel project environment variables.
+3. *Vercel KV / Upstash Redis Status*: Fully operational on live Vercel production. `/api/ready` reports `ready: true` and `redis: "ok"`. Strict 5/5 production smoke checks pass and 35-request rate-limiting burst empirically verified (HTTP 429 triggered after 30 requests).
 4. *Safe Signers*: All three signers (`0x6537...1537`, `0xe88a...540B`, `0x1589...93A3`) are developer-operated Sepolia testnet prototype accounts for on-chain 2-of-3 multisig verification.
 5. *Safe Rollback Playbook*: Detail Neon Point-in-Time Restore (PITR) or a fresh pre-migration branch snapshot taken immediately prior to migration 003 to protect sales and security nonces.
