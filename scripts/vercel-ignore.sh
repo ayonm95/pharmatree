@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
-# scripts/vercel-ignore.sh
-# Vercel Ignored Build Step
-# Skips build (exit 0) if only documentation, evidence, or tracker files changed.
-# Proceeds with build (exit 1) if frontend application code or dependencies changed.
+# ==============================================================================
+# PharmaTree Vercel Ignored Build Step
+# Exit 0 = Skip / cancel build (no application code changes)
+# Exit 1 = Proceed with build (application code or dependencies changed)
+# ==============================================================================
+set -uo pipefail
 
-set -e
+BUILD_PATHS="frontend database package.json package-lock.json vercel.json"
+BASE_SHA="${VERCEL_GIT_PREVIOUS_SHA:-}"
 
-# If this is the initial commit or no parent commit exists, proceed with build
-if ! git rev-parse HEAD^ >/dev/null 2>&1; then
-  echo "Initial commit or no parent commit found. Proceeding with build."
+if [ -z "$BASE_SHA" ]; then
+  echo "[vercel-ignore] No previous deployment SHA provided. Defaulting to HEAD^."
+  BASE_SHA="HEAD^"
+fi
+
+# Verify base commit exists (handles shallow clone edge case)
+if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+  echo "[vercel-ignore] Base commit ${BASE_SHA} not reachable in clone. Building safely."
   exit 1
 fi
 
-# Check if there are changes in frontend, root dependencies, or database migrations
-CHANGED=$(git diff --name-only HEAD^ HEAD -- frontend/ database/ package.json package-lock.json)
-
-if [ -n "$CHANGED" ]; then
-  echo "Application code or dependency changes detected:"
-  echo "$CHANGED"
-  echo "Proceeding with Vercel build."
-  exit 1
-else
-  echo "Only docs, evidence, or tooling changed. Skipping Vercel build to prevent deployed SHA drift."
+# Check if any application files changed
+if git diff "${BASE_SHA}" HEAD --quiet -- $BUILD_PATHS; then
+  echo "[vercel-ignore] 🛑 No application changes detected in [${BUILD_PATHS}]. Skipping build."
   exit 0
+else
+  echo "[vercel-ignore] 🚀 Code changes detected in [${BUILD_PATHS}]. Proceeding with build."
+  exit 1
 fi
