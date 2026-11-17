@@ -6,7 +6,7 @@
 # ==============================================================================
 set -uo pipefail
 
-BUILD_PATHS="frontend database package.json package-lock.json vercel.json"
+BUILD_PATHS="frontend database package.json package-lock.json"
 BASE_SHA="${VERCEL_GIT_PREVIOUS_SHA:-}"
 
 if [ -z "$BASE_SHA" ]; then

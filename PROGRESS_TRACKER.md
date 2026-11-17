@@ -146,8 +146,8 @@ To ensure complete transparency and eliminate claims drift between repository so
       2. Probe 2 (`POST /api/pos/sell` with body `{}`): asserts HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`) and immediately raises critical alert / exits 1 on HTTP 503 (`SPONSORED_SALES_DISABLED` / `RATE_LIMIT_SERVICE_UNAVAILABLE`) or HTTP 500.
     - Created `.github/workflows/uptime-monitor.yml` running on cron schedule `*/5 * * * *` and `workflow_dispatch`, executing `python3 scripts/monitor-uptime.py https://pharmatree.vercel.app`.
   - **Vercel Ignored Build Step Filter**:
-    - Created root `vercel.json` with `"buildCommand": "npm run build --workspace=frontend"` and `"ignoreCommand": "bash scripts/vercel-ignore.sh"`.
-    - Created executable `scripts/vercel-ignore.sh` testing `git diff ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD --quiet -- frontend/ database/ package.json package-lock.json vercel.json`.
+    - Diagnosed and removed experimental root `vercel.json` (`buildCommand` / `ignoreCommand` override) which caused Vercel cloud deployment failures on GitHub. Restored Vercel's zero-config Next.js deployment pipeline (proven green in `801ae8d`).
+    - Retained executable `scripts/vercel-ignore.sh` as an optional reference utility for manual or dashboard-configured build filtering.
     - Safely skips build (exit 0) on docs and evidence tracking commits to prevent deployed SHA drift; proceeds with build (exit 1) on application code changes.
   - **Evidence Tightening & /api/ready Gating**:
     - Strictly gated `checks`, `pendingMigrations`, `missingEnv`, `placeholderEnv`, and `details` behind `READY_TOKEN` (or `Authorization: Bearer <token>`); unauthenticated callers receive clean `{ ready, status, commitSha }`.
