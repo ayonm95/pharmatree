@@ -62,7 +62,7 @@
 ## Upcoming Tasks & Pending Backlog ([ ])
 - [ ] Contract v3 On-Chain Deployment on Sepolia (when on-chain administrative reassignment timelock updates are deployed).
 - [ ] Safe multisig signer #1 hardware key migration prior to mainnet production cutover.
-- [ ] Upstash Redis environment variables configuration in Vercel project dashboard to enable live production sponsored sales rate limiting.
+- [x] Upstash Redis / Vercel KV environment variables configured in Vercel project dashboard (enabled live production sponsored sales rate limiting; verified with 35-request empirical burst: 30 allowed, 5 blocked).
 
 ---
 

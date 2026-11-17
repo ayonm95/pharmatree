@@ -58,7 +58,8 @@ backend/coverage.json
 .vitest/
 */.vitest/
 
-# Temporary & Local Data directories
+# Git Worktrees
+.worktrees/
 .data/
 *.data/
 backend/.data/

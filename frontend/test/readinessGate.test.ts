@@ -104,17 +104,13 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     expect(json.commitSha).toBeDefined();
     expect(typeof json.commitSha).toBe("string");
     expect(res.headers.get("x-deployment-sha")).toBe(json.commitSha);
-    expect(json.checks).toEqual({
-      rpc: "ok",
-      database: "ok",
-      redis: "ok",
-      relayer: "ok",
-      env: "ok",
-    });
-    expect(json.pendingMigrations).toEqual([]);
 
-    // Verify ZERO public leakage
+    // Verify ZERO public leakage: checks, pendingMigrations, missingEnv, placeholderEnv, details are omitted
+    expect(json.checks).toBeUndefined();
+    expect(json.pendingMigrations).toBeUndefined();
     expect(json.details).toBeUndefined();
+    expect(json.missingEnv).toBeUndefined();
+    expect(json.placeholderEnv).toBeUndefined();
     expect(json.relayerAddress).toBeUndefined();
     expect(json.balanceEth).toBeUndefined();
   });
@@ -132,6 +128,16 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
 
     const json = await res.json();
     expect(json.ready).toBe(true);
+    expect(json.checks).toEqual({
+      rpc: "ok",
+      database: "ok",
+      redis: "ok",
+      relayer: "ok",
+      env: "ok",
+    });
+    expect(json.pendingMigrations).toEqual([]);
+    expect(Array.isArray(json.missingEnv)).toBe(true);
+    expect(Array.isArray(json.placeholderEnv)).toBe(true);
     expect(json.details).toBeDefined();
     expect(json.details.relayer.address).toBe("0x335684Cfb813f673fed3f2bb87BF2778D4E96A72");
     expect(json.details.relayer.balanceEth).toBe("0.1000");
@@ -160,14 +166,25 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     mockProvider.getCode.mockResolvedValue("0x"); // Empty code
 
     const { GET } = await import("@/app/api/ready/route");
-    const req = new NextRequest("http://localhost:3000/api/ready");
-    const res = await GET(req);
-    expect(res.status).toBe(503);
+    // Public unauthenticated caller: receives 503 with clean boolean and no checks leak
+    const publicReq = new NextRequest("http://localhost:3000/api/ready");
+    const publicRes = await GET(publicReq);
+    expect(publicRes.status).toBe(503);
+    const publicJson = await publicRes.json();
+    expect(publicJson.ready).toBe(false);
+    expect(publicJson.status).toBe("not_ready");
+    expect(publicJson.checks).toBeUndefined();
 
-    const json = await res.json();
-    expect(json.ready).toBe(false);
-    expect(json.status).toBe("not_ready");
-    expect(json.checks.rpc).toBe("fail");
+    // Authenticated caller: receives 503 with specific subsystem failure
+    const authReq = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
+    const authRes = await GET(authReq);
+    expect(authRes.status).toBe(503);
+    const authJson = await authRes.json();
+    expect(authJson.ready).toBe(false);
+    expect(authJson.status).toBe("not_ready");
+    expect(authJson.checks.rpc).toBe("fail");
   });
 
   it("5. Database Failure Mode: returns 503 when Neon seal_secrets query fails", async () => {
@@ -176,7 +193,9 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     mockQuery.mockRejectedValue(new Error("Connection terminated unexpectedly"));
 
     const { GET } = await import("@/app/api/ready/route");
-    const req = new NextRequest("http://localhost:3000/api/ready");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
     const res = await GET(req);
     expect(res.status).toBe(503);
 
@@ -192,7 +211,9 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     mockProvider.getBalance.mockResolvedValue(BigInt("5000000000000000")); // 0.005 ETH (< 0.01 threshold)
 
     const { GET } = await import("@/app/api/ready/route");
-    const req = new NextRequest("http://localhost:3000/api/ready");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
     const res = await GET(req);
     expect(res.status).toBe(503);
 
@@ -209,7 +230,9 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     mockUnitCounterValue = BigInt(10); // Below 14
 
     const { GET } = await import("@/app/api/ready/route");
-    const req = new NextRequest("http://localhost:3000/api/ready");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
     const res = await GET(req);
     expect(res.status).toBe(503);
 
@@ -277,7 +300,9 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     });
 
     const { GET } = await import("@/app/api/ready/route");
-    const req = new NextRequest("http://localhost:3000/api/ready");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
 
@@ -309,7 +334,9 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     });
 
     const { GET } = await import("@/app/api/ready/route");
-    const req = new NextRequest("http://localhost:3000/api/ready");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { "x-ready-token": "test-secret-token-12345" },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
 
@@ -388,6 +415,8 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     expect(json).not.toHaveProperty("missingEnv");
     expect(json).not.toHaveProperty("placeholderEnv");
     expect(json).not.toHaveProperty("details");
+    expect(json).not.toHaveProperty("checks");
+    expect(json).not.toHaveProperty("pendingMigrations");
   });
 
   it("14. Environment Gating: With token, lists missingEnv and placeholderEnv names only", async () => {
@@ -443,5 +472,21 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
       if (origKvUrl) process.env.KV_REST_API_URL = origKvUrl;
       if (origKvToken) process.env.KV_REST_API_TOKEN = origKvToken;
     }
+  });
+
+  it("16. Bearer Token Auth: discloses diagnostics when Authorization: Bearer <READY_TOKEN> is provided", async () => {
+    vi.setSystemTime(Date.now() + 245_000);
+    const { GET } = await import("@/app/api/ready/route");
+    const req = new NextRequest("http://localhost:3000/api/ready", {
+      headers: { authorization: "Bearer test-secret-token-12345" },
+    });
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ready).toBe(true);
+    expect(json.checks).toBeDefined();
+    expect(json.checks.rpc).toBe("ok");
+    expect(json.pendingMigrations).toBeDefined();
+    expect(json.details).toBeDefined();
   });
 });

@@ -1,0 +1,507 @@
+{
+  "metadata": {
+    "endpoint": "https://pharmatree.vercel.app/api/pos/sell",
+    "timestamp": "2026-11-17T06:11:20.802737+00:00",
+    "totalRequests": 35,
+    "configuredLimit": 30,
+    "windowSeconds": 60,
+    "allowedCount": 31,
+    "blockedCount": 4,
+    "otherCount": 0,
+    "arithmeticConsistent": true,
+    "firstBlockedRequest": 32,
+    "lastAllowedRequest": 31
+  },
+  "requests": [
+    {
+      "requestNumber": 1,
+      "timestamp": "2026-11-17T06:10:57.933268+00:00",
+      "durationMs": 643,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "29",
+      "rateLimitReset": "1794895860",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 2,
+      "timestamp": "2026-11-17T06:10:58.636347+00:00",
+      "durationMs": 630,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "28",
+      "rateLimitReset": "1794895860",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 3,
+      "timestamp": "2026-11-17T06:10:59.326158+00:00",
+      "durationMs": 681,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "27",
+      "rateLimitReset": "1794895860",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 4,
+      "timestamp": "2026-11-17T06:11:00.059535+00:00",
+      "durationMs": 610,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "27",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 5,
+      "timestamp": "2026-11-17T06:11:00.725631+00:00",
+      "durationMs": 599,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "26",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 6,
+      "timestamp": "2026-11-17T06:11:01.382768+00:00",
+      "durationMs": 597,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "25",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 7,
+      "timestamp": "2026-11-17T06:11:02.031049+00:00",
+      "durationMs": 604,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "24",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 8,
+      "timestamp": "2026-11-17T06:11:02.692813+00:00",
+      "durationMs": 604,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "23",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 9,
+      "timestamp": "2026-11-17T06:11:03.354183+00:00",
+      "durationMs": 576,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "22",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 10,
+      "timestamp": "2026-11-17T06:11:03.985892+00:00",
+      "durationMs": 590,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "21",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 11,
+      "timestamp": "2026-11-17T06:11:04.630521+00:00",
+      "durationMs": 592,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "20",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 12,
+      "timestamp": "2026-11-17T06:11:05.276787+00:00",
+      "durationMs": 601,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "19",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 13,
+      "timestamp": "2026-11-17T06:11:05.937844+00:00",
+      "durationMs": 608,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "18",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 14,
+      "timestamp": "2026-11-17T06:11:06.605809+00:00",
+      "durationMs": 594,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "17",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 15,
+      "timestamp": "2026-11-17T06:11:07.251852+00:00",
+      "durationMs": 597,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "16",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 16,
+      "timestamp": "2026-11-17T06:11:07.908826+00:00",
+      "durationMs": 604,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "15",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 17,
+      "timestamp": "2026-11-17T06:11:08.564292+00:00",
+      "durationMs": 606,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "14",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 18,
+      "timestamp": "2026-11-17T06:11:09.225216+00:00",
+      "durationMs": 578,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "13",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 19,
+      "timestamp": "2026-11-17T06:11:09.859426+00:00",
+      "durationMs": 590,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "12",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 20,
+      "timestamp": "2026-11-17T06:11:10.509368+00:00",
+      "durationMs": 627,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "11",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 21,
+      "timestamp": "2026-11-17T06:11:11.192250+00:00",
+      "durationMs": 604,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "10",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 22,
+      "timestamp": "2026-11-17T06:11:11.856175+00:00",
+      "durationMs": 622,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "9",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 23,
+      "timestamp": "2026-11-17T06:11:12.535706+00:00",
+      "durationMs": 639,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "8",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 24,
+      "timestamp": "2026-11-17T06:11:13.226022+00:00",
+      "durationMs": 598,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "7",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 25,
+      "timestamp": "2026-11-17T06:11:13.876839+00:00",
+      "durationMs": 627,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "6",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 26,
+      "timestamp": "2026-11-17T06:11:14.559368+00:00",
+      "durationMs": 664,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "5",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 27,
+      "timestamp": "2026-11-17T06:11:15.282798+00:00",
+      "durationMs": 603,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "4",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 28,
+      "timestamp": "2026-11-17T06:11:15.941089+00:00",
+      "durationMs": 612,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "3",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 29,
+      "timestamp": "2026-11-17T06:11:16.609341+00:00",
+      "durationMs": 661,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "2",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 30,
+      "timestamp": "2026-11-17T06:11:17.330751+00:00",
+      "durationMs": 656,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "1",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 31,
+      "timestamp": "2026-11-17T06:11:18.041953+00:00",
+      "durationMs": 596,
+      "statusCode": 401,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "0",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "MISSING_TENANT_KEY",
+        "message": "An X-Tenant-Key or Authorization Bearer header is required."
+      }
+    },
+    {
+      "requestNumber": 32,
+      "timestamp": "2026-11-17T06:11:18.690691+00:00",
+      "durationMs": 608,
+      "statusCode": 429,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "0",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "RATE_LIMITED",
+        "message": "Dispense request threshold exceeded. Please pause briefly before scanning again."
+      }
+    },
+    {
+      "requestNumber": 33,
+      "timestamp": "2026-11-17T06:11:19.353346+00:00",
+      "durationMs": 411,
+      "statusCode": 429,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "0",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "RATE_LIMITED",
+        "message": "Dispense request threshold exceeded. Please pause briefly before scanning again."
+      }
+    },
+    {
+      "requestNumber": 34,
+      "timestamp": "2026-11-17T06:11:19.816046+00:00",
+      "durationMs": 448,
+      "statusCode": 429,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "0",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "RATE_LIMITED",
+        "message": "Dispense request threshold exceeded. Please pause briefly before scanning again."
+      }
+    },
+    {
+      "requestNumber": 35,
+      "timestamp": "2026-11-17T06:11:20.318310+00:00",
+      "durationMs": 424,
+      "statusCode": 429,
+      "rateLimitLimit": "30",
+      "rateLimitRemaining": "0",
+      "rateLimitReset": "1794895920",
+      "response": {
+        "success": false,
+        "error": "RATE_LIMITED",
+        "message": "Dispense request threshold exceeded. Please pause briefly before scanning again."
+      }
+    }
+  ]
+}

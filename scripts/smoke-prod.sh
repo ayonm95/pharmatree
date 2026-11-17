@@ -66,9 +66,9 @@ fi
 
 run_curl() {
   if [ ${#CURL_EXTRA_ARGS[@]} -gt 0 ]; then
-    curl -s -i "${CURL_EXTRA_ARGS[@]}" "$@" || true
+    curl -s -S -i --max-time 20 "${CURL_EXTRA_ARGS[@]}" "$@" || true
   else
-    curl -s -i "$@" || true
+    curl -s -S -i --max-time 20 "$@" || true
   fi
 }
 
@@ -122,15 +122,17 @@ except Exception as e:
 fi
 
 # ------------------------------------------------------------------------------
-# Check 2: /api/ready (Readiness Gate & Commit SHA Exposure)
+# Check 2: /api/ready (Readiness Gate & Diagnostic Isolation)
 # ------------------------------------------------------------------------------
-log_info "2/5 Probing /api/ready (Readiness Gate & Commit SHA Exposure)..."
-READY_RAW=$(run_curl "${BASE_URL}/api/ready")
+log_info "2/5 Probing /api/ready (Readiness Gate & Diagnostic Isolation)..."
 
-if [ -z "${READY_RAW}" ]; then
-  log_fail "Could not connect to ${BASE_URL}/api/ready"
+# Stage A: Public unauthenticated probe (asserts boolean status and zero telemetry leakage)
+READY_RAW_PUB=$(run_curl "${BASE_URL}/api/ready")
+
+if [ -z "${READY_RAW_PUB}" ]; then
+  log_fail "Stage A: Could not connect to ${BASE_URL}/api/ready"
 else
-  READY_CHECK=$(echo "${READY_RAW}" | python3 -c '
+  STAGE_A_CHECK=$(echo "${READY_RAW_PUB}" | python3 -c '
 import sys, json
 raw = sys.stdin.read()
 expected_sha = sys.argv[1].strip() if len(sys.argv) > 1 else ""
@@ -158,22 +160,25 @@ try:
     if ready is not True:
         print(f"FAIL: ready field is {ready} (expected true)")
         sys.exit(1)
-    checks = data.get("checks", {})
-    if checks.get("redis") != "ok":
-        print(f"FAIL: checks.redis is \"{checks.get('redis')}\" (expected \"ok\")")
-        sys.exit(1)
-    if checks.get("env") != "ok":
-        print(f"FAIL: checks.env is \"{checks.get('env')}\" (expected \"ok\")")
+    status_val = data.get("status")
+    if status_val != "ready":
+        print(f"FAIL: status field is \"{status_val}\" (expected \"ready\")")
         sys.exit(1)
     commit_sha = data.get("commitSha")
     if not commit_sha or not isinstance(commit_sha, str):
         print("FAIL: commitSha missing or not string in /api/ready response body")
         sys.exit(1)
+    if "checks" in data:
+        print("FAIL: unauthenticated telemetry leakage (checks map exposed)")
+        sys.exit(1)
+    if "pendingMigrations" in data:
+        print("FAIL: unauthenticated telemetry leakage (pendingMigrations exposed)")
+        sys.exit(1)
     if "details" in data:
-        print("FAIL: unauthenticated details leakage in /api/ready")
+        print("FAIL: unauthenticated telemetry leakage (details exposed)")
         sys.exit(1)
     if "missingEnv" in data or "placeholderEnv" in data:
-        print("FAIL: unauthenticated missingEnv/placeholderEnv leakage in /api/ready")
+        print("FAIL: unauthenticated telemetry leakage (missingEnv/placeholderEnv exposed)")
         sys.exit(1)
 
     if expected_sha:
@@ -189,24 +194,98 @@ try:
             print(f"FAIL: x-deployment-sha header ({deploy_sha_hdr}) does not match expected ({expected_sha})")
             sys.exit(1)
 
-    pending = data.get("pendingMigrations", [])
-    pending_str = ",".join(pending) if isinstance(pending, list) else ""
-    print(f"OK:{status_code}:{commit_sha}:{deploy_sha_hdr or commit_sha}:{pending_str}")
+    print(f"OK:{status_code}:{commit_sha}:{deploy_sha_hdr or commit_sha}")
 except Exception as e:
-    print(f"FAIL: invalid JSON in /api/ready: {e}")
+    print(f"FAIL: invalid JSON in Stage A /api/ready: {e}")
     sys.exit(1)
 ' "${EXPECTED_SHA}" 2>&1 || true)
 
-  if [[ "${READY_CHECK}" == OK:* ]]; then
-    IFS=':' read -r _ R_STATUS R_SHA R_HDR R_PENDING <<< "${READY_CHECK}"
-    if [ -n "${R_PENDING}" ]; then
-      log_pass "/api/ready returned HTTP ${R_STATUS} (ready: boolean, commitSha: ${R_SHA}, header: ${R_HDR}, pendingMigrations: [${R_PENDING}])"
-    else
-      log_pass "/api/ready returned HTTP ${R_STATUS} (ready: boolean, commitSha: ${R_SHA}, header: ${R_HDR})"
-    fi
+  if [[ "${STAGE_A_CHECK}" == OK:* ]]; then
+    IFS=':' read -r _ R_STATUS R_SHA R_HDR <<< "${STAGE_A_CHECK}"
+    log_pass "Stage A (Public Gate): /api/ready returned HTTP ${R_STATUS} (ready: true, commitSha: ${R_SHA}, zero telemetry leakage)"
   else
-    log_fail "/api/ready failed validation: ${READY_CHECK}"
+    log_fail "Stage A (Public Gate) failed validation: ${STAGE_A_CHECK}"
   fi
+fi
+
+# Stage B: Authenticated probe with READY_TOKEN (asserts deep subsystem health & zero missingEnv)
+if [ -n "${READY_TOKEN}" ]; then
+  READY_RAW_AUTH=$(run_curl -H "x-ready-token: ${READY_TOKEN}" "${BASE_URL}/api/ready")
+
+  if [ -z "${READY_RAW_AUTH}" ]; then
+    log_fail "Stage B: Could not connect to ${BASE_URL}/api/ready with auth token"
+  else
+    STAGE_B_CHECK=$(echo "${READY_RAW_AUTH}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+expected_sha = sys.argv[1].strip() if len(sys.argv) > 1 else ""
+if not raw.strip():
+    print("FAIL: empty response from server")
+    sys.exit(1)
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+
+if status_code != "200":
+    print(f"FAIL: HTTP {status_code} (expected 200 OK)")
+    sys.exit(1)
+
+try:
+    data = json.loads(body)
+    if data.get("ready") is not True:
+        print(f"FAIL: ready field is {data.get(\"ready\")} (expected true)")
+        sys.exit(1)
+    
+    checks = data.get("checks")
+    if not isinstance(checks, dict):
+        print(f"FAIL: checks is missing or not a dict ({type(checks)})")
+        sys.exit(1)
+
+    required_subsystems = ["rpc", "database", "redis", "relayer", "env"]
+    for sub in required_subsystems:
+        val = checks.get(sub)
+        if val != "ok":
+            print(f"FAIL: checks.{sub} is \"{val}\" (expected \"ok\")")
+            sys.exit(1)
+
+    missing_env = data.get("missingEnv")
+    if missing_env != []:
+        print(f"FAIL: missingEnv is {missing_env} (expected [])")
+        sys.exit(1)
+
+    placeholder_env = data.get("placeholderEnv")
+    if placeholder_env != []:
+        print(f"FAIL: placeholderEnv is {placeholder_env} (expected [])")
+        sys.exit(1)
+
+    pending_migrations = data.get("pendingMigrations")
+    if pending_migrations != []:
+        print(f"FAIL: pendingMigrations is {pending_migrations} (expected [])")
+        sys.exit(1)
+
+    details = data.get("details")
+    if not isinstance(details, dict):
+        print(f"FAIL: details missing or not a dict ({type(details)})")
+        sys.exit(1)
+
+    commit_sha = data.get("commitSha", "unknown")
+    print(f"OK:{status_code}:{commit_sha}:{len(checks)}")
+except Exception as e:
+    print(f"FAIL: invalid JSON in Stage B /api/ready: {e}")
+    sys.exit(1)
+' "${EXPECTED_SHA}" 2>&1 || true)
+
+    if [[ "${STAGE_B_CHECK}" == OK:* ]]; then
+      IFS=':' read -r _ R_STATUS R_SHA R_CHECK_COUNT <<< "${STAGE_B_CHECK}"
+      log_pass "Stage B (Authenticated Gate): /api/ready verified (ready: true, all ${R_CHECK_COUNT} checks: ok, missingEnv: [], commitSha: ${R_SHA})"
+    else
+      log_fail "Stage B (Authenticated Gate) failed validation: ${STAGE_B_CHECK}"
+    fi
+  fi
+else
+  log_info "Stage B skipped: READY_TOKEN not provided (pass as second argument or READY_TOKEN env)"
 fi
 
 # ------------------------------------------------------------------------------
@@ -375,14 +454,19 @@ fi
 # ------------------------------------------------------------------------------
 # Summary & Exit Code
 # ------------------------------------------------------------------------------
+TOTAL_CHECKS=5
+if [ -n "${READY_TOKEN}" ]; then
+  TOTAL_CHECKS=6
+fi
+
 echo -e "\n${BOLD}${CYAN}--------------------------------------------------------------------${RESET}"
 echo -e "Production Smoke Verification Summary:"
-echo -e "  Passed: ${GREEN}${PASSED_COUNT}/5${RESET}"
-echo -e "  Failed: ${RED}${FAILED_COUNT}/5${RESET}"
+echo -e "  Passed: ${GREEN}${PASSED_COUNT}/${TOTAL_CHECKS}${RESET}"
+echo -e "  Failed: ${RED}${FAILED_COUNT}/${TOTAL_CHECKS}${RESET}"
 echo -e "${BOLD}${CYAN}--------------------------------------------------------------------${RESET}"
 
-if [ "${FAILED_COUNT}" -eq 0 ]; then
-  echo -e "${GREEN}${BOLD}✓ ALL 5 PRODUCTION SMOKE CHECKS PASSED SUCCESSFULLY.${RESET}\n"
+if [ "${FAILED_COUNT}" -eq 0 ] && [ "${PASSED_COUNT}" -ge "${TOTAL_CHECKS}" ]; then
+  echo -e "${GREEN}${BOLD}✓ ALL ${TOTAL_CHECKS} PRODUCTION SMOKE CHECKS PASSED SUCCESSFULLY.${RESET}\n"
   exit 0
 else
   echo -e "${RED}${BOLD}✗ SMOKE VERIFICATION FAILED WITH ${FAILED_COUNT} ERROR(S).${RESET}\n"

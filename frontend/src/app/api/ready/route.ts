@@ -31,14 +31,14 @@ interface CachedReadiness {
     ready: boolean;
     status: "ready" | "not_ready";
     commitSha: string;
-    pendingMigrations: string[];
-    checks: Record<string, "ok" | "warn" | "fail">;
   };
-  gatedEnv: {
+  gatedTelemetry: {
+    checks: Record<string, "ok" | "warn" | "fail">;
+    pendingMigrations: string[];
     missingEnv: string[];
     placeholderEnv: string[];
+    details: Record<string, any>;
   };
-  gatedDetails: Record<string, any>;
 }
 
 // 10-second in-memory cache to prevent connection pool starvation (Neon pool max: 2)
@@ -60,7 +60,15 @@ export async function GET(req: NextRequest) {
   // Serve from cache if fresh (< 10 seconds)
   if (cache && now - cache.timestamp < CACHE_TTL_MS) {
     const body = isAuthorized
-      ? { ...cache.publicBody, ...cache.gatedEnv, details: cache.gatedDetails, cached: true }
+      ? {
+          ...cache.publicBody,
+          checks: cache.gatedTelemetry.checks,
+          pendingMigrations: cache.gatedTelemetry.pendingMigrations,
+          missingEnv: cache.gatedTelemetry.missingEnv,
+          placeholderEnv: cache.gatedTelemetry.placeholderEnv,
+          details: cache.gatedTelemetry.details,
+          cached: true,
+        }
       : { ...cache.publicBody, cached: true };
     return NextResponse.json(body, {
       status: cache.statusCode,
@@ -269,13 +277,14 @@ export async function GET(req: NextRequest) {
     ready: allPassed,
     status: (allPassed ? "ready" : "not_ready") as "ready" | "not_ready",
     commitSha,
-    pendingMigrations,
-    checks,
   };
 
-  const gatedEnv = {
+  const gatedTelemetry = {
+    checks,
+    pendingMigrations,
     missingEnv: envCheck.missing,
     placeholderEnv: envCheck.placeholder,
+    details,
   };
 
   // Cache result for 10 seconds
@@ -284,12 +293,11 @@ export async function GET(req: NextRequest) {
     statusCode,
     commitSha,
     publicBody,
-    gatedEnv,
-    gatedDetails: details,
+    gatedTelemetry,
   };
 
   const responseBody = isAuthorized
-    ? { ...publicBody, ...gatedEnv, details, cached: false }
+    ? { ...publicBody, ...gatedTelemetry, cached: false }
     : { ...publicBody, cached: false };
 
   return NextResponse.json(responseBody, {

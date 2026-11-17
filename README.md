@@ -188,6 +188,7 @@ Ensure the following variables are configured:
 - `TRUSTED_PROXY`: Reverse proxy trust mode (`vercel` for Vercel edge, `cloudflare`, or `disabled`).
 - `UPSTASH_REDIS_REST_URL` / `KV_REST_API_URL`: (Required in Production) Distributed sliding-window rate limiting endpoint URL (either Upstash direct or Vercel KV).
 - `UPSTASH_REDIS_REST_TOKEN` / `KV_REST_API_TOKEN`: (Required in Production) Upstash / Vercel KV REST API token.
+- `KV_REST_API_READ_ONLY_TOKEN`, `KV_URL`, `REDIS_URL`: Additional Vercel KV variables automatically injected when provisioning KV via the Vercel Dashboard.
 
 ### 3. Run Development Server
 
