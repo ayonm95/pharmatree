@@ -20,10 +20,8 @@ export const REQUIRED_PRODUCTION_ENV: readonly EnvRequirement[] = [
   { anyOf: ["DATABASE_URL", "POSTGRES_URL"] },
   { anyOf: ["UPSTASH_REDIS_REST_URL", "KV_REST_API_URL"] },
   { anyOf: ["UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN"] },
-  { name: "READY_TOKEN" },
-  { name: "CLIENT_IP_SECRET" },
-  { name: "SEPOLIA_RPC_URL" },
-  { name: "SEPOLIA_CONTRACT_ADDRESS" },
+  { anyOf: ["SEPOLIA_RPC_URL", "NEXT_PUBLIC_RPC_URL"] },
+  { anyOf: ["SEPOLIA_CONTRACT_ADDRESS", "NEXT_PUBLIC_PHARMA_TREE_CONTRACT"] },
   { name: "RELAYER_PRIVATE_KEY" },
 ];
 

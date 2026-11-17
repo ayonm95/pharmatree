@@ -20,6 +20,7 @@ import {
   getClientIp,
   getRateLimitHeaders,
   parseSafePositiveInt,
+  isUpstashConfigured,
 } from "@/lib/rateLimit";
 import {
   withRelayerLock,
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
 
   if (
     isProductionDeployment &&
-    (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
+    !isUpstashConfigured()
   ) {
     return NextResponse.json(
       {
