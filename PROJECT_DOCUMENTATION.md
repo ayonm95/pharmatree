@@ -607,7 +607,7 @@ The monorepo features **539 total automated tests** across two distinct verifica
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
 - **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`).
-- **Vercel Ignored Build Step Filter**: `vercel.json` and `scripts/vercel-ignore.sh` testing git diffs on application paths (`frontend/`, `database/`, `package.json`, `package-lock.json`, `vercel.json`) to skip docs-only builds (exit 0) and proceed with application builds (exit 1).
+- **Vercel Cloud Deployment Configuration**: Vercel operates using native zero-config Next.js framework detection (proven green in `801ae8d`). Build filtering can be optionally configured directly via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config. An optional reference script is provided in `scripts/vercel-ignore.sh`.
 - **Full Automated Suite**: **539 tests** (100% green).
 
 ```bash
