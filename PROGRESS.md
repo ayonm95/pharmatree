@@ -36,13 +36,13 @@
   - [x] Configured `enforce_admins: true` and required status check `"CI Security & Test Gate"` with `strict: true` on `main` for both remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`).
   - [x] Configured `required_approving_review_count: 0` enabling solo developer PR merge flow while strictly blocking direct pushes to `main`.
 
-- [x] **Milestone M4: External Uptime Monitor & Vercel Build Filter** *(Completed Nov 17, 2026)*
+- [x] **Milestone M4: External Uptime Monitor & Vercel Deployment Restoration** *(Completed Nov 17, 2026)*
   - [x] Implemented `scripts/monitor-uptime.py` (executable, chmod +x) with dual probes:
     - Probe 1 (`GET /api/ready`): checks HTTP 200 and `"ready": true` with an automatic 1-retry 5-second backoff absorbing transient Neon serverless cold starts.
     - Probe 2 (`POST /api/pos/sell` with body `{}`): asserts HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`) and immediately raises critical alert on HTTP 503 (`SPONSORED_SALES_DISABLED` / `RATE_LIMIT_SERVICE_UNAVAILABLE`) or HTTP 500.
   - [x] Created `.github/workflows/uptime-monitor.yml` running on cron schedule `*/5 * * * *` and `workflow_dispatch`.
-  - [x] Created root `vercel.json` with `"buildCommand": "npm run build --workspace=frontend"` and `"ignoreCommand": "bash scripts/vercel-ignore.sh"`.
-  - [x] Created executable `scripts/vercel-ignore.sh` testing `git diff ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD --quiet -- frontend/ database/ package.json package-lock.json vercel.json`, skipping build on docs-only commits (exit 0) and building on application code changes (exit 1).
+  - [x] Resolved Vercel Cloud Deployment Failure: Diagnosed and removed experimental root `vercel.json` (`buildCommand` / `ignoreCommand` override) which conflicted with Vercel's zero-config Next.js cloud container and shallow-clone runner. Restored Vercel's native zero-config deployment pipeline (as proven green in `801ae8d`). Documented that Ignored Build Step should be configured directly in Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config.
+  - [x] Retained `scripts/vercel-ignore.sh` as an optional reference utility for manual or dashboard-configured build filtering.
   - [x] Master documentation & progress tracker reconciliation across `PROGRESS_TRACKER.md`, `PROGRESS.md`, `README.md`, and `PROJECT_DOCUMENTATION.md`.
 
 ---
