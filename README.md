@@ -5,7 +5,7 @@
 [![Live Demo](https://img.shields.io/badge/Demo-Vercel%20Staging-black?logo=vercel)](https://pharmatree.vercel.app)
 [![Solidity](https://img.shields.io/badge/Solidity-^0.8.24_(0.8.24_Cancun)-blue?logo=solidity)](https://soliditylang.org/)
 [![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc)
-[![Next.js](https://img.shields.io/badge/Next.js-16.4.3-black?logo=next.js)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.4.6-black?logo=next.js)](https://nextjs.org/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
 
 > [!NOTE]
@@ -127,15 +127,20 @@ flowchart TD
 | **Quarantined Shipment** | Unit #10 (Doxycycline 100mg) | [Verify Unit #10](https://pharmatree.vercel.app/verify?id=10&serial=3VWXZ4BDNP3VKYDMZV6P) | **Tier 4 Quarantine / Rejected** (Temperature excursion; rejected in transit) |
 | **Vendor POS Terminal** | Retail Checkout Kiosk | [Open POS Terminal](https://pharmatree.vercel.app/pos) | **Zero-Gas Meta-Tx Dispensing** (Production hardened; requires authenticated tenant credentials via X-Tenant-Key) |
 
-### 🩺 Production Monitoring & Live Health Check (`/api/health`)
+### 🩺 Production Telemetry, External Monitoring & Build Optimization
 
-The production application provides real-time telemetry across all system tiers via `GET /api/health` ([Live Health Endpoint](https://pharmatree.vercel.app/api/health)):
+The production application provides real-time telemetry, automated external uptime probes, and build filtering across all tiers:
+- **Readiness Gate (`/api/ready`)**: Aggregates 5 core subsystems (`rpc`, `database`, `redis`, `relayer`, `env`) with 10s in-memory caching to prevent pool exhaustion. Unauthenticated requests receive clean boolean JSON `{ ready, status, commitSha }` with zero diagnostic leakage. Deep diagnostics (`checks`, `pendingMigrations`, `missingEnv`, `details`) are strictly gated behind `READY_TOKEN` (or `Authorization: Bearer <token>`).
+- **External Uptime Monitoring (`scripts/monitor-uptime.py` & `.github/workflows/uptime-monitor.yml`)**: Standalone dual-probe runner executed every 5 minutes:
+  1. *Probe 1*: `GET /api/ready` asserting HTTP 200 and `"ready": true`, with an automatic 1-retry 5-second backoff to absorb transient Neon serverless cold starts.
+  2. *Probe 2*: `POST /api/pos/sell` with empty body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`), instantly alerting on HTTP 503 (`SPONSORED_SALES_DISABLED` / `RATE_LIMIT_SERVICE_UNAVAILABLE`) or HTTP 500.
+- **Vercel Ignored Build Step (`vercel.json` & `scripts/vercel-ignore.sh`)**: Filters out non-application commits (docs, progress tracking, evidence logs) via `git diff ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD --quiet -- frontend/ database/ package.json package-lock.json vercel.json`. Exits 0 to skip builds, pinning production to verified code commits and preventing deployed SHA drift.
 - **Network Probe**: Ethereum Sepolia RPC connection status and round-trip latency (`66ms`, block #`12123952`).
 - **Contract Probe**: PharmaTree v2 contract operational status and registered unit count (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`, 14 registered units).
 - **Relayer Probe**: Gasless meta-transaction relayer balance and solvency check (`0x335684Cfb813f673fed3f2bb87BF2778D4E96A72`, 0.1000 ETH solvent).
 - **Seal Store Probe (`sealStore`)**: Active database reachability ping (`SELECT 1 FROM seal_secrets LIMIT 1;`) confirming Neon PostgreSQL connectivity and composite-key schema integrity (`reachable`, 222ms baseline latency).
 - **Security Hardening**: Content Security Policy (`enforced`), Upstash sliding-window rate limiting (`active`), input sanitization (`enforced`), and cryptographic anti-replay defense (`active`).
-- **Database Migration 002 Live Execution Verification**: Migration script `database/migrations/002_composite_key_seal_secrets.sql` establishing composite primary key `(chain_id, contract_address, unit_id)` on `seal_secrets`, executed dual-track via standalone SQL and runtime bootstrap in `initDbSchema()` in `frontend/src/lib/db.ts`, verified operational live on production Neon DB via the `sealStore` probe.
+- **Database Migrations Verified**: Idempotent TypeScript runner `database/migrate.ts` verified against live Neon database in `evidence/neon-units-schema.txt` (migrations 001, 002, 003 applied; `serial` column safely dropped; zero data loss across 14 units).
 
 ---
 
@@ -232,16 +237,16 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (352 tests across 29 test files; 348 passing + 4 skipped when no DB)
+# Run fast standard frontend test suite (383 tests across 31 test files; 379 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (445 tests: 93 Hardhat + 352 Vitest across 29 test files; 100% green in CI)
+# Run full monorepo PR deterministic test suite (476 tests: 93 Hardhat + 383 Vitest across 31 test files; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 508 total monorepo automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 539 total monorepo automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)
@@ -250,7 +255,7 @@ cd backend && npx ts-node scripts/challenger2-sepolia-oracle.ts
 # Run linter and type-checking
 npm run lint
 
-# Run production Turbopack build (19 routes: 17 static page worker targets)
+# Run production Next.js 16.4.6 Turbopack build (19 routes: 17 static page worker targets)
 npm run build
 ```
 
@@ -258,7 +263,7 @@ npm run build
 
 - **Slither Static Analysis & AST Fingerprint Triage**: Analyzes Solidity smart contracts with Slither v0.11.6 across 102 vulnerability detectors. All 7 Medium findings are triaged using exact 64-character lowercase hex SHA-256 AST fingerprints in `backend/slither-triage.json` and validated by `scripts/check-slither-triage.py`. Any AST alteration or regression immediately fails CI.
 - **Gitleaks CI Secret Scanning & Canary Positive Control**: Runs Gitleaks in CI with a dedicated canary test step in `.github/workflows/ci.yml` that plants synthetic credentials, asserts non-zero exit code as an active positive control, restores pristine git state, and performs a full-history scan across all 267+ commits with zero leaks detected.
-- **Fail-Closed CI Aggregator Gate (`ci-gate`)**: Status check aggregator job requiring all 6 security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`) to pass before permitting branch merge.
+- **Fail-Closed CI Aggregator Gate (`ci-gate`) & Branch Protection**: Status check aggregator job requiring all 6 security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`) to pass before permitting branch merge. Both remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`) enforce strict branch protection on `main` with `enforce_admins: true` and required status check `"CI Security & Test Gate"`. Direct pushes to `main` are strictly blocked, requiring Pull Requests for all changes.
 - **Plaintext Serial Elimination**: Zero unhashed cleartext packaging serials stored in the database schema (serial column removal managed via versioned migration `database/migrations/003_drop_serial_column_safe.sql` executed by `npm run db:migrate`; destructive runtime DDL eliminated from `initDbSchema()`); demo test fixtures relocated to `frontend/test/fixtures/demo-fixtures.json` outside the Next.js runtime bundle; and plaintext serials masked in `GET /api/units` (`[PROTECTED]`).
 - **Server-Only Cutoff Hardening**: Dynamic legacy cutoff configuration (`legacyBareHashMaxUnitId: 14` in `backend/deployments/sepolia.json` and `frontend/src/lib/server/cutoffConfig.ts`) with hard runtime boot assertion `<= 14`, ensuring bare UTF-8 hash fallback is strictly prohibited for units > 14.
 
@@ -313,7 +318,7 @@ DATABASE_URL="postgresql://user:password@ephemeral-branch.neon.tech/neondb?sslmo
 ```
 
 ### 2. Deploy Application to Production Vercel
-Deploy the verified Git commit (State as of 2026-11-17, SHA `0b3b94d`) to Vercel production:
+Deploy the verified Git commit (Application logic verified at ad5fd62 and upgraded to Next.js 16.4.6 at f73efc5) to Vercel production:
 ```bash
 git push origin main
 # Wait for Vercel production build and deployment to complete
@@ -322,7 +327,7 @@ git push origin main
 ### 3. Run Live Production Smoke Verification
 Probe the live production endpoints and confirm the deployed commit SHA:
 ```bash
-./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "0b3b94d"
+./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN"
 ```
 The script verifies:
 1. `GET /api/health`: Returns HTTP 200 with zero unauthenticated diagnostic leakage.

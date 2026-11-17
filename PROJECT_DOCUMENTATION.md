@@ -602,32 +602,37 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **508 passing automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness:
-- **PR Deterministic Suite**: **445 tests** (93 Hardhat smart contract & invariant tests + 352 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 29 test files; 348 passing + 4 skipped without DB, 352 in CI with `postgres:16`).
+The monorepo features **539 total automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
+- **PR Deterministic Suite**: **476 tests** (93 Hardhat smart contract & invariant tests + 383 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 31 test files; 379 passing + 4 skipped without local DB, 383 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
-- **Full Automated Suite**: **508 tests** (100% green).
+- **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`).
+- **Vercel Ignored Build Step Filter**: `vercel.json` and `scripts/vercel-ignore.sh` testing git diffs on application paths (`frontend/`, `database/`, `package.json`, `package-lock.json`, `vercel.json`) to skip docs-only builds (exit 0) and proceed with application builds (exit 1).
+- **Full Automated Suite**: **539 tests** (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (352 tests across 29 test files; 348 passing + 4 skipped when no DB)
+# Run frontend deterministic PR test suite (383 tests across 31 test files; 379 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (445 tests; 100% green in CI)
+# Run full PR deterministic test suite across both packages (476 tests; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests; 508 total automated tests)
+# Run nightly Sepolia oracle suite (63 tests; 539 total automated tests)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
+
+# Run external uptime monitor probe against live production
+python3 scripts/monitor-uptime.py https://pharmatree.vercel.app
 
 # Run linter and type-checking
 npm run lint
 
-# Run production Next.js Turbopack build (17/17 static pages)
+# Run production Next.js 16.4.6 Turbopack build (17/17 static pages)
 npm run build
 ```
 
