@@ -57,6 +57,9 @@ backend/coverage.json
 .nyc_output/
 .vitest/
 */.vitest/
+vitest-report.json
+frontend/vitest-report.json
+*-report.json
 
 # Git Worktrees
 .worktrees/

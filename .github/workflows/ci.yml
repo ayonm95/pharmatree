@@ -185,7 +185,10 @@ jobs:
 
       - name: Run Vitest API security tests
         working-directory: ./frontend
-        run: npm test
+        run: npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
+
+      - name: Verify Documentation Test Count Anti-Drift
+        run: node scripts/check-doc-counts.mjs --vitest-json frontend/vitest-report.json README.md PROJECT_DOCUMENTATION.md PROGRESS_TRACKER.md PROGRESS.md
 
       - name: Build Next.js application
         working-directory: ./frontend
