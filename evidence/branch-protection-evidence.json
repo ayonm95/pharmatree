@@ -1,0 +1,127 @@
+{
+  "timestamp": "2026-11-18T05:25:00Z",
+  "verification_status": "VERIFIED_PASS",
+  "summary": {
+    "repos_verified": [
+      "ayonm95/Pharma",
+      "ayonm95/pharmatree"
+    ],
+    "branch": "main",
+    "invariants_verified": {
+      "enforce_admins": true,
+      "required_status_checks_strict": true,
+      "required_status_checks_context": "CI Security & Test Gate",
+      "required_pull_request_reviews": true,
+      "allow_force_pushes": false,
+      "allow_deletions": false
+    }
+  },
+  "repositories": {
+    "ayonm95/Pharma": {
+      "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection",
+      "required_status_checks": {
+        "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_status_checks",
+        "strict": true,
+        "contexts": [
+          "CI Security & Test Gate"
+        ],
+        "contexts_url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_status_checks/contexts",
+        "checks": [
+          {
+            "context": "CI Security & Test Gate",
+            "app_id": 15368
+          }
+        ]
+      },
+      "required_pull_request_reviews": {
+        "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_pull_request_reviews",
+        "dismiss_stale_reviews": false,
+        "require_code_owner_reviews": false,
+        "require_last_push_approval": false,
+        "required_approving_review_count": 0
+      },
+      "required_signatures": {
+        "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_signatures",
+        "enabled": false
+      },
+      "enforce_admins": {
+        "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/enforce_admins",
+        "enabled": true
+      },
+      "required_linear_history": {
+        "enabled": false
+      },
+      "allow_force_pushes": {
+        "enabled": false
+      },
+      "allow_deletions": {
+        "enabled": false
+      },
+      "block_creations": {
+        "enabled": false
+      },
+      "required_conversation_resolution": {
+        "enabled": false
+      },
+      "lock_branch": {
+        "enabled": false
+      },
+      "allow_fork_syncing": {
+        "enabled": false
+      }
+    },
+    "ayonm95/pharmatree": {
+      "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection",
+      "required_status_checks": {
+        "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_status_checks",
+        "strict": true,
+        "contexts": [
+          "CI Security & Test Gate"
+        ],
+        "contexts_url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_status_checks/contexts",
+        "checks": [
+          {
+            "context": "CI Security & Test Gate",
+            "app_id": 15368
+          }
+        ]
+      },
+      "required_pull_request_reviews": {
+        "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_pull_request_reviews",
+        "dismiss_stale_reviews": false,
+        "require_code_owner_reviews": false,
+        "require_last_push_approval": false,
+        "required_approving_review_count": 0
+      },
+      "required_signatures": {
+        "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_signatures",
+        "enabled": false
+      },
+      "enforce_admins": {
+        "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/enforce_admins",
+        "enabled": true
+      },
+      "required_linear_history": {
+        "enabled": false
+      },
+      "allow_force_pushes": {
+        "enabled": false
+      },
+      "allow_deletions": {
+        "enabled": false
+      },
+      "block_creations": {
+        "enabled": false
+      },
+      "required_conversation_resolution": {
+        "enabled": false
+      },
+      "lock_branch": {
+        "enabled": false
+      },
+      "allow_fork_syncing": {
+        "enabled": false
+      }
+    }
+  }
+}

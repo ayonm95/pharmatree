@@ -166,6 +166,38 @@ pre {
   animation: shimmer 1.8s ease-in-out infinite;
 }
 
+@keyframes radarPulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.45);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 10px rgba(15, 118, 110, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
+  }
+}
+
+@keyframes syncShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.radar-pulse {
+  animation: radarPulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.sync-shimmer {
+  animation: syncShimmer 1.5s ease-in-out infinite;
+}
+
 /* Responsive Sidebar Rules */
 @media (max-width: 1023px) {
   .desktop-sidebar {

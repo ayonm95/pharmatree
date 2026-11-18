@@ -179,3 +179,83 @@ export function TransfersSkeleton() {
     </div>
   );
 }
+
+export function CreateTabSkeleton() {
+  return (
+    <div className="fade-in" style={{ maxWidth: "720px", display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
+      <Card padding="lg">
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginBottom: "var(--space-6)" }}>
+          <Skeleton width="40px" height="40px" borderRadius="var(--radius-control)" />
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Skeleton width="180px" height="20px" />
+            <Skeleton width="320px" height="14px" />
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: "var(--space-4)",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+              <Skeleton width="100px" height="12px" />
+              <Skeleton width="100%" height="44px" borderRadius="var(--radius-control)" />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+              <Skeleton width="80px" height="12px" />
+              <Skeleton width="100%" height="44px" borderRadius="var(--radius-control)" />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+            <Skeleton width="110px" height="12px" />
+            <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
+              {[1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} width="96px" height="32px" borderRadius="var(--radius-pill)" />
+              ))}
+            </div>
+          </div>
+
+          <div style={{ paddingTop: "var(--space-2)" }}>
+            <Skeleton width="180px" height="44px" borderRadius="var(--radius-control)" />
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export function AdminTabSkeleton() {
+  return (
+    <div className="fade-in" style={{ maxWidth: "720px", display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
+      <Card padding="lg">
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginBottom: "var(--space-6)" }}>
+          <Skeleton width="40px" height="40px" borderRadius="var(--radius-control)" />
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Skeleton width="210px" height="20px" />
+            <Skeleton width="340px" height="14px" />
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Skeleton width="140px" height="12px" />
+            <Skeleton width="100%" height="44px" borderRadius="var(--radius-control)" />
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Skeleton width="120px" height="12px" />
+            <Skeleton width="100%" height="44px" borderRadius="var(--radius-control)" />
+          </div>
+
+          <div style={{ paddingTop: "var(--space-2)" }}>
+            <Skeleton width="180px" height="44px" borderRadius="var(--radius-control)" />
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}

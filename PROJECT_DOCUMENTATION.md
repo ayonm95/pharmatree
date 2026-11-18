@@ -1,3 +1,4 @@
+<!-- test-counts: hardhat=93 vitest=687 pr=780 oracle=63 total=843 -->
 # PharmaTree Project Documentation
 ### Enterprise Technical Specification, Threat Model, Invariant Theorems & API Reference
 
@@ -602,28 +603,28 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **539 total automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
-- **PR Deterministic Suite**: **476 tests** (93 Hardhat smart contract & invariant tests + 383 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 31 test files; 379 passing + 4 skipped without local DB, 383 in CI with `postgres:16`).
+The monorepo features **843 total automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
+- **PR Deterministic Suite**: **780 tests** (93 Hardhat smart contract & invariant tests + 687 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 37 test files; 683 passing + 4 skipped without local DB, 687 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
 - **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`).
 - **Vercel Cloud Deployment Configuration**: Vercel operates using native zero-config Next.js framework detection (proven green in `801ae8d`). Build filtering can be optionally configured directly via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config. An optional reference script is provided in `scripts/vercel-ignore.sh`.
-- **Full Automated Suite**: **539 tests** (100% green).
+- **Full Automated Suite**: **843 tests** (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (383 tests across 31 test files; 379 passing + 4 skipped when no DB)
+# Run frontend deterministic PR test suite (687 tests across 37 test files; 683 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (476 tests; 100% green in CI)
+# Run full PR deterministic test suite across both packages (780 tests; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests; 539 total automated tests)
+# Run nightly Sepolia oracle suite (63 tests; 843 total automated tests)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run external uptime monitor probe against live production
