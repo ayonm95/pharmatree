@@ -1,0 +1,93 @@
+====================================================================
+      PharmaTree Uptime Monitor & Alerting Verification Proof       
+====================================================================
+Timestamp:       2026-11-18T05:25:30Z
+Workflow File:   .github/workflows/uptime-monitor.yml
+Probe Script:    scripts/monitor-uptime.py
+Investigator:    teamwork_worker_m3_1
+Milestone:       M3 (Alerting, Heartbeat & External Uptime Monitor)
+
+--------------------------------------------------------------------
+1. YAML SYNTAX & SPECIFICATION VALIDATION
+--------------------------------------------------------------------
+Command:
+node -e "
+const fs = require('fs');
+const jsyaml = require('js-yaml');
+const parsed = jsyaml.load(fs.readFileSync('.github/workflows/uptime-monitor.yml', 'utf8'));
+console.log('Parsed successfully. Top keys:', Object.keys(parsed));
+console.log('Permissions:', parsed.permissions);
+console.log('Concurrency:', parsed.concurrency);
+console.log('Job env:', parsed.jobs.probe.env);
+console.log('Steps count:', parsed.jobs.probe.steps.length);
+"
+
+Validation Output:
+Parsed successfully. Top keys: [ 'name', 'on', 'permissions', 'concurrency', 'jobs' ]
+Permissions: { contents: 'read', issues: 'write' }
+Concurrency: { group: 'uptime-monitor', cancel-in-progress: false }
+Job env: {
+  TARGET: "${{ inputs.target_url || 'https://pharmatree.vercel.app' }}",
+  HEARTBEAT_URL: '${{ secrets.HEARTBEAT_URL }}',
+  GH_TOKEN: '${{ github.token }}'
+}
+Steps count: 5
+
+Workflow Steps:
+  1. actions/checkout@v4
+  2. Run probes: python3 scripts/monitor-uptime.py "$TARGET"
+  3. Heartbeat (dead-man's switch): curl -fsS -m 10 --retry 3 "$HEARTBEAT_URL" > /dev/null (on success)
+  4. Close alert issue on recovery: gh issue close "$n" (on success)
+  5. Open or update alert issue: gh issue comment or gh issue create with label uptime-alert (on failure)
+
+--------------------------------------------------------------------
+2. NEGATIVE CONTROL EXECUTION (SIMULATED PRODUCTION OUTAGE)
+--------------------------------------------------------------------
+Target URL:      https://httpbin.org/status/500
+Expected Exit:   1 (Failure / Critical Alert)
+
+Command:
+python3 scripts/monitor-uptime.py https://httpbin.org/status/500
+
+Verbatim Execution Output:
+[2026-11-18T05:25:12.195263+00:00] Starting PharmaTree Uptime & Security Probe Suite for https://httpbin.org/status/500...
+[2026-11-18T05:25:12.195488+00:00] Probe 1: Testing readiness gate at https://httpbin.org/status/500/api/ready...
+[2026-11-18T05:25:12.954749+00:00] [WARN] First probe failed: /api/ready HTTP error 500: . Retrying in 5s to absorb Neon serverless cold start...
+[2026-11-18T05:25:18.729552+00:00] [FAIL] Probe 1 retry failed: /api/ready HTTP error 500: 
+[2026-11-18T05:25:18.729674+00:00] Probe 2: Testing unauthenticated POS sell at https://httpbin.org/status/500/api/pos/sell (body: {})...
+[2026-11-18T05:25:19.501137+00:00] [CRITICAL ALERT] /api/pos/sell returned HTTP 500: Fail-closed POS outage! Body: 
+[2026-11-18T05:25:19.501239+00:00] PROBE SUITE FAILED: Detected production health or security degradation.
+
+Exit Code: 1
+Result: PASS (Negative control confirmed: Probe 1 HTTP 500 caught with cold-start retry, Probe 2 caught critical fail-closed outage, probe suite exited with code 1, triggering GitHub Actions failure alert step).
+
+--------------------------------------------------------------------
+3. POSITIVE CONTROL EXECUTION (LIVE PRODUCTION HEALTH VERIFICATION)
+--------------------------------------------------------------------
+Target URL:      https://pharmatree.vercel.app
+Expected Exit:   0 (All Probes Passed)
+
+Command:
+python3 scripts/monitor-uptime.py https://pharmatree.vercel.app
+
+Verbatim Execution Output:
+[2026-11-18T05:25:24.599928+00:00] Starting PharmaTree Uptime & Security Probe Suite for https://pharmatree.vercel.app...
+[2026-11-18T05:25:24.600162+00:00] Probe 1: Testing readiness gate at https://pharmatree.vercel.app/api/ready...
+[2026-11-18T05:25:26.851430+00:00] [PASS] /api/ready healthy in 2251ms (SHA: 8c04d79531de3f9b1f958054a6de447810990f52)
+[2026-11-18T05:25:26.851480+00:00] Probe 2: Testing unauthenticated POS sell at https://pharmatree.vercel.app/api/pos/sell (body: {})...
+[2026-11-18T05:25:27.417684+00:00] [PASS] /api/pos/sell correctly returned HTTP 401 UNAUTHORIZED (MISSING_TENANT_KEY) in 566ms
+[2026-11-18T05:25:27.417729+00:00] ALL PROBES PASSED: Production is healthy, fail-closed rate limits active, and auth guards functional.
+
+Exit Code: 0
+Result: PASS (Positive control confirmed: Probe 1 returned HTTP 200 ready:true at live commit 8c04d79531de3f9b1f958054a6de447810990f52, Probe 2 verified fail-closed auth rejection with HTTP 401 MISSING_TENANT_KEY in 566ms, probe suite exited with code 0 in ~2.8s total).
+
+--------------------------------------------------------------------
+4. CONCLUSION & ALERTING GUARANTEES
+--------------------------------------------------------------------
+1. Manual Dispatches: workflow_dispatch target_url allows on-demand testing and negative controls without disrupting production.
+2. Dead-Man's Switch: Success step pings HEARTBEAT_URL with 10s timeout and 3 retries.
+3. Automated Alert Lifecycle:
+   - Upon probe failure: creates/updates GitHub issue with label uptime-alert linking directly to the failing GitHub Actions run ID.
+   - Upon recovery: automatically resolves and closes the open alert issue with the passing run URL.
+4. Concurrency Guard: uptime-monitor concurrency group prevents overlapping probe runs and duplicated alert issues.
+====================================================================

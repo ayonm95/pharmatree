@@ -1,0 +1,210 @@
+{
+  "units": [
+    {
+      "unitId": 1,
+      "name": "Amoxicillin 500mg",
+      "gtin": "00312345678906",
+      "lot": "LOT-2026-01",
+      "expiry": "2028-12-31",
+      "serial": "CD360DWJZHAXPCNRDVF7",
+      "serialHash": "0x797a283e8388e60a6adc5dd524e582121cc059bb23abae84b33e93de446b6eab",
+      "level": "IndividualItem",
+      "packagingLevel": 0,
+      "quantity": 50,
+      "status": 0,
+      "statusLabel": "Active",
+      "owner": "0x6537759a2283e32eE4048A5462D6D3A0A7A1b3A1",
+      "tamperSealStatus": "intact",
+      "verifier": "v2:b11a840d21963642bdec3eb6fcc1a509dc7ddc9c19006965a77d0018dde66bfe",
+      "scheme": 1,
+      "failedAttempts": 0
+    },
+    {
+      "unitId": 2,
+      "name": "Paracetamol 500mg",
+      "gtin": "00312345678913",
+      "lot": "LOT-2026-02",
+      "expiry": "2027-06-30",
+      "serial": "SGGJ9W55VG8HTN8N0NMM",
+      "serialHash": "0xdab6b94eb86d1135f4c964ca77eaefb6d7c53adc0303113d5195cdd2c7311d2f",
+      "level": "IndividualItem",
+      "packagingLevel": 0,
+      "quantity": 100,
+      "status": 1,
+      "statusLabel": "Sold",
+      "owner": "0x6537759a2283e32eE4048A5462D6D3A0A7A1b3A1",
+      "tamperSealStatus": "consumed",
+      "verifier": "v2:0f22b4a2464e8488e3018354e82aad5730ca3d4de9d85835e22f0459f3e63b63",
+      "scheme": 1,
+      "failedAttempts": 0
+    },
+    {
+      "unitId": 7,
+      "name": "Azithromycin 250mg",
+      "gtin": "00312345678975",
+      "lot": "LOT-2026-07",
+      "expiry": "2028-04-15",
+      "serial": "AZ771928401928374619",
+      "serialHash": "0x11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+      "level": "IndividualItem",
+      "packagingLevel": 0,
+      "quantity": 25,
+      "status": 0,
+      "statusLabel": "Active",
+      "owner": "0x6537759a2283e32eE4048A5462D6D3A0A7A1b3A1",
+      "tamperSealStatus": "intact",
+      "verifier": "v2:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+      "scheme": 1,
+      "failedAttempts": 0
+    },
+    {
+      "unitId": 11,
+      "name": "Ibuprofen 400mg (Recalled Batch)",
+      "gtin": "00312345678982",
+      "lot": "LOT-2026-RECALL",
+      "expiry": "2026-10-10",
+      "serial": "RC881928301928374610",
+      "serialHash": "0xaabbccddeeff11223344556677889900aabbccddeeff11223344556677889900",
+      "level": "IndividualItem",
+      "packagingLevel": 0,
+      "quantity": 200,
+      "status": 3,
+      "statusLabel": "Recalled",
+      "owner": "0x6537759a2283e32eE4048A5462D6D3A0A7A1b3A1",
+      "tamperSealStatus": "intact",
+      "verifier": "v2:fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321",
+      "scheme": 1,
+      "failedAttempts": 0
+    },
+    {
+      "unitId": 12,
+      "name": "Ciprofloxacin 500mg (Tamper Locked)",
+      "gtin": "00312345678999",
+      "lot": "LOT-2026-LOCK",
+      "expiry": "2028-01-01",
+      "serial": "LK991928301928374612",
+      "serialHash": "0x556677889900aabbccddeeff11223344556677889900aabbccddeeff11223344",
+      "level": "IndividualItem",
+      "packagingLevel": 0,
+      "quantity": 60,
+      "status": 0,
+      "statusLabel": "Active",
+      "owner": "0x6537759a2283e32eE4048A5462D6D3A0A7A1b3A1",
+      "tamperSealStatus": "locked",
+      "lockedUntil": 1794902000000,
+      "verifier": "v2:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+      "scheme": 1,
+      "failedAttempts": 3
+    }
+  ],
+  "auditResponses": {
+    "genuine": {
+      "unitId": 1,
+      "isAuthentic": true,
+      "overallVerdict": "100% Genuine (Verified Authentic)",
+      "tierBreakdown": {
+        "tier1_genesis": { "passed": true, "message": "Unit minted in Genesis batch" },
+        "tier2_antiReplay": { "passed": true, "message": "Unit is ACTIVE and unspent" },
+        "tier3_custody": { "passed": true, "message": "Custody chain intact from manufacturer" },
+        "tier4_integrity": { "passed": true, "message": "Cold chain and transit telemetry verified" },
+        "tier5_seal": { "passed": true, "message": "Tamper seal intact, zero failed attempts" }
+      }
+    },
+    "tamperLocked": {
+      "unitId": 12,
+      "isAuthentic": false,
+      "error": "UNIT_LOCKED",
+      "lockedUntil": 1794902000000,
+      "overallVerdict": "Tier 5 Failure (Tamper Seal Lockout)",
+      "tierBreakdown": {
+        "tier1_genesis": { "passed": true, "message": "Unit registered" },
+        "tier2_antiReplay": { "passed": true, "message": "Unit is active" },
+        "tier3_custody": { "passed": true, "message": "Custody verified" },
+        "tier4_integrity": { "passed": true, "message": "Transit intact" },
+        "tier5_seal": { "passed": false, "message": "Cooldown lockout active: 3 consecutive invalid scratch secrets" }
+      }
+    }
+  },
+  "sepoliaTransactions": {
+    "mockDispenseTx": {
+      "hash": "0x4b78c8a14b532982d63f03bcf7fa7425164d6dbfe0a911a37c043e742c8dcf62",
+      "blockNumber": 5829104,
+      "gasUsed": "142850",
+      "relayer": "0x6537759a2283e32eE4048A5462D6D3A0A7A1b3A1",
+      "status": 1,
+      "confirmations": 12
+    }
+  },
+  "crawlerChunks": {
+    "routes": ["/", "/verify", "/pos", "/inventory", "/create", "/admin", "/transfers"],
+    "cleanChunks": [
+      "/_next/static/chunks/app/page-01a2b3c4.js",
+      "/_next/static/chunks/app/pos/page-1234abcd.js",
+      "/_next/static/chunks/app/verify/page-5678ef01.js",
+      "/_next/static/chunks/app/inventory/page-9abcde23.js",
+      "/_next/static/chunks/app/create/page-4567f89a.js",
+      "/_next/static/chunks/app/admin/page-bcdef012.js",
+      "/_next/static/chunks/app/transfers/page-3456789b.js",
+      "/_next/static/chunks/main-app-cba98765.js",
+      "/_next/static/chunks/webpack-11223344.js",
+      "/_next/static/chunks/framework-55667788.js",
+      "/_next/static/chunks/fd9d1056-a1b2c3d4.js",
+      "/_next/static/chunks/215-e5f6a7b8.js",
+      "/_next/static/chunks/348-9c0d1e2f.js",
+      "/_next/static/chunks/492-3a4b5c6d.js",
+      "/_next/static/chunks/511-7e8f9a0b.js",
+      "/_next/static/chunks/632-1c2d3e4f.js",
+      "/_next/static/chunks/749-5a6b7c8d.js",
+      "/_next/static/chunks/804-9e0f1a2b.js",
+      "/_next/static/chunks/921-3c4d5e6f.js",
+      "/_next/static/chunks/990-7a8b9c0d.js",
+      "/_next/static/chunks/tokens-1e2f3a4b.js"
+    ],
+    "forbiddenTokens": [
+      "LEGACY_BARE_HASH",
+      "SEAL_SECRET",
+      "RELAYER_PRIVATE_KEY",
+      "READY_TOKEN",
+      "CLIENT_IP_SECRET",
+      "UPSTASH_REDIS_REST_TOKEN",
+      "KV_REST_API_TOKEN",
+      "DATABASE_URL",
+      "POSTGRES_URL",
+      "BEGIN RSA PRIVATE KEY",
+      "BEGIN EC PRIVATE KEY",
+      "BEGIN PRIVATE KEY"
+    ]
+  },
+  "uptimeScenarios": {
+    "healthy": {
+      "ready": true,
+      "commitSha": "8c04d79531de3f9b1f958054a6de447810990f52",
+      "redis": "ok",
+      "db": "ok"
+    },
+    "unauthenticatedPosSell": {
+      "status": 401,
+      "body": {
+        "error": "MISSING_TENANT_KEY",
+        "message": "Tenant authentication token header 'x-tenant-key' is missing"
+      }
+    },
+    "deadManHeartbeatUrl": "https://heartbeat.pharma.internal/ping/8c04d795"
+  },
+  "governance": {
+    "liveSha": "8c04d79531de3f9b1f958054a6de447810990f52",
+    "originCommit": "005a2d3",
+    "publicRepoCommit": "8c04d79",
+    "treeHash": "030b3280eb1b9cda867036b5bb8dd5ae3d9ea7a0",
+    "requiredStatusCheck": "CI Security & Test Gate",
+    "enforceAdmins": true
+  },
+  "docCounts": {
+    "hardhat": 93,
+    "vitest": 384,
+    "pr": 477,
+    "oracle": 63,
+    "total": 540,
+    "marker": "<!-- test-counts: hardhat=93 vitest=384 pr=477 oracle=63 total=540 -->"
+  }
+}

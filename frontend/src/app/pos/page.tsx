@@ -25,6 +25,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CopyableHash } from "@/components/ui/CopyableHash";
+import { PosInspectionSkeleton } from "@/components/pos/PosInspectionSkeleton";
+import { TransactionProgressModal } from "@/components/ui/TransactionProgressModal";
+import { NetworkSyncBar } from "@/components/ui/NetworkSyncBar";
 import { formatAddress } from "@/lib/format";
 import {
   Scan,
@@ -86,12 +89,181 @@ type VerificationResult = {
   tamperSealStatus?: "verified" | "unverified" | "invalid" | "consumed" | "locked";
   tamperSealMessage?: string;
   consumedAt?: string | null;
+  lockedUntil?: string | null;
+  sealResult?: {
+    valid: boolean;
+    state: string;
+    message?: string;
+    failedAttempts?: number;
+    lockedUntil?: string | null;
+  };
   scanRecord?: {
     scanCount: number;
     firstScanTime: number;
     lastScanTime: number;
   };
 };
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const win = window as any;
+  if (!win.__pharmaAudioCtx) {
+    const AudioContextClass = win.AudioContext || win.webkitAudioContext;
+    if (AudioContextClass) {
+      win.__pharmaAudioCtx = new AudioContextClass();
+    }
+  }
+  if (win.__pharmaAudioCtx && win.__pharmaAudioCtx.state === "suspended") {
+    win.__pharmaAudioCtx.resume().catch(() => {});
+  }
+  return win.__pharmaAudioCtx || null;
+}
+
+export function AudioAlertBanner({
+  onEnable,
+}: {
+  onEnable?: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="audio-alert-banner"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "var(--space-3) var(--space-4)",
+        backgroundColor: "var(--color-primary-subtle)",
+        border: "1px solid var(--color-primary-border)",
+        borderRadius: "var(--radius-control)",
+        marginBottom: "var(--space-4)",
+        fontSize: "var(--text-sm)",
+        color: "var(--color-primary-fg)",
+        gap: "var(--space-3)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+        <Volume2 size={18} style={{ color: "var(--color-primary)", flexShrink: 0 }} />
+        <span>
+          <strong>Audio Alerts Suspended:</strong> Modern browsers require user interaction before anti-counterfeit alarm sirens can sound.
+        </span>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        onClick={onEnable}
+        style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+      >
+        Enable Audio Alerts
+      </Button>
+    </div>
+  );
+}
+
+export function CameraViewfinderContainer({
+  children,
+  style,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      data-testid="camera-viewfinder-container"
+      style={{
+        aspectRatio: "4 / 3",
+        minHeight: "280px",
+        maxHeight: "360px",
+        width: "100%",
+        backgroundColor: "var(--color-bg-muted)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        position: "relative",
+        overflow: "hidden",
+        ...style,
+      }}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function LockoutCountdownTimer({
+  lockedUntil,
+  onExpire,
+}: {
+  lockedUntil?: string | null;
+  onExpire?: () => void;
+}) {
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
+    if (lockedUntil) {
+      const target = new Date(lockedUntil).getTime();
+      return Math.max(0, Math.floor((target - Date.now()) / 1000));
+    }
+    return 86400; // 24-hour default cooldown
+  });
+
+  useEffect(() => {
+    const target = lockedUntil ? new Date(lockedUntil).getTime() : Date.now() + 86400 * 1000;
+    let interval: NodeJS.Timeout | null = null;
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.floor((target - Date.now()) / 1000));
+      setRemainingSeconds(remaining);
+      if (remaining <= 0) {
+        if (interval) {
+          clearInterval(interval);
+          interval = null;
+        }
+        if (onExpire) onExpire();
+      }
+    };
+    updateRemaining();
+    if (Math.max(0, Math.floor((target - Date.now()) / 1000)) > 0) {
+      interval = setInterval(updateRemaining, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [lockedUntil, onExpire]);
+
+  const hours = Math.floor(remainingSeconds / 3600);
+  const minutes = Math.floor((remainingSeconds % 3600) / 60);
+  const seconds = remainingSeconds % 60;
+  const formatted = `${hours.toString().padStart(2, "0")}h ${minutes
+    .toString()
+    .padStart(2, "0")}m ${seconds.toString().padStart(2, "0")}s`;
+
+  return (
+    <div
+      role="timer"
+      aria-live="polite"
+      data-testid="lockout-countdown-timer"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "6px",
+        padding: "4px 10px",
+        backgroundColor: "var(--color-danger-subtle)",
+        border: "1px solid var(--color-danger-border)",
+        borderRadius: "var(--radius-control)",
+        color: "var(--color-danger-fg)",
+        fontSize: "var(--text-xs)",
+        fontWeight: 600,
+        marginTop: "var(--space-2)",
+      }}
+    >
+      <Clock size={14} style={{ color: "var(--color-danger-fg)", flexShrink: 0 }} />
+      <span>
+        {remainingSeconds > 0
+          ? `Lockout expires in: ${formatted}`
+          : "Lockout cooldown expired. Ready for re-verification."}
+      </span>
+    </div>
+  );
+}
 
 type ScanActivityItem = {
   id: string;
@@ -119,7 +291,41 @@ export default function VendorPosPage() {
   const [manualInput, setManualInput] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
   const [isDispensing, setIsDispensing] = useState(false);
+  const [dispenseStep, setDispenseStep] = useState<1 | 2 | 3 | 4>(1);
+  const [dispenseTxHash, setDispenseTxHash] = useState<string | undefined>(undefined);
+  const [dispenseError, setDispenseError] = useState<string | null>(null);
+  const [showDispenseModal, setShowDispenseModal] = useState(false);
   const [isLoggingIncident, setIsLoggingIncident] = useState(false);
+  const [audioSuspended, setAudioSuspended] = useState<boolean>(true);
+  const step3TimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === "running") {
+        setAudioSuspended(false);
+      }
+    }
+    return () => {
+      if (step3TimerRef.current) {
+        clearTimeout(step3TimerRef.current);
+        step3TimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleEnableAudio = async () => {
+    try {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === "suspended") {
+        await ctx.resume();
+      }
+      playClickSound();
+    } catch (err) {
+      console.warn("Failed to resume AudioContext:", err);
+    }
+    setAudioSuspended(false);
+  };
 
   // Verification & Product Inspection state
   const [currentVerification, setCurrentVerification] = useState<VerificationResult | null>(null);
@@ -472,9 +678,17 @@ export default function VendorPosPage() {
     if (isDispensing || dispenseInFlightRef.current) return;
     if (!confirmEnabled) return;
 
+    if (step3TimerRef.current) {
+      clearTimeout(step3TimerRef.current);
+      step3TimerRef.current = null;
+    }
+    setDispenseError(null);
     dispenseInFlightRef.current = true;
     const unitId = currentVerification.unit.id;
     setIsDispensing(true);
+    setDispenseStep(1); // Step 1: Locking Inventory Unit
+    setDispenseTxHash(undefined);
+    setShowDispenseModal(true);
 
     try {
       const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
@@ -500,6 +714,13 @@ export default function VendorPosPage() {
         (currentVerification?.unit as any)?.serial ||
         (typeof window !== "undefined" ? getKnownSerial(unitId) : undefined) ||
         undefined;
+
+      // Transition to Step 2: Submitting Gasless Relayed Transaction
+      setDispenseStep(2);
+      step3TimerRef.current = setTimeout(() => {
+        // Transition to Step 3: Waiting for Sepolia Finality (~12s)
+        setDispenseStep(3);
+      }, 1000);
 
       while (true) {
         res = await fetch("/api/pos/sell", {
@@ -538,7 +759,14 @@ export default function VendorPosPage() {
         break;
       }
 
+      if (step3TimerRef.current) {
+        clearTimeout(step3TimerRef.current);
+        step3TimerRef.current = null;
+      }
+      if (data?.txHash) setDispenseTxHash(data.txHash);
+
       if (data.success) {
+        setDispenseStep(4); // Step 4: Synchronizing Neon Ledger & Local State
         if (soundEnabled) playDispensedSuccess();
         triggerHaptic([100, 50, 150]);
 
@@ -586,6 +814,7 @@ export default function VendorPosPage() {
           ...prev,
         ]);
       } else if (data.requiresClientSigning && (window as any).ethereum) {
+        setDispenseStep(2);
         const provider = new ethers.BrowserProvider((window as any).ethereum);
         const signer = await provider.getSigner();
         const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, signer);
@@ -601,12 +830,15 @@ export default function VendorPosPage() {
           const childSerialHash = ethers.keccak256(ethers.toUtf8Bytes(generatedChildSerial));
           tx = await contract.sellQuantityWithSerialHash(unitId, dispenseQty, childSerialHash);
         }
+        if (tx?.hash) setDispenseTxHash(tx.hash);
+        setDispenseStep(3);
         const receipt = await tx.wait(1);
 
         if (receipt?.status !== 1) {
           throw new Error("Dispense transaction reverted on-chain");
         }
 
+        setDispenseStep(4);
         if (soundEnabled) playDispensedSuccess();
         setDispenseResult({
           txHash: tx.hash,
@@ -618,20 +850,27 @@ export default function VendorPosPage() {
           isMined: receipt.status === 1,
         });
       } else {
-        if (data.error === "IN_TRANSIT_PENDING_ACCEPTANCE") {
-          alert(`ℹ️ Unit In Transit\n\n${data.message}`);
-        } else if (data.error === "REJECTED_QUARANTINE") {
-          alert(`⚠️ Unit Quarantined\n\n${data.message}`);
-        } else {
-          alert(data.message || "Failed to dispense unit.");
-          if (soundEnabled) playSirenAlarm();
-        }
+        const errorMsg =
+          data?.error === "IN_TRANSIT_PENDING_ACCEPTANCE"
+            ? `Unit In Transit: ${data.message || "Unit transfer pending acceptance"}`
+            : data?.error === "REJECTED_QUARANTINE"
+            ? `Sale Blocked: Unit Quarantined. ${data.message || "Packaging integrity failure"}`
+            : data?.message || data?.error || "Failed to dispense unit.";
+        setDispenseError(errorMsg);
+        if (soundEnabled) playSirenAlarm();
+        triggerHaptic([300, 100, 300]);
       }
     } catch (err: any) {
       console.error("Dispensing error:", err);
-      alert(err.reason || err.message || "Dispensing transaction failed.");
+      const errorMsg = err.reason || err.message || "Dispensing transaction failed.";
+      setDispenseError(errorMsg);
       if (soundEnabled) playSirenAlarm();
+      triggerHaptic([300, 100, 300]);
     } finally {
+      if (step3TimerRef.current) {
+        clearTimeout(step3TimerRef.current);
+        step3TimerRef.current = null;
+      }
       setIsDispensing(false);
       dispenseInFlightRef.current = false;
     }
@@ -814,6 +1053,7 @@ export default function VendorPosPage() {
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--color-bg-page)" }}>
+      <NetworkSyncBar active={isVerifying || isDispensing || Boolean(chainLoading)} />
       {/* Unified App Header */}
       <header
         style={{
@@ -957,6 +1197,10 @@ export default function VendorPosPage() {
             gap: "var(--space-6)",
           }}
         >
+          {soundEnabled && audioSuspended && (
+            <AudioAlertBanner onEnable={handleEnableAudio} />
+          )}
+
           {/* Top Status Indicators (Card row) */}
           <section
             style={{
@@ -1094,20 +1338,19 @@ export default function VendorPosPage() {
                 </div>
 
                 {/* Viewport */}
-                <div
-                  style={{
-                    minHeight: "260px",
-                    backgroundColor: "var(--color-bg-muted)",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    position: "relative",
-                  }}
-                >
+                <CameraViewfinderContainer>
                   {cameraActive ? (
                     <>
-                      <div id="pos-camera-viewfinder" style={{ width: "100%", height: "100%", minHeight: "260px" }} />
+                      <div
+                        id="pos-camera-viewfinder"
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          minHeight: "260px",
+                          aspectRatio: "4 / 3",
+                          maxHeight: "360px",
+                        }}
+                      />
                       {cameraLoading && (
                         <div style={{ position: "absolute", color: "var(--color-text-muted)", fontSize: "var(--text-sm)" }}>
                           Initializing optical camera stream...
@@ -1169,7 +1412,7 @@ export default function VendorPosPage() {
                       {cameraError}
                     </div>
                   )}
-                </div>
+                </CameraViewfinderContainer>
               </Card>
 
               {/* Manual Input & Simulation Presets */}
@@ -1219,26 +1462,7 @@ export default function VendorPosPage() {
             {/* ================= RIGHT COLUMN: PRODUCT INSPECTION & AUDIT ================= */}
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
               {isVerifying ? (
-                <Card padding="lg" style={{ textAlign: "center" }}>
-                  <div
-                    style={{
-                      width: "40px",
-                      height: "40px",
-                      borderRadius: "var(--radius-pill)",
-                      border: "3px solid var(--color-primary)",
-                      borderTopColor: "transparent",
-                      animation: "spin 0.8s linear infinite",
-                      margin: "0 auto var(--space-4)",
-                    }}
-                  />
-                  <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-                  <h3 style={{ margin: "0 0 var(--space-1)", fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-main)" }}>
-                    Auditing On-Chain Provenance...
-                  </h3>
-                  <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-                    Querying multi-provider Sepolia RPC failover circuit breaker &amp; scan frequency registry.
-                  </p>
-                </Card>
+                <PosInspectionSkeleton />
               ) : currentVerification ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
                   {/* SYSTEM / NETWORK ISSUE NOTICE */}
@@ -1757,9 +1981,14 @@ export default function VendorPosPage() {
                                     ✓ Packaging tamper seal was already authenticated on {currentVerification.consumedAt ? new Date(currentVerification.consumedAt).toLocaleDateString() : "prior inspection"}. Stock is verified genuine.
                                   </p>
                                 ) : currentVerification.tamperSealStatus === "locked" ? (
-                                  <p style={{ margin: "0", fontSize: "11px", color: "var(--color-danger)" }}>
-                                    ⚠️ Cooldown lock active due to repeated invalid guesses. Unit cannot be validated offline until lockout expires or manufacturer resets it.
-                                  </p>
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+                                    <p style={{ margin: "0", fontSize: "11px", color: "var(--color-danger)" }}>
+                                      ⚠️ Cooldown lock active due to repeated invalid guesses. Unit cannot be validated offline until lockout expires or manufacturer resets it.
+                                    </p>
+                                    <LockoutCountdownTimer
+                                      lockedUntil={currentVerification.lockedUntil || currentVerification.sealResult?.lockedUntil}
+                                    />
+                                  </div>
                                 ) : (
                                   <>
                                     <p style={{ margin: "0 0 6px", fontSize: "11px", color: "var(--color-text-muted)" }}>
@@ -2234,6 +2463,18 @@ export default function VendorPosPage() {
           </div>
         </main>
       </div>
+
+      {/* Transaction Progress Stepper covering the 12-second Sepolia transaction wait */}
+      <TransactionProgressModal
+        isOpen={showDispenseModal}
+        currentStep={dispenseStep}
+        txHash={dispenseTxHash}
+        error={dispenseError}
+        onClose={() => {
+          setShowDispenseModal(false);
+          setDispenseError(null);
+        }}
+      />
     </div>
   );
 }

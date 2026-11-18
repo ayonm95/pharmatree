@@ -93,6 +93,138 @@ type ScanRecord = {
   isFirstScan: boolean;
 };
 
+function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const win = window as any;
+  if (!win.__pharmaAudioCtx) {
+    const AudioContextClass = win.AudioContext || win.webkitAudioContext;
+    if (AudioContextClass) {
+      win.__pharmaAudioCtx = new AudioContextClass();
+    }
+  }
+  if (win.__pharmaAudioCtx && win.__pharmaAudioCtx.state === "suspended") {
+    win.__pharmaAudioCtx.resume().catch(() => {});
+  }
+  return win.__pharmaAudioCtx || null;
+}
+
+export function AudioAlertBanner({
+  onEnable,
+}: {
+  onEnable?: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="audio-alert-banner"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "var(--space-3) var(--space-4)",
+        backgroundColor: "var(--color-primary-subtle)",
+        border: "1px solid var(--color-primary-border)",
+        borderRadius: "var(--radius-control)",
+        marginBottom: "var(--space-4)",
+        fontSize: "var(--text-sm)",
+        color: "var(--color-primary-fg)",
+        gap: "var(--space-3)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+        <Volume2 size={18} style={{ color: "var(--color-primary)", flexShrink: 0 }} />
+        <span>
+          <strong>Audio Alerts Suspended:</strong> Modern browsers require user interaction before anti-counterfeit alarm sirens can sound.
+        </span>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        onClick={onEnable}
+        style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+      >
+        Enable Audio Alerts
+      </Button>
+    </div>
+  );
+}
+
+export function LockoutCountdownTimer({
+  lockedUntil,
+  onExpire,
+}: {
+  lockedUntil?: string | null;
+  onExpire?: () => void;
+}) {
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
+    if (lockedUntil) {
+      const target = new Date(lockedUntil).getTime();
+      return Math.max(0, Math.floor((target - Date.now()) / 1000));
+    }
+    return 86400; // 24-hour default cooldown
+  });
+
+  useEffect(() => {
+    const target = lockedUntil ? new Date(lockedUntil).getTime() : Date.now() + 86400 * 1000;
+    let interval: NodeJS.Timeout | null = null;
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.floor((target - Date.now()) / 1000));
+      setRemainingSeconds(remaining);
+      if (remaining <= 0) {
+        if (interval) {
+          clearInterval(interval);
+          interval = null;
+        }
+        if (onExpire) onExpire();
+      }
+    };
+    updateRemaining();
+    if (Math.max(0, Math.floor((target - Date.now()) / 1000)) > 0) {
+      interval = setInterval(updateRemaining, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [lockedUntil, onExpire]);
+
+  const hours = Math.floor(remainingSeconds / 3600);
+  const minutes = Math.floor((remainingSeconds % 3600) / 60);
+  const seconds = remainingSeconds % 60;
+  const formatted = `${hours.toString().padStart(2, "0")}h ${minutes
+    .toString()
+    .padStart(2, "0")}m ${seconds.toString().padStart(2, "0")}s`;
+
+  return (
+    <div
+      role="timer"
+      aria-live="polite"
+      data-testid="lockout-countdown-timer"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "6px",
+        padding: "4px 10px",
+        backgroundColor: "var(--color-danger-subtle)",
+        border: "1px solid var(--color-danger-border)",
+        borderRadius: "var(--radius-control)",
+        color: "var(--color-danger-fg)",
+        fontSize: "var(--text-xs)",
+        fontWeight: 600,
+        marginTop: "var(--space-2)",
+      }}
+    >
+      <Clock size={14} style={{ color: "var(--color-danger-fg)", flexShrink: 0 }} />
+      <span>
+        {remainingSeconds > 0
+          ? `Lockout expires in: ${formatted}`
+          : "Lockout cooldown expired. Ready for re-verification."}
+      </span>
+    </div>
+  );
+}
+
 function VerifyContent() {
   const searchParams = useSearchParams();
   const initialId = searchParams.get("id") || searchParams.get("unitId") || "1";
@@ -111,8 +243,10 @@ function VerifyContent() {
   const [scratchInput, setScratchInput] = useState("");
   const [sealStatus, setSealStatus] = useState<"unverified" | "verified" | "consumed" | "invalid" | "locked" | "unavailable" | "not_provisioned">("unverified");
   const [sealMessage, setSealMessage] = useState<string | null>(null);
+  const [sealLockedUntil, setSealLockedUntil] = useState<string | null>(null);
   const [sealVerifying, setSealVerifying] = useState(false);
   const [sealStoreDegraded, setSealStoreDegraded] = useState(false);
+  const [audioSuspended, setAudioSuspended] = useState<boolean>(true);
 
   // Role-adaptive wallet & sound state
   const [account, setAccount] = useState<string | null>(null);
@@ -124,6 +258,28 @@ function VerifyContent() {
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === "running") {
+        setAudioSuspended(false);
+      }
+    }
+  }, []);
+
+  const handleEnableAudio = async () => {
+    try {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === "suspended") {
+        await ctx.resume();
+      }
+      playBeepSuccess();
+    } catch (err) {
+      console.warn("Failed to resume AudioContext:", err);
+    }
+    setAudioSuspended(false);
+  };
 
   // Auto-detect connected wallet for role-adaptive view
   useEffect(() => {
@@ -440,6 +596,7 @@ function VerifyContent() {
               setSealMessage("✓ Security scratch seal verified authentic against manufacturer cryptographic HMAC.");
             } else if (vData.tamperSealStatus === "locked") {
               setSealStatus("locked");
+              setSealLockedUntil(vData.lockedUntil || vData.sealResult?.lockedUntil || null);
               setSealMessage("Tamper seal is locked due to multiple failed verification attempts.");
             }
           }
@@ -714,6 +871,7 @@ function VerifyContent() {
           if (soundEnabledRef.current) playBeepSuccess();
         } else if (data.tamperSealStatus === "locked") {
           setSealStatus("locked");
+          setSealLockedUntil(data.lockedUntil || data.sealResult?.lockedUntil || null);
           setSealMessage("Tamper seal is locked due to multiple failed verification attempts.");
           if (soundEnabledRef.current) playSirenAlarm();
         } else {
@@ -1010,6 +1168,10 @@ function VerifyContent() {
           gap: "var(--space-6)",
         }}
       >
+        {soundEnabled && audioSuspended && (
+          <AudioAlertBanner onEnable={handleEnableAudio} />
+        )}
+
         {/* Search Header */}
         <section style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "var(--space-3)" }}>
           <h1 style={{ margin: 0, fontSize: "var(--text-2xl)", fontWeight: 800, color: "var(--color-text-main)", letterSpacing: "-0.02em" }}>
@@ -1228,6 +1390,11 @@ function VerifyContent() {
                   <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>
                     {verdict.description}
                   </p>
+                  {sealStatus === "locked" && (
+                    <div style={{ marginTop: "var(--space-2)" }}>
+                      <LockoutCountdownTimer lockedUntil={sealLockedUntil} />
+                    </div>
+                  )}
                 </div>
               </div>
             </Card>
@@ -1445,6 +1612,12 @@ function VerifyContent() {
                       }}
                     >
                       {sealMessage}
+                    </div>
+                  )}
+
+                  {sealStatus === "locked" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+                      <LockoutCountdownTimer lockedUntil={sealLockedUntil} />
                     </div>
                   )}
 

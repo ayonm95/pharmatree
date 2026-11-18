@@ -1,0 +1,27 @@
+====================================================================
+          PharmaTree Production Smoke Verification Probe            
+====================================================================
+Target Base URL: https://pharmatree.vercel.app
+Ready Token:     [NOT PROVIDED] (testing unauthenticated paths)
+Expected SHA:    8c04d79531de3f9b1f958054a6de447810990f52
+Timestamp:       2026-11-18T05:24:18Z
+
+[INFO] 1/5 Probing /api/health (HTTP 200 & Zero Diagnostic Leakage)...
+[PASS] /api/health returned HTTP 200 with zero unauthenticated diagnostic leakage
+[INFO] 2/5 Probing /api/ready (Readiness Gate & Diagnostic Isolation)...
+[PASS] Stage A (Public Gate): /api/ready returned HTTP 200 (ready: true, commitSha: 8c04d79531de3f9b1f958054a6de447810990f52, zero telemetry leakage)
+[INFO] Stage B skipped: READY_TOKEN not provided (pass as second argument or READY_TOKEN env)
+[INFO] 3/5 Probing /api/units (Packaging Serial Masking)...
+[PASS] /api/units returned HTTP 200 with masked/omitted packaging serials across 14 unit(s)
+[INFO] 4/5 Probing /api/pos/sell (Unauthenticated POST -> 401 UNAUTHORIZED)...
+[PASS] /api/pos/sell correctly rejected unauthenticated request with HTTP 401 UNAUTHORIZED (MISSING_TENANT_KEY)
+[INFO] 5/5 Probing /api/pos/verify (Nonexistent Unit Uniform 404 UNIT_NOT_FOUND)...
+[PASS] /api/pos/verify returned uniform HTTP 404 UNIT_NOT_FOUND for nonexistent unit
+
+--------------------------------------------------------------------
+Production Smoke Verification Summary:
+  Passed: 5/5
+  Failed: 0/5
+--------------------------------------------------------------------
+✓ ALL 5 PRODUCTION SMOKE CHECKS PASSED SUCCESSFULLY.
+

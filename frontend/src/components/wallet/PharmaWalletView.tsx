@@ -19,13 +19,18 @@ import { NotificationsModal } from "./modals/NotificationsModal";
 import { formatAddress } from "@/lib/format";
 import { Bell, Menu, Wallet, AlertTriangle, Plus } from "lucide-react";
 
-import { OverviewSkeleton, InventorySkeleton, TransfersSkeleton } from "./TabSkeletons";
+import { OverviewSkeleton, InventorySkeleton, TransfersSkeleton, CreateTabSkeleton, AdminTabSkeleton } from "./TabSkeletons";
+import { NetworkSyncBar } from "@/components/ui/NetworkSyncBar";
 
 const OverviewTab = dynamic(() => import("./tabs/OverviewTab").then((m) => m.OverviewTab), {
   loading: () => <OverviewSkeleton />,
 });
-const CreateTab = dynamic(() => import("./tabs/CreateTab").then((m) => m.CreateTab));
-const AdminTab = dynamic(() => import("./tabs/AdminTab").then((m) => m.AdminTab));
+const CreateTab = dynamic(() => import("./tabs/CreateTab").then((m) => m.CreateTab), {
+  loading: () => <CreateTabSkeleton />,
+});
+const AdminTab = dynamic(() => import("./tabs/AdminTab").then((m) => m.AdminTab), {
+  loading: () => <AdminTabSkeleton />,
+});
 const TransfersTab = dynamic(() => import("./tabs/TransfersTab").then((m) => m.TransfersTab), {
   loading: () => <TransfersSkeleton />,
 });
@@ -64,6 +69,7 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--color-bg-page)" }}>
+      <NetworkSyncBar active={Boolean(isDataLoading || chainLoading)} />
       <header style={{ height: "64px", borderBottom: "1px solid var(--color-border-default)", backgroundColor: "var(--color-bg-surface)", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 var(--space-4)", position: "sticky", top: 0, zIndex: "var(--z-sticky)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
           <button type="button" className="mobile-nav-toggle" onClick={() => setMobileNavOpen(true)} aria-label="Open menu" style={{ minWidth: "44px", minHeight: "44px", display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-control)", cursor: "pointer", color: "var(--color-text-main)" }}>
@@ -153,8 +159,8 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
           )}
 
           {mode === "overview" && (isDataLoading && units.length === 0 ? <OverviewSkeleton /> : <OverviewTab account={account} units={units} role={role} isAdmin={isAdmin} canCreateUnit={canCreate} />)}
-          {mode === "create" && <CreateTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onCreateMedicine={actions.createMedicine} onConnectWallet={handleConnectWallet} />}
-          {mode === "admin" && <AdminTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onAssignRole={actions.assignRole} onConnectWallet={handleConnectWallet} />}
+          {mode === "create" && (isDataLoading && !account ? <CreateTabSkeleton /> : <CreateTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onCreateMedicine={actions.createMedicine} onConnectWallet={handleConnectWallet} />)}
+          {mode === "admin" && (isDataLoading && !account ? <AdminTabSkeleton /> : <AdminTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onAssignRole={actions.assignRole} onConnectWallet={handleConnectWallet} />)}
           {mode === "transfers" && (isDataLoading && units.length === 0 ? <TransfersSkeleton /> : <TransfersTab account={account} role={role} isAdmin={isAdmin} availableStockUnits={availableStockUnits} pendingTransferUnits={pendingTransferUnits} history={history} units={units} loading={actions.loading} onInitiateTransfer={actions.initiateTransfer} onMarkAsSold={actions.markAsSold} onAcceptTransfer={actions.acceptTransfer} onRejectTransfer={actions.rejectTransfer} onSelectUnitDetail={setModalUnit} />)}
           {mode === "inventory" && (isDataLoading && units.length === 0 ? <InventorySkeleton /> : <InventoryTab account={account} units={units} history={history} role={role} isAdmin={isAdmin} onOpenQr={setQrUnit} onSelectUnitDetail={setModalUnit} onReclaim={actions.reclaimUnit} />)}
         </main>

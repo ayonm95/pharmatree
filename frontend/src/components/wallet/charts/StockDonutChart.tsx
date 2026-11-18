@@ -19,6 +19,11 @@ export function StockDonutChart({
   const activePct = total > 0 ? (activeCount / total) * 100 : 0;
   const pendingPct = total > 0 ? (pendingCount / total) * 100 : 0;
 
+  const svgTransitionStyle: React.CSSProperties = {
+    transition:
+      "stroke-dasharray 600ms cubic-bezier(0.16, 1, 0.3, 1), stroke-dashoffset 600ms cubic-bezier(0.16, 1, 0.3, 1), opacity 300ms ease",
+  };
+
   return (
     <div
       style={{
@@ -45,26 +50,30 @@ export function StockDonutChart({
           strokeWidth="4"
         />
         {/* Layer 2: Pending Transfers (Warning) */}
-        {pendingPct > 0 && (
-          <path
-            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-            fill="none"
-            stroke="var(--color-warning-fg)"
-            strokeWidth="4"
-            strokeDasharray={`${pendingPct + activePct}, 100`}
-            strokeDashoffset={-activePct}
-          />
-        )}
+        <path
+          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+          fill="none"
+          stroke="var(--color-warning-fg)"
+          strokeWidth="4"
+          strokeDasharray={`${pendingPct + activePct}, 100`}
+          strokeDashoffset={-activePct}
+          style={{
+            ...svgTransitionStyle,
+            opacity: pendingPct > 0 ? 1 : 0,
+          }}
+        />
         {/* Layer 1: Active Units (Primary Teal) */}
-        {activePct > 0 && (
-          <path
-            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-            fill="none"
-            stroke="var(--color-primary)"
-            strokeWidth="4"
-            strokeDasharray={`${activePct}, 100`}
-          />
-        )}
+        <path
+          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+          fill="none"
+          stroke="var(--color-primary)"
+          strokeWidth="4"
+          strokeDasharray={`${activePct}, 100`}
+          style={{
+            ...svgTransitionStyle,
+            opacity: activePct > 0 ? 1 : 0,
+          }}
+        />
       </svg>
       {/* Center Percentage Display */}
       <span
