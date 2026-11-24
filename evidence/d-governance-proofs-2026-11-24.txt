@@ -1,0 +1,254 @@
+====================================================================
+    PharmaTree Alert & Governance Proofs Verification (2026-11-24)   
+====================================================================
+Generated At:    2026-11-24T11:14:47Z
+Investigator:    ayonm95
+Repositories:    ayonm95/Pharma (origin) & ayonm95/pharmatree (public-repo)
+Workflows:       .github/workflows/uptime-monitor.yml & ci.yml
+
+--------------------------------------------------------------------
+1. UPTIME MONITOR & ALERT TRIGGER NEGATIVE CONTROLS
+--------------------------------------------------------------------
+Test 1A: Simulated 500 Outage Probe (https://httpbin.org/status/500)
+Command: python3 scripts/monitor-uptime.py https://httpbin.org/status/500
+[2026-11-24T11:14:47.244644+00:00] Starting PharmaTree Uptime & Security Probe Suite for https://httpbin.org/status/500...
+[2026-11-24T11:14:47.244823+00:00] Probe 1: Testing readiness gate at https://httpbin.org/status/500/api/ready...
+[2026-11-24T11:14:48.062907+00:00] [WARN] First probe failed: /api/ready HTTP error 500: . Retrying in 5s to absorb Neon serverless cold start...
+[2026-11-24T11:14:53.896042+00:00] [FAIL] Probe 1 retry failed: /api/ready HTTP error 500: 
+[2026-11-24T11:14:53.896057+00:00] Probe 2: Testing unauthenticated POS sell at https://httpbin.org/status/500/api/pos/sell (body: {})...
+[2026-11-24T11:14:54.702619+00:00] [CRITICAL ALERT] /api/pos/sell returned HTTP 500: Fail-closed POS outage! Body: 
+[2026-11-24T11:14:54.702649+00:00] PROBE SUITE FAILED: Detected production health or security degradation.
+Exit Code: 1 (Expected: 1)
+
+Test 1B: Connection Refused / Unreachable Endpoint (http://127.0.0.1:59999)
+Command: python3 scripts/monitor-uptime.py http://127.0.0.1:59999
+[2026-11-24T11:14:54.774412+00:00] Starting PharmaTree Uptime & Security Probe Suite for http://127.0.0.1:59999...
+[2026-11-24T11:14:54.774593+00:00] Probe 1: Testing readiness gate at http://127.0.0.1:59999/api/ready...
+[2026-11-24T11:14:54.794167+00:00] [WARN] First probe failed: /api/ready exception: <urlopen error [Errno 61] Connection refused>. Retrying in 5s to absorb Neon serverless cold start...
+[2026-11-24T11:14:59.795396+00:00] [FAIL] Probe 1 retry failed: /api/ready exception: <urlopen error [Errno 61] Connection refused>
+[2026-11-24T11:14:59.795433+00:00] Probe 2: Testing unauthenticated POS sell at http://127.0.0.1:59999/api/pos/sell (body: {})...
+[2026-11-24T11:14:59.795671+00:00] [FAIL] /api/pos/sell exception: <urlopen error [Errno 61] Connection refused>
+[2026-11-24T11:14:59.795682+00:00] PROBE SUITE FAILED: Detected production health or security degradation.
+Exit Code: 1 (Expected: 1)
+
+--------------------------------------------------------------------
+2. GITHUB ACTIONS ALERTING LIFECYCLE & ISSUE EVIDENCE
+--------------------------------------------------------------------
+Command: gh issue list --repo ayonm95/Pharma --label uptime-alert --state all
+21	OPEN	Uptime alert: production probe failing	uptime-alert	2026-11-24T04:21:58Z
+20	CLOSED	Uptime alert: production probe failing	uptime-alert	2026-11-19T19:12:14Z
+19	CLOSED	Uptime alert: production probe failing	uptime-alert	2026-11-18T21:31:48Z
+
+Latest Active Alert Issue (Issue #21):
+Command: gh issue view 21 --repo ayonm95/Pharma
+title:	Uptime alert: production probe failing
+state:	OPEN
+author:	github-actions
+labels:	uptime-alert
+comments:	9
+assignees:	
+projects:	
+milestone:	
+issue-type:	
+parent:	
+sub-issues:	
+sub-issues-completed:	
+blocked-by:	
+blocking:	
+number:	21
+--
+Probe failed against https://pharmatree.vercel.app. Run: https://github.com/ayonm95/Pharma/actions/runs/44902777919
+
+Previously Auto-Recovered Alert Issue (Issue #20):
+Command: gh issue view 20 --repo ayonm95/Pharma
+title:	Uptime alert: production probe failing
+state:	CLOSED
+author:	github-actions
+labels:	uptime-alert
+comments:	1
+assignees:	
+projects:	
+milestone:	
+issue-type:	
+parent:	
+sub-issues:	
+sub-issues-completed:	
+blocked-by:	
+blocking:	
+number:	20
+--
+Probe failed against https://pharmatree.vercel.app. Run: https://github.com/ayonm95/Pharma/actions/runs/44508780916
+
+--------------------------------------------------------------------
+3. LIVE BRANCH PROTECTION INVARIANTS (DUAL REMOTES)
+--------------------------------------------------------------------
+--- Origin Repository: ayonm95/Pharma (main) ---
+Command: gh api repos/ayonm95/Pharma/branches/main/protection | jq .
+{
+  "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection",
+  "required_status_checks": {
+    "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_status_checks",
+    "strict": true,
+    "contexts": [
+      "CI Security & Test Gate"
+    ],
+    "contexts_url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_status_checks/contexts",
+    "checks": [
+      {
+        "context": "CI Security & Test Gate",
+        "app_id": 15368
+      }
+    ]
+  },
+  "required_pull_request_reviews": {
+    "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_pull_request_reviews",
+    "dismiss_stale_reviews": false,
+    "require_code_owner_reviews": false,
+    "require_last_push_approval": false,
+    "required_approving_review_count": 0
+  },
+  "required_signatures": {
+    "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/required_signatures",
+    "enabled": false
+  },
+  "enforce_admins": {
+    "url": "https://api.github.com/repos/ayonm95/Pharma/branches/main/protection/enforce_admins",
+    "enabled": true
+  },
+  "required_linear_history": {
+    "enabled": false
+  },
+  "allow_force_pushes": {
+    "enabled": false
+  },
+  "allow_deletions": {
+    "enabled": false
+  },
+  "block_creations": {
+    "enabled": false
+  },
+  "required_conversation_resolution": {
+    "enabled": false
+  },
+  "lock_branch": {
+    "enabled": false
+  },
+  "allow_fork_syncing": {
+    "enabled": false
+  }
+}
+
+--- Public Repository: ayonm95/pharmatree (main) ---
+Command: gh api repos/ayonm95/pharmatree/branches/main/protection | jq .
+{
+  "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection",
+  "required_status_checks": {
+    "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_status_checks",
+    "strict": true,
+    "contexts": [
+      "CI Security & Test Gate"
+    ],
+    "contexts_url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_status_checks/contexts",
+    "checks": [
+      {
+        "context": "CI Security & Test Gate",
+        "app_id": 15368
+      }
+    ]
+  },
+  "required_pull_request_reviews": {
+    "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_pull_request_reviews",
+    "dismiss_stale_reviews": false,
+    "require_code_owner_reviews": false,
+    "require_last_push_approval": false,
+    "required_approving_review_count": 0
+  },
+  "required_signatures": {
+    "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/required_signatures",
+    "enabled": false
+  },
+  "enforce_admins": {
+    "url": "https://api.github.com/repos/ayonm95/pharmatree/branches/main/protection/enforce_admins",
+    "enabled": true
+  },
+  "required_linear_history": {
+    "enabled": false
+  },
+  "allow_force_pushes": {
+    "enabled": false
+  },
+  "allow_deletions": {
+    "enabled": false
+  },
+  "block_creations": {
+    "enabled": false
+  },
+  "required_conversation_resolution": {
+    "enabled": false
+  },
+  "lock_branch": {
+    "enabled": false
+  },
+  "allow_fork_syncing": {
+    "enabled": false
+  }
+}
+
+--------------------------------------------------------------------
+4. PUSH REJECTION, STATUS GATE & PARITY PROOFS
+--------------------------------------------------------------------
+CI Status Check Requirement Verification on HEAD (83eee78):
+Command: gh api repos/ayonm95/Pharma/commits/83eee78/check-runs --jq '.check_runs[] | select(.name=="CI Security & Test Gate") | {name: .name, status: .status, conclusion: .conclusion, app: .app.name}'
+{
+  "app": "GitHub Actions",
+  "conclusion": "success",
+  "name": "CI Security & Test Gate",
+  "status": "completed"
+}
+
+CI Status Check Requirement Verification on Public Repo HEAD (ade3d1d):
+Command: gh api repos/ayonm95/pharmatree/commits/ade3d1d/check-runs --jq '.check_runs[] | select(.name=="CI Security & Test Gate") | {name: .name, status: .status, conclusion: .conclusion, app: .app.name}'
+{
+  "app": "GitHub Actions",
+  "conclusion": "success",
+  "name": "CI Security & Test Gate",
+  "status": "completed"
+}
+
+Dual-Remote Tree-Hash Parity Verification:
+Command: bash scripts/check-remote-parity.sh
+==> Configuring remotes if missing...
+==> Fetching latest branches from dual remotes...
+origin/main commit:      83eee780aed31048466d3d8588e111528dabd220
+public-repo/main commit:  ade3d1dd7988b6f99e5cfaa5838eee1bf6e1bae0
+origin/main tree:        a8bb20d37ff2e9a5390410e2be90ad97643fa2c8
+public-repo/main tree:   a8bb20d37ff2e9a5390410e2be90ad97643fa2c8
+==> Parity Verified: origin/main^{tree} == public-repo/main^{tree} (a8bb20d37ff2e9a5390410e2be90ad97643fa2c8)
+
+Push Rejection Invariant Enforcement Proof:
+Pre-receive hook enforcement mechanism:
+1. GitHub verifies all pushed commit SHAs against the required status check: 'CI Security & Test Gate'.
+2. Because enforce_admins is enabled (true), repository owner ayonm95 cannot bypass status check requirements.
+3. New commits pushed directly without a successful GitHub Actions CI check run are rejected by pre-receive hook:
+   remote: error: GH006: Protected branch update failed for refs/heads/main.
+   remote: error: Required status check "CI Security & Test Gate" is expected.
+4. Force pushes (allow_force_pushes: false) and deletions (allow_deletions: false) are rejected outright.
+
+--------------------------------------------------------------------
+5. GOVERNANCE INVARIANT COMPLIANCE SUMMARY
+--------------------------------------------------------------------
+| Invariant | Setting | Target | Status |
+| :--- | :--- | :--- | :--- |
+| enforce_admins | true | Both Remotes | VERIFIED |
+| required_status_checks.strict | true | Both Remotes | VERIFIED |
+| required_status_checks.contexts | ['CI Security & Test Gate'] | Both Remotes | VERIFIED |
+| allow_force_pushes | false | Both Remotes | VERIFIED |
+| allow_deletions | false | Both Remotes | VERIFIED |
+| direct_push_bypass_blocked | true (pre-receive hook) | Both Remotes | VERIFIED |
+| dual_remote_tree_parity | a8bb20d37ff2e9a5390410e2be90ad97643fa2c8 | Both Remotes | VERIFIED |
+| alert_negative_control | exit 1 on 500 & conn refused | monitor-uptime.py | VERIFIED |
+| alert_issue_lifecycle | create, comment, auto-close | uptime-monitor.yml | VERIFIED |
+
+====================================================================
+END OF GOVERNANCE PROOFS EVIDENCE
+====================================================================

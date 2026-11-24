@@ -1,0 +1,26 @@
+Per-file audit (largest first)
+ tests  calls   expand  flags / file
+   125    125     1.0x  MARKUP-FOLDER  frontend/test/markup/tier1-features.test.ts
+   125    125     1.0x  MARKUP-FOLDER  frontend/test/markup/tier2-boundaries.test.ts
+    35     37     0.9x  ok  frontend/test/rateLimit.test.ts
+    28     28     1.0x  ok  frontend/test/unitNotFoundFix.test.ts
+    28     28     1.0x  MARKUP-FOLDER  frontend/test/markup/tier3-interactions.test.ts
+    23     23     1.0x  ok  frontend/test/adversarialStressChallenger1.test.ts
+    19     19     1.0x  ok  frontend/test/adversarialRemediationVerification.test.ts
+    19      9     2.1x  ok  frontend/test/envReadiness.test.ts
+    17     17     1.0x  ok  frontend/test/tenantAuth.test.ts
+    16     16     1.0x  ok  frontend/test/readinessGate.test.ts
+    15     15     1.0x  ok  frontend/test/postgresConcurrency.test.ts
+    15     15     1.0x  ok  frontend/test/tierEvaluator.test.ts
+    13     13     1.0x  ok  frontend/test/cutoffHardening.test.ts
+    13     13     1.0x  ok  frontend/test/newUnitGs1Flow.test.ts
+    13     13     1.0x  ok  frontend/test/posStatusGating.test.ts
+
+Files with any flag: 6 of 37
+Total tests:          687 (passed 683, skipped 4, failed 0)
+Loop-generated markup: 283 (41.2%)
+Behavioural estimate:  404
+
+Marker fragment (add hardhat/oracle yourself):
+  vitest=687 markup=283
+Headline to use: "404 behavioural Vitest tests + 283 markup checks".
