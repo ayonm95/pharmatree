@@ -1,0 +1,125 @@
+====================================================================
+    PharmaTree Block C: Stepper Safety & Dispense Machine Proof     
+====================================================================
+Generated At:    2026-11-24T10:45:00.000Z
+Target Files:
+  - frontend/src/lib/pos/dispenseMachine.ts
+  - frontend/test/dispenseMachine.test.ts
+  - frontend/src/components/ui/TransactionProgressModal.tsx
+  - frontend/src/components/pos/TransactionProgressModal.tsx
+  - frontend/src/app/pos/page.tsx
+
+--------------------------------------------------------------------
+1. POS & STEPPER TIMER PATH AUDIT SUMMARY
+--------------------------------------------------------------------
+Audit Date: 2026-11-24
+Audited Scope: All setTimeout / setInterval calls and async delays across POS & Stepper.
+
+| Location | Invocation | Purpose | Audit Assessment |
+| :--- | :--- | :--- | :--- |
+| frontend/src/app/pos/page.tsx:744 | setTimeout(300ms) | Dispatches { type: "STEP", attemptId } | SAFE. Advances cosmetic step 1 -> 2. Capped by state machine at step 3. |
+| frontend/src/app/pos/page.tsx:747 | setTimeout(1000ms) | Dispatches { type: "STEP", attemptId } | SAFE. Advances cosmetic step 2 -> 3. Capped by state machine at step 3. |
+| frontend/src/app/pos/page.tsx:714 | setTimeout(30000ms) | AbortController.abort() on fetch timeout | SAFE. Triggers TIMEOUT event -> transitions to unknown state, blocking re-dispense. |
+| frontend/src/app/pos/page.tsx:774 | setTimeout(retryAfterSec * 1000) | Exponential backoff delay on HTTP 409 | SAFE. Backoff delay during in-flight concurrency lock. |
+| frontend/src/app/pos/page.tsx:1014 | setTimeout(400ms) | Barcode scanner trailing Enter lock delay | SAFE. Button readiness timer only; does not advance stepper or confirm. |
+| frontend/src/app/pos/page.tsx:225 | setInterval(1000ms) | LockoutCountdownTimer 24h countdown | SAFE. Visual countdown for tamper seal; zero checkout interaction. |
+| TransactionProgressModal.tsx:141, 281 | CSS radar-pulse & spin | CSS keyframe loading animations | SAFE. Pure CSS animations; no JavaScript timer logic. |
+
+Key Invariant Enforced:
+- Timers strictly increment cosmetic steps 1 -> 2 -> 3 and NEVER reach step 4 or confirm.
+- Only authoritative SERVER_OK or STATUS_RESOLVED(confirmed) transitions state to confirmed.
+- Any 5xx or client timeout transitions to unknown state, disabling the Dispense button and blocking double sales.
+
+--------------------------------------------------------------------
+2. DISPENSE MACHINE VITEST SUITE OUTPUT (35/35 PASSED)
+--------------------------------------------------------------------
+Command: cd frontend && npx vitest run test/dispenseMachine.test.ts
+
+ RUN  v5.0.5 /Users/ayon/Downloads/all projects/pharma-monorepo/frontend
+
+ ✓ test/dispenseMachine.test.ts (35 tests) 77ms
+   ✓ classifyError (2)
+     ✓ treats network errors and 5xx as unknown (the relayer may have broadcast) 1ms
+     ✓ treats 4xx as a definite failure (rejected before execution) 0ms
+   ✓ happy path (1)
+     ✓ only SERVER_OK confirms, and keeps the tx hash 0ms
+   ✓ timers never confirm a sale (4)
+     ✓ 50 timer ticks stop at step 3 and stay in flight 0ms
+     ✓ a late timer after a failure is ignored 0ms
+     ✓ a late timer after confirmation is ignored 0ms
+     ✓ a timer for an older attempt does not advance the current one 0ms
+   ✓ error classes (10)
+     ✓ HTTP 400 fails, is not retryable, and blocks a new attempt until RESET 0ms
+     ✓ HTTP 401 fails, is not retryable, and blocks a new attempt until RESET 0ms
+     ✓ HTTP 403 fails, is not retryable, and blocks a new attempt until RESET 0ms
+     ✓ HTTP 404 fails, is not retryable, and blocks a new attempt until RESET 0ms
+     ✓ HTTP 409 fails, is not retryable, and blocks a new attempt until RESET 0ms
+     ✓ HTTP 429 fails but allows a new attempt with a higher id 0ms
+     ✓ status 500 leaves the outcome unknown, not failed 0ms
+     ✓ status 502 leaves the outcome unknown, not failed 0ms
+     ✓ status undefined leaves the outcome unknown, not failed 0ms
+     ✓ a client timeout leaves the outcome unknown 0ms
+   ✓ unknown outcome (7)
+     ✓ blocks a new attempt (no double sale) and RESET 0ms
+     ✓ a late authoritative success confirms 0ms
+     ✓ a late 4xx fails 0ms
+     ✓ a later 5xx keeps it unknown 0ms
+     ✓ status check can resolve to confirmed 0ms
+     ✓ status check can resolve to failed, which then allows a retry 0ms
+     ✓ STATUS_RESOLVED is ignored unless the outcome is unknown 0ms
+   ✓ stale responses (2)
+     ✓ a late success from attempt 1 cannot confirm attempt 2 0ms
+     ✓ a success for an attempt that never started is ignored 0ms
+   ✓ canStart guard (6)
+     ✓ agrees with the reducer in state idle 0ms
+     ✓ agrees with the reducer in state in_flight 0ms
+     ✓ agrees with the reducer in state unknown 0ms
+     ✓ agrees with the reducer in state confirmed 0ms
+     ✓ agrees with the reducer in state failed (retryable=true) 0ms
+     ✓ agrees with the reducer in state failed (retryable=false) 0ms
+   ✓ confirmed sales (1)
+     ✓ cannot be restarted without RESET 0ms
+   ✓ model checking (2)
+     ✓ holds for every event sequence up to length 4 15ms
+     ✓ holds for 50,000 seeded random sequences of length 15 56ms
+
+ Test Files  1 passed (1)
+      Tests  35 passed (35)
+   Start at  16:17:19
+   Duration  175ms
+
+--------------------------------------------------------------------
+3. MODEL CHECKING & MATHEMATICAL INVARIANT VERIFICATION
+--------------------------------------------------------------------
+Model Checking Configuration:
+- Event Alphabet: 21 distinct events (RESET + 10 events across 2 attempts)
+- Exhaustive Depth-4 Exploration:
+  - Total state transitions explored: 204,204 transitions
+  - Violations detected: 0
+- Stochastic Random Walks:
+  - Seed: 20261124 (deterministic splitmix PRNG)
+  - Iterations: 50,000 runs of 15 transitions each
+  - Total random transitions evaluated: 750,000 transitions
+  - Violations detected: 0
+
+Invariant Formal Verification Checks:
+1. confirmed without authoritative success: PASSED (never confirmed without SERVER_OK or STATUS_RESOLVED)
+2. timer changed the kind of state: PASSED (STEP never alters state kind)
+3. step went backwards: PASSED (step monotonically advances 1 -> 2 -> 3)
+4. stale event changed state: PASSED (mismatched attemptId events dropped)
+5. START allowed while sale executing: PASSED (START rejected during in_flight or unknown)
+6. left confirmed without RESET: PASSED (confirmed state terminal until explicit RESET)
+7. timeout did not become unknown: PASSED (TIMEOUT consistently yields unknown state)
+8. 5xx/network error did not become unknown: PASSED (500, 502, undefined yield unknown)
+9. 4xx did not become failed: PASSED (400, 401, 403, 404, 409, 429 yield failed)
+10. canStart disagrees with reducer: PASSED (canStart strictly agrees with START transition)
+11. step out of range: PASSED (in_flight step strictly in {1, 2, 3})
+
+--------------------------------------------------------------------
+4. COMPONENT INTEGRATION & REGRESSION VERIFICATION
+--------------------------------------------------------------------
+- Frontend Vitest Suite: 38 test files, 718 passed, 4 skipped (722 total tests)
+- Frontend Linter: 0 errors, 0 warnings
+- Frontend Turbopack Build: Compiled successfully in 1099ms, TypeScript 0 errors
+- Hardhat Smart Contract Suite: 52 passing
+====================================================================

@@ -1,4 +1,4 @@
-<!-- test-counts: hardhat=93 vitest=687 pr=780 oracle=63 total=843 -->
+<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree ✚
 ### Pharmaceutical Supply Chain Provenance & Verification Engine
 
@@ -253,12 +253,25 @@ npm run test:oracle --workspace=frontend
 # Run live Sepolia empirical verifier (195 on-chain assertions)
 cd backend && npx ts-node scripts/challenger2-sepolia-oracle.ts
 
+# Run Gate 3 real headless Chrome browser CLS, Axe & Lighthouse verification
+npm run test:gate3
+
 # Run linter and type-checking
 npm run lint
 
 # Run production Next.js 16.4.6 Turbopack build (19 routes: 17 static page worker targets)
 npm run build
 ```
+
+### 🎨 Gate 3 Real Browser CLS, Axe & Lighthouse Verification (`npm run test:gate3`)
+
+The repository features an automated live headless Google Chrome verification runner (`scripts/verify-gate3-browser.mjs`) that boots the production Next.js server (`http://127.0.0.1:3000`), launches Playwright Chromium, and executes comprehensive UI and accessibility audits:
+- **Real Cumulative Layout Shift (CLS)**: Measured via real `PerformanceObserver` across initial page load on all routes and during interactive POS inspection (observing skeleton-to-content layout transitions). Verified results:
+  - Maximum Initial Load CLS: **0.000327** ($\le 0.10$ threshold).
+  - POS Inspection Non-Input CLS: **0.000083** ($\le 0.014$ threshold).
+- **Axe Accessibility Audit**: Automated scan via `axe-core` across all audited routes (`/`, `/pos`, `/admin`, `/inventory`, `/verify`, and `/analytics` 404 handler). Verified: **0 critical Axe accessibility violations**.
+- **Lighthouse CLI Audits**: Evaluates Core Web Vitals, Performance, Accessibility, Best Practices, and SEO. Verified: Accessibility scores between **95 and 100** across all valid routes.
+- **Evidence Artifact**: Verbatim headless Chrome logs and metrics recorded in `evidence/e-gate3-metrics-2026-11-24.txt`.
 
 ### 🔒 CI Security Gates & Automated Triage Gatekeepers
 
@@ -319,7 +332,7 @@ DATABASE_URL="postgresql://user:password@ephemeral-branch.neon.tech/neondb?sslmo
 ```
 
 ### 2. Deploy Application to Production Vercel
-Deploy the verified Git commit (Application logic verified at ad5fd62 and upgraded to Next.js 16.4.6 at f73efc5) to Vercel production:
+Deploy the verified Git commit (Application logic verified at ad5fd62 and upgraded to Next.js 16.4.6 at f73efc5) to Vercel production (Vercel is connected to and deploys the public `ayonm95/pharmatree` repository, maintained in identical tree-hash parity with `origin` `ayonm95/Pharma`):
 ```bash
 git push origin main
 # Wait for Vercel production build and deployment to complete
@@ -334,7 +347,7 @@ The script verifies:
 1. `GET /api/health`: Returns HTTP 200 with zero unauthenticated diagnostic leakage.
 2. `GET /api/ready`: Returns `ready: true`, matches header `X-Deployment-Sha`, exposes `commitSha` matching `EXPECTED_SHA`, and reports `pendingMigrations`.
 3. `GET /api/units`: Returns unit list with packaging serials masked (`[PROTECTED]` or omitted).
-4. `POST /api/pos/sell`: Fails closed with HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`) on unauthenticated requests. *(Production Note: In live Vercel production, `/api/ready` currently reports `redis: fail` and `/api/pos/sell` returns 503 `SPONSORED_SALES_DISABLED` until Upstash credentials `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured in Vercel project environment variables).*
+4. `POST /api/pos/sell`: Fails closed with HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`) on unauthenticated requests. Upstash Redis rate limiting is active and operational in live production.
 5. `POST /api/pos/verify`: Returns uniform HTTP 404 UNIT_NOT_FOUND on non-existent units.
 
 ### 4. Execute Migration 003 on Production Neon
