@@ -16,7 +16,9 @@
     "test:backend": "npm --prefix backend test",
     "test:frontend": "npm test --workspace=frontend",
     "test:integration": "npm --prefix backend run test:integration",
+    "test:stepper": "npm run test:stepper --workspace=frontend",
     "test:all": "npm --prefix backend test && npm test --workspace=frontend && npm run build --workspace=frontend",
+    "test:gate3": "node scripts/verify-gate3-browser.mjs",
     "deploy:sepolia": "npm --prefix backend run deploy:sepolia",
     "db:migrate": "tsx database/migrate.ts"
   },

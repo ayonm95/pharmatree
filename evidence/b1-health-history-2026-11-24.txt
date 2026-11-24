@@ -1,0 +1,66 @@
+====================================================================
+    PharmaTree Six-Day Health Review Proof (Nov 18 - Nov 24, 2026)  
+====================================================================
+Generated At:    2026-11-24T10:03:22.547Z
+Audited Period:  2026-11-18T00:00:00Z to 2026-11-24T12:00:00Z (6 days)
+Workflows:       uptime-monitor.yml & oracle-nightly.yml
+Repositories:    ayonm95/Pharma (origin) & ayonm95/pharmatree (public-repo)
+
+--------------------------------------------------------------------
+1. CADENCE & GAP ANALYSIS (NOMINAL VS OBSERVED)
+--------------------------------------------------------------------
+Nominal Spec:    cron: "*/5 * * * *" (every 5 min -> 288 runs/day, 1,728 runs/6 days)
+
+Repository: ayonm95/Pharma
+  uptime-monitor.yml:
+    Total Runs:      21 (Expected: 1,728; Dropped: 1707 / 98.78%)
+    Conclusions:     Success: 9, Failure: 12, Cancelled: 0
+    Interval Gaps:   Min: 222.7m (3.71h), Max: 717.8m (11.96h), Avg: 431.0m (7.18h)
+  oracle-nightly.yml:
+    Total Runs:      6 (Expected: 6)
+    Conclusions:     Success: 6, Failure: 0
+    Pass Rate:       100.0%
+
+Repository: ayonm95/pharmatree
+  uptime-monitor.yml:
+    Total Runs:      21 (Expected: 1,728; Dropped: 1707 / 98.78%)
+    Conclusions:     Success: 0, Failure: 21, Cancelled: 0
+    Interval Gaps:   Min: 233.8m (3.90h), Max: 679.1m (11.32h), Avg: 423.3m (7.06h)
+  oracle-nightly.yml:
+    Total Runs:      6 (Expected: 6)
+    Conclusions:     Success: 6, Failure: 0
+    Pass Rate:       100.0%
+
+--------------------------------------------------------------------
+2. ALERTING LIFECYCLE & GITHUB ISSUES
+--------------------------------------------------------------------
+Repository: ayonm95/Pharma
+  Issue #21 [OPEN]: "Uptime alert: production probe failing"
+    Created: 2026-11-21T12:13:19Z | Updated: 2026-11-24T04:21:58Z | Comments: 9
+  Issue #20 [CLOSED]: "Uptime alert: production probe failing"
+    Created: 2026-11-19T10:46:54Z | Updated: 2026-11-19T19:12:14Z | Comments: 1
+  Issue #19 [CLOSED]: "Uptime alert: production probe failing"
+    Created: 2026-11-18T13:28:18Z | Updated: 2026-11-18T21:31:48Z | Comments: 1
+
+Repository: ayonm95/pharmatree
+  Issue #18 [OPEN]: "Uptime alert: production probe failing"
+    Created: 2026-11-18T13:28:15Z | Updated: 2026-11-24T01:47:34Z | Comments: 19
+
+--------------------------------------------------------------------
+3. ROOT CAUSE ANALYSIS OF PROBE FAILURES
+--------------------------------------------------------------------
+1. Neon Serverless Cold-Start: Database auto-suspends after idle periods; initial /api/ready probe returns 503 not_ready.
+2. Cache/Retry Timing Mismatch: Next.js route caches 503 for 10 seconds (CACHE_TTL_MS=10000). scripts/monitor-uptime.py sleeps 5 seconds before retrying.
+3. The 5s retry hits the 10s cache (cached: true), causing a guaranteed probe failure despite Neon warming up.
+4. Probe 2 (/api/pos/sell) passes consistently with HTTP 401 UNAUTHORIZED (MISSING_TENANT_KEY), verifying fail-closed rate limits and security guards are operational.
+
+--------------------------------------------------------------------
+4. NIGHTLY ORACLE VERIFICATION DETAILS (100% PASS RATE)
+--------------------------------------------------------------------
+Every nightly run across both repositories executed and passed:
+  - Vitest Sepolia Oracle Suite: 63 / 63 tests passed
+  - Live Sepolia Empirical Oracle Verifier: 195 / 195 assertions passed
+
+====================================================================
+END OF HEALTH REVIEW EVIDENCE
+====================================================================

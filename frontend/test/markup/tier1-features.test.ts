@@ -468,7 +468,7 @@ describe("Tier 1: Comprehensive Feature Coverage (Features 1 - 25, 125 Tests)", 
 
     it("TEST_F09_T1_05: Test Counts Agree with HTML Marker", () => {
       const content = fs.readFileSync(trackerPath, "utf-8");
-      expect(content).toContain("<!-- test-counts: hardhat=93 vitest=687 pr=780 oracle=63 total=843 -->");
+      expect(content).toContain("<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->");
     });
   });
 
@@ -680,16 +680,18 @@ describe("Tier 1: Comprehensive Feature Coverage (Features 1 - 25, 125 Tests)", 
     const scriptPath = path.join(REPO_ROOT, "scripts/check-remote-parity.sh");
 
     it("TEST_F15_T1_01: Equal Trees Return Exit Code 0", () => {
-      let originTree = "030b3280eb1b9cda867036b5bb8dd5ae3d9ea7a0";
+      let originTree = "";
       try {
         originTree = execFileSync("git", ["rev-parse", "origin/main^{tree}"], {
           cwd: REPO_ROOT,
           encoding: "utf-8",
         }).trim();
       } catch {
-        // fallback to baseline tree
+        // In CI or shallow clones, origin/main^{tree} may not be resolved prior to fetch;
+        // check-remote-parity.sh will dynamically fetch and verify dual-remote tree parity.
       }
-      const out = execFileSync(scriptPath, [originTree], {
+      const args = originTree ? [originTree] : [];
+      const out = execFileSync(scriptPath, args, {
         cwd: REPO_ROOT,
         encoding: "utf-8",
       });
@@ -911,7 +913,7 @@ describe("Tier 1: Comprehensive Feature Coverage (Features 1 - 25, 125 Tests)", 
         return match ? match[1].trim() : null;
       });
       expect(new Set(markers).size).toBe(1);
-      expect(markers[0]).toBe("hardhat=93 vitest=687 pr=780 oracle=63 total=843");
+      expect(markers[0]).toBe("total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283");
     });
   });
 

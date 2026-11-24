@@ -1,0 +1,85 @@
+====================================================================
+    PharmaTree Milestone M6 Evidence Index (2026-11-24)
+====================================================================
+Generated At: 2026-11-24T12:15:00Z
+Auditor:      ayonm95 (Milestone M6 Block F: Final Documentation & Verification)
+Repository:   ayonm95/Pharma & ayonm95/pharmatree
+
+This index inventories and verifies all five evidence files generated across
+Milestone M6 blocks (Blocks B1, A, C, D, and E), recording file paths, line
+counts, byte sizes, SHA256 checksums, and architectural summaries.
+
+--------------------------------------------------------------------
+FILE INVENTORY & CHECKSUMS
+--------------------------------------------------------------------
+
+1. evidence/b1-health-history-2026-11-24.txt
+   Lines:    66
+   Bytes:    3603
+   SHA256:   516c94a887c47d2d4b42e9f8f18e29f78ef92a4958117ffdf14731813e631e12
+   Summary:  Six-day health history and cadence analysis (Nov 18 - Nov 24, 2026)
+             across Pharma (origin) and pharmatree (public-repo). Analyzes
+             uptime-monitor.yml execution (21 observed runs vs. 1,728 nominal,
+             ~7.1h average interval gaps, 98.78% GitHub Actions cron drop rate)
+             and oracle-nightly.yml execution (6/6 runs, 100% pass rate).
+             Documents alerting issue lifecycles: Pharma Issues #19, #20, #21
+             and pharmatree Issue #18.
+
+2. evidence/a-audit-tests-2026-11-24.txt
+   Lines:    26
+   Bytes:    1425
+   SHA256:   c6e819bfc47b1235e1a9d8cb7123d6aca6f2539c5e4e80b4c45519ecc00d5584
+   Summary:  Vitest test suite truthfulness and classification audit. Audits all
+             687 Vitest tests across 37 test files, classifying 283 loop-generated
+             repetitive markup checks (41.2% located in frontend/test/markup/)
+             and 404 genuine behavioural Vitest tests. Enforces zero-drift
+             documentation counts: 780 PR tests (687 Vitest + 93 Hardhat), 843
+             total tests (with 63 nightly oracle), and headline "404 behavioural
+             Vitest tests + 283 markup checks" with markup share capped at 45%.
+
+3. evidence/c-stepper-safety-2026-11-24.txt
+   Lines:    125
+   Bytes:    7498
+   SHA256:   732927cd5d6792a242b980ccadb29a7f43244a0ab3838b00b6e9624d0ad89f11
+   Summary:  POS and stepper timer safety audit and dispenseMachine state
+             machine verification (35/35 Vitest tests passing). Audits every
+             setTimeout and setInterval across frontend/src/app/pos/page.tsx
+             and TransactionProgressModal. Proves that timers strictly increment
+             cosmetic steps (1 -> 2 -> 3) and NEVER trigger step 4 or confirm a
+             sale. Proves only authoritative SERVER_OK can confirm a dispense,
+             and any 5xx or client timeout transitions to an unknown state,
+             locking out double-dispenses and requiring manual resolution.
+
+4. evidence/d-governance-proofs-2026-11-24.txt
+   Lines:    254
+   Bytes:    10893
+   SHA256:   e72b6881101e431284d3f707615a3901a94b8062e3baa343aaeb153da7c560cb
+   Summary:  Alerting and governance verification proofs. Contains negative control
+             executions of scripts/monitor-uptime.py against simulated 500 outage
+             and unreachable endpoints (verifying exit code 1 and fail-closed POS
+             alerts). Documents GitHub Actions alerting lifecycle and issue comment
+             threads (Issue #21 on Pharma, Issue #18 on pharmatree). Verifies
+             branch protection rules on origin and public-repo, along with CI
+             anti-drift enforcement in .github/workflows/ci.yml.
+
+5. evidence/e-gate3-metrics-2026-11-24.txt
+   Lines:    82
+   Bytes:    5017
+   SHA256:   a506d11276300c75e11af0e4be85bf2f949e2da0e3267db67a6f0a8e01c5b34a
+   Summary:  Gate 3 real headless Chrome browser audit via Playwright,
+             PerformanceObserver, Axe-Core, and Lighthouse CLI against local
+             production build (http://127.0.0.1:3000). Verifies all four Gate 3
+             assertions: 0 critical Axe violations across all routes, Lighthouse
+             accessibility scores of 95 - 100, maximum page load CLS of
+             0.000327 (<= 0.10 threshold), and interactive POS inspection
+             skeleton-to-content layout shift CLS of 0.000083 (<= 0.014 threshold).
+
+====================================================================
+VERIFICATION HASH TABLE
+====================================================================
+516c94a887c47d2d4b42e9f8f18e29f78ef92a4958117ffdf14731813e631e12  evidence/b1-health-history-2026-11-24.txt
+c6e819bfc47b1235e1a9d8cb7123d6aca6f2539c5e4e80b4c45519ecc00d5584  evidence/a-audit-tests-2026-11-24.txt
+732927cd5d6792a242b980ccadb29a7f43244a0ab3838b00b6e9624d0ad89f11  evidence/c-stepper-safety-2026-11-24.txt
+e72b6881101e431284d3f707615a3901a94b8062e3baa343aaeb153da7c560cb  evidence/d-governance-proofs-2026-11-24.txt
+a506d11276300c75e11af0e4be85bf2f949e2da0e3267db67a6f0a8e01c5b34a  evidence/e-gate3-metrics-2026-11-24.txt
+====================================================================

@@ -1,15 +1,31 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Check, Loader2, ExternalLink, ShieldCheck, Lock, Send, Database, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  ExternalLink,
+  ShieldCheck,
+  Lock,
+  Send,
+  Database,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  RefreshCw,
+} from "lucide-react";
 import { formatAddress } from "@/lib/format";
+import type { DispenseState } from "@/lib/pos/dispenseMachine";
 
 export interface TransactionProgressModalProps {
   isOpen: boolean;
-  currentStep: 1 | 2 | 3 | 4;
+  currentStep?: 1 | 2 | 3 | 4;
   txHash?: string;
   onClose?: () => void;
   error?: string | null;
+  state?: DispenseState;
+  onResolveStatus?: () => void;
+  isResolvingStatus?: boolean;
 }
 
 interface StepDef {
@@ -52,26 +68,42 @@ export function TransactionProgressModal({
   txHash,
   onClose,
   error,
+  state,
+  onResolveStatus,
+  isResolvingStatus = false,
 }: TransactionProgressModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
+
+  const isUnknown = state?.kind === "unknown";
+  const isComplete = state ? state.kind === "confirmed" : (currentStep === 4 && !error);
+  const isError = state ? state.kind === "failed" : Boolean(error);
+  const effectiveStep: 1 | 2 | 3 | 4 = state
+    ? state.kind === "in_flight"
+      ? state.step
+      : isComplete
+      ? 4
+      : isUnknown
+      ? 3
+      : 1
+    : (currentStep ?? 1);
+  const effectiveTxHash = (state && "txHash" in state && state.txHash) || txHash;
+  const effectiveError = (state && state.kind === "failed" && state.code) || error;
+  const unknownReason = state?.kind === "unknown" ? state.reason : undefined;
 
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (currentStep === 4 || error) && onClose) {
+      if (event.key === "Escape" && (isComplete || isError) && !isUnknown && onClose) {
         onClose();
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, currentStep, error, onClose]);
+  }, [isOpen, isComplete, isError, isUnknown, onClose]);
 
   if (!isOpen) return null;
-
-  const isComplete = currentStep === 4 && !error;
-  const isError = Boolean(error);
 
   return (
     <div
@@ -111,7 +143,9 @@ export function TransactionProgressModal({
           style={{
             padding: "var(--space-5) var(--space-6)",
             borderBottom: "1px solid var(--color-border-default)",
-            backgroundColor: isError
+            backgroundColor: isUnknown
+              ? "var(--color-warning-subtle, rgba(245, 158, 11, 0.15))"
+              : isError
               ? "var(--color-danger-subtle)"
               : isComplete
               ? "var(--color-success-subtle)"
@@ -127,7 +161,9 @@ export function TransactionProgressModal({
                 width: "36px",
                 height: "36px",
                 borderRadius: "var(--radius-pill)",
-                backgroundColor: isError
+                backgroundColor: isUnknown
+                  ? "var(--color-warning, #d97706)"
+                  : isError
                   ? "var(--color-danger)"
                   : isComplete
                   ? "var(--color-success)"
@@ -138,9 +174,11 @@ export function TransactionProgressModal({
                 justifyContent: "center",
                 flexShrink: 0,
               }}
-              className={currentStep === 3 && !isComplete && !isError ? "radar-pulse" : undefined}
+              className={effectiveStep === 3 && !isComplete && !isError && !isUnknown ? "radar-pulse" : undefined}
             >
-              {isError ? (
+              {isUnknown ? (
+                <AlertTriangle size={20} />
+              ) : isError ? (
                 <AlertCircle size={20} />
               ) : isComplete ? (
                 <CheckCircle2 size={20} />
@@ -155,10 +193,16 @@ export function TransactionProgressModal({
                   margin: 0,
                   fontSize: "var(--text-base)",
                   fontWeight: 700,
-                  color: isError ? "var(--color-danger-fg)" : "var(--color-text-main)",
+                  color: isUnknown
+                    ? "var(--color-warning-fg, #b45309)"
+                    : isError
+                    ? "var(--color-danger-fg)"
+                    : "var(--color-text-main)",
                 }}
               >
-                {isError
+                {isUnknown
+                  ? "Transaction Status Unknown"
+                  : isError
                   ? "Transaction Failed"
                   : isComplete
                   ? "Transaction Confirmed"
@@ -168,22 +212,74 @@ export function TransactionProgressModal({
                 style={{
                   margin: "2px 0 0 0",
                   fontSize: "var(--text-xs)",
-                  color: isError
+                  color: isUnknown
+                    ? "var(--color-warning-fg, #b45309)"
+                    : isError
                     ? "var(--color-danger-fg)"
                     : isComplete
                     ? "var(--color-success-fg)"
                     : "var(--color-text-muted)",
                 }}
               >
-                {isError
+                {isUnknown
+                  ? "Outcome uncertain — connection was interrupted or server responded with 5xx"
+                  : isError
                   ? "Blockchain settlement or inventory lock failed"
                   : isComplete
                   ? "Dispensing recorded on Sepolia & Neon ledger"
-                  : `Step ${currentStep} of 4: Blockchain settlement in progress`}
+                  : `Step ${effectiveStep} of 4: Blockchain settlement in progress`}
               </p>
             </div>
           </div>
         </div>
+
+        {/* Unknown State Warning Card */}
+        {isUnknown && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            style={{
+              margin: "var(--space-4) var(--space-6) 0 var(--space-6)",
+              padding: "var(--space-3) var(--space-4)",
+              backgroundColor: "var(--color-warning-subtle, rgba(245, 158, 11, 0.12))",
+              border: "1px solid var(--color-warning-border, rgba(245, 158, 11, 0.4))",
+              borderRadius: "var(--radius-control)",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "var(--space-3)",
+            }}
+          >
+            <AlertTriangle size={18} style={{ color: "var(--color-warning-fg, #b45309)", flexShrink: 0, marginTop: "2px" }} />
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  fontSize: "var(--text-xs)",
+                  fontWeight: 700,
+                  color: "var(--color-warning-fg, #b45309)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.05em",
+                }}
+              >
+                Warning: Status Ambiguous
+              </div>
+              <div
+                style={{
+                  marginTop: "2px",
+                  fontSize: "var(--text-sm)",
+                  color: "var(--color-warning-fg, #92400e)",
+                  lineHeight: "var(--line-sm)",
+                }}
+              >
+                Sale may have already executed on Sepolia. Re-dispensing is locked to prevent double-charging or inventory desync. Please check on-chain transaction status.
+                {unknownReason && (
+                  <div style={{ marginTop: "4px", fontSize: "var(--text-xs)", opacity: 0.85, fontFamily: "var(--font-mono)" }}>
+                    Reason: {unknownReason}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Error Details Card */}
         {isError && (
@@ -223,7 +319,7 @@ export function TransactionProgressModal({
                   lineHeight: "var(--line-sm)",
                 }}
               >
-                {error}
+                {effectiveError}
               </div>
             </div>
           </div>
@@ -232,10 +328,11 @@ export function TransactionProgressModal({
         {/* Steps List */}
         <div style={{ padding: "var(--space-6)", display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
           {STEPS.map((step, idx) => {
-            const isFinished = !isError ? (currentStep > step.number || isComplete) : currentStep > step.number;
-            const isFailed = isError && currentStep === step.number;
-            const isCurrent = currentStep === step.number && !isComplete && !isError;
-            const isPending = currentStep < step.number;
+            const isFinished = !isError && !isUnknown ? (effectiveStep > step.number || isComplete) : (effectiveStep > step.number && !isUnknown);
+            const isFailed = isError && effectiveStep === step.number;
+            const isStepUnknown = isUnknown && step.number === effectiveStep;
+            const isCurrent = effectiveStep === step.number && !isComplete && !isError && !isUnknown;
+            const isPending = effectiveStep < step.number;
             const StepIcon = step.icon;
 
             return (
@@ -271,19 +368,23 @@ export function TransactionProgressModal({
                       ? "var(--color-success)"
                       : isFailed
                       ? "var(--color-danger)"
+                      : isStepUnknown
+                      ? "var(--color-warning, #d97706)"
                       : isCurrent
                       ? "var(--color-primary)"
                       : "var(--color-bg-muted)",
-                    color: isFinished || isFailed || isCurrent ? "#ffffff" : "var(--color-text-subtle)",
+                    color: isFinished || isFailed || isStepUnknown || isCurrent ? "#ffffff" : "var(--color-text-subtle)",
                     border: isPending ? "1px solid var(--color-border-default)" : "none",
                     transition: "all 250ms ease",
                   }}
-                  className={isCurrent && step.number === 3 && !isError ? "radar-pulse" : undefined}
+                  className={isCurrent && step.number === 3 && !isError && !isUnknown ? "radar-pulse" : undefined}
                 >
                   {isFinished ? (
                     <Check size={16} strokeWidth={3} />
                   ) : isFailed ? (
                     <AlertCircle size={16} />
+                  ) : isStepUnknown ? (
+                    <AlertTriangle size={16} />
                   ) : isCurrent ? (
                     <StepIcon size={16} />
                   ) : (
@@ -297,9 +398,11 @@ export function TransactionProgressModal({
                     <span
                       style={{
                         fontSize: "var(--text-sm)",
-                        fontWeight: isCurrent || isFailed ? 700 : isFinished ? 600 : 500,
+                        fontWeight: isCurrent || isFailed || isStepUnknown ? 700 : isFinished ? 600 : 500,
                         color: isFailed
                           ? "var(--color-danger-fg)"
+                          : isStepUnknown
+                          ? "var(--color-warning-fg, #b45309)"
                           : isCurrent
                           ? "var(--color-primary)"
                           : isFinished
@@ -322,6 +425,21 @@ export function TransactionProgressModal({
                         }}
                       >
                         Failed
+                      </span>
+                    )}
+                    {isStepUnknown && (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          color: "var(--color-warning-fg, #b45309)",
+                          backgroundColor: "var(--color-warning-subtle, rgba(245, 158, 11, 0.15))",
+                          border: "1px solid var(--color-warning-border, rgba(245, 158, 11, 0.4))",
+                          padding: "2px 8px",
+                          borderRadius: "var(--radius-pill)",
+                        }}
+                      >
+                        Ambiguous
                       </span>
                     )}
                     {isCurrent && (
@@ -350,12 +468,12 @@ export function TransactionProgressModal({
                       </span>
                     )}
                   </div>
-                  <p style={{ margin: "2px 0 0 0", fontSize: "var(--text-xs)", color: isFailed ? "var(--color-danger-fg)" : "var(--color-text-muted)" }}>
+                  <p style={{ margin: "2px 0 0 0", fontSize: "var(--text-xs)", color: isFailed ? "var(--color-danger-fg)" : isStepUnknown ? "var(--color-warning-fg, #b45309)" : "var(--color-text-muted)" }}>
                     {step.detail}
                   </p>
 
                   {/* Active Step 3 Shimmer Bar (Sepolia finality wait) */}
-                  {isCurrent && step.number === 3 && !isError && (
+                  {isCurrent && step.number === 3 && !isError && !isUnknown && (
                     <div
                       style={{
                         marginTop: "var(--space-2)",
@@ -384,7 +502,7 @@ export function TransactionProgressModal({
         </div>
 
         {/* Transaction Hash Reference */}
-        {txHash && (
+        {effectiveTxHash && (
           <div
             style={{
               padding: "var(--space-3) var(--space-6)",
@@ -400,11 +518,11 @@ export function TransactionProgressModal({
                 Sepolia Tx Hash
               </span>
               <span style={{ fontSize: "var(--text-xs)", fontFamily: "var(--font-mono)", color: "var(--color-text-main)" }}>
-                {formatAddress(txHash)}
+                {formatAddress(effectiveTxHash)}
               </span>
             </div>
             <a
-              href={`https://sepolia.etherscan.io/tx/${txHash}`}
+              href={`https://sepolia.etherscan.io/tx/${effectiveTxHash}`}
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -424,37 +542,76 @@ export function TransactionProgressModal({
         )}
 
         {/* Footer Action */}
-        {(isComplete || isError) && onClose && (
+        {(isComplete || isError || isUnknown) && (
           <div
             style={{
               padding: "var(--space-4) var(--space-6)",
               borderTop: "1px solid var(--color-border-default)",
               display: "flex",
               justifyContent: "flex-end",
+              gap: "var(--space-3)",
             }}
           >
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                height: "38px",
-                padding: "0 var(--space-5)",
-                backgroundColor: isComplete
-                  ? "var(--color-success)"
-                  : isError
-                  ? "var(--color-danger)"
-                  : "var(--color-text-main)",
-                color: "#ffffff",
-                border: "none",
-                borderRadius: "var(--radius-control)",
-                fontSize: "var(--text-sm)",
-                fontWeight: 600,
-                cursor: "pointer",
-                transition: "opacity var(--duration-fast) var(--ease-default)",
-              }}
-            >
-              {isComplete ? "Done" : "Dismiss"}
-            </button>
+            {isUnknown && onResolveStatus && (
+              <button
+                type="button"
+                onClick={onResolveStatus}
+                disabled={isResolvingStatus}
+                style={{
+                  height: "38px",
+                  padding: "0 var(--space-5)",
+                  backgroundColor: "var(--color-warning, #d97706)",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "var(--radius-control)",
+                  fontSize: "var(--text-sm)",
+                  fontWeight: 600,
+                  cursor: isResolvingStatus ? "not-allowed" : "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "var(--space-2)",
+                  opacity: isResolvingStatus ? 0.7 : 1,
+                  transition: "opacity var(--duration-fast) var(--ease-default)",
+                }}
+              >
+                {isResolvingStatus ? (
+                  <>
+                    <Loader2 size={16} style={{ animation: "spin 1.2s linear infinite" }} />
+                    <span>Checking On-Chain Status...</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw size={16} />
+                    <span>Check On-Chain Status</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {!isUnknown && (isComplete || isError) && onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                style={{
+                  height: "38px",
+                  padding: "0 var(--space-5)",
+                  backgroundColor: isComplete
+                    ? "var(--color-success)"
+                    : isError
+                    ? "var(--color-danger)"
+                    : "var(--color-text-main)",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "var(--radius-control)",
+                  fontSize: "var(--text-sm)",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  transition: "opacity var(--duration-fast) var(--ease-default)",
+                }}
+              >
+                {isComplete ? "Done" : "Dismiss"}
+              </button>
+            )}
           </div>
         )}
       </div>

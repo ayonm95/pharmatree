@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useReducer } from "react";
 import Link from "next/link";
 import { ethers } from "ethers";
 import {
@@ -10,6 +10,11 @@ import {
 import { parseGs1DigitalLink, parseGs1ElementString, buildGs1DigitalLink } from "@/lib/gs1";
 import { generateClientSerial } from "@/lib/serial";
 import { getKnownSerial } from "@/lib/clientUnits";
+import {
+  dispenseReducer,
+  initialDispenseState,
+  canStart,
+} from "@/lib/pos/dispenseMachine";
 import {
   playBeepSuccess,
   playSirenAlarm,
@@ -290,14 +295,25 @@ export default function VendorPosPage() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualInput, setManualInput] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
-  const [isDispensing, setIsDispensing] = useState(false);
-  const [dispenseStep, setDispenseStep] = useState<1 | 2 | 3 | 4>(1);
-  const [dispenseTxHash, setDispenseTxHash] = useState<string | undefined>(undefined);
-  const [dispenseError, setDispenseError] = useState<string | null>(null);
-  const [showDispenseModal, setShowDispenseModal] = useState(false);
+  const [dispenseState, dispatchDispense] = useReducer(dispenseReducer, initialDispenseState);
+  const attemptIdRef = useRef<number>(0);
+  const [isResolvingStatus, setIsResolvingStatus] = useState(false);
   const [isLoggingIncident, setIsLoggingIncident] = useState(false);
   const [audioSuspended, setAudioSuspended] = useState<boolean>(true);
-  const step3TimerRef = useRef<NodeJS.Timeout | null>(null);
+  const stepTimer1Ref = useRef<NodeJS.Timeout | null>(null);
+  const stepTimer2Ref = useRef<NodeJS.Timeout | null>(null);
+
+  const isDispensing = dispenseState.kind === "in_flight";
+  const dispenseStep: 1 | 2 | 3 | 4 = dispenseState.kind === "in_flight"
+    ? dispenseState.step
+    : dispenseState.kind === "confirmed"
+    ? 4
+    : dispenseState.kind === "unknown"
+    ? 3
+    : 1;
+  const dispenseTxHash = dispenseState.kind === "confirmed" ? dispenseState.txHash : undefined;
+  const dispenseError = dispenseState.kind === "failed" ? dispenseState.code : null;
+  const showDispenseModal = dispenseState.kind !== "idle";
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -307,9 +323,13 @@ export default function VendorPosPage() {
       }
     }
     return () => {
-      if (step3TimerRef.current) {
-        clearTimeout(step3TimerRef.current);
-        step3TimerRef.current = null;
+      if (stepTimer1Ref.current) {
+        clearTimeout(stepTimer1Ref.current);
+        stepTimer1Ref.current = null;
+      }
+      if (stepTimer2Ref.current) {
+        clearTimeout(stepTimer2Ref.current);
+        stepTimer2Ref.current = null;
       }
     };
   }, []);
@@ -672,23 +692,82 @@ export default function VendorPosPage() {
     };
   }, [cameraActive, processScannedCode]);
 
+  // Handle on-chain status resolution when dispense outcome is unknown
+  async function handleResolveStatus() {
+    if (dispenseState.kind !== "unknown") return;
+    setIsResolvingStatus(true);
+    const attemptId = dispenseState.attemptId;
+    const unitId = currentVerification?.unit?.id;
+
+    try {
+      const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
+      const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
+
+      const res = await fetch("/api/pos/verify", {
+        method: "POST",
+        headers: reqHeaders,
+        body: JSON.stringify({
+          unitId,
+          vendorAddress: activeVendorAddress,
+          audience: "pos",
+        }),
+      });
+
+      if (!res.ok) return;
+      const data = await res.json();
+
+      if (data.unit?.status === 2) {
+        // Unit was confirmed sold on-chain
+        dispatchDispense({
+          type: "STATUS_RESOLVED",
+          attemptId,
+          outcome: "confirmed",
+          txHash: data.unit?.txHash,
+        });
+        if (soundEnabled) playDispensedSuccess();
+        triggerHaptic([100, 50, 150]);
+      } else if (data.authentic && (data.canDispense ?? data.dispensable)) {
+        // Unit is still unsold and dispensable -> transaction never executed
+        dispatchDispense({
+          type: "STATUS_RESOLVED",
+          attemptId,
+          outcome: "failed",
+          code: "NOT_EXECUTED",
+        });
+      }
+    } catch (err) {
+      console.error("Status resolution failed:", err);
+    } finally {
+      setIsResolvingStatus(false);
+    }
+  }
+
   // Execute dispensing
   async function handleDispense() {
     if (!currentVerification?.unit || !canDispense) return;
-    if (isDispensing || dispenseInFlightRef.current) return;
+    if (!canStart(dispenseState) || dispenseInFlightRef.current) return;
     if (!confirmEnabled) return;
 
-    if (step3TimerRef.current) {
-      clearTimeout(step3TimerRef.current);
-      step3TimerRef.current = null;
+    if (stepTimer1Ref.current) {
+      clearTimeout(stepTimer1Ref.current);
+      stepTimer1Ref.current = null;
     }
-    setDispenseError(null);
+    if (stepTimer2Ref.current) {
+      clearTimeout(stepTimer2Ref.current);
+      stepTimer2Ref.current = null;
+    }
+
+    attemptIdRef.current += 1;
+    const currentAttempt = attemptIdRef.current;
     dispenseInFlightRef.current = true;
+    dispatchDispense({ type: "START", attemptId: currentAttempt });
     const unitId = currentVerification.unit.id;
-    setIsDispensing(true);
-    setDispenseStep(1); // Step 1: Locking Inventory Unit
-    setDispenseTxHash(undefined);
-    setShowDispenseModal(true);
+
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => {
+      abortController.abort();
+    }, 30000);
 
     try {
       const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
@@ -715,17 +794,19 @@ export default function VendorPosPage() {
         (typeof window !== "undefined" ? getKnownSerial(unitId) : undefined) ||
         undefined;
 
-      // Transition to Step 2: Submitting Gasless Relayed Transaction
-      setDispenseStep(2);
-      step3TimerRef.current = setTimeout(() => {
-        // Transition to Step 3: Waiting for Sepolia Finality (~12s)
-        setDispenseStep(3);
+      // Cosmetic progression (caps at step 3, never confirms)
+      stepTimer1Ref.current = setTimeout(() => {
+        dispatchDispense({ type: "STEP", attemptId: currentAttempt });
+      }, 300);
+      stepTimer2Ref.current = setTimeout(() => {
+        dispatchDispense({ type: "STEP", attemptId: currentAttempt });
       }, 1000);
 
       while (true) {
         res = await fetch("/api/pos/sell", {
           method: "POST",
           headers: reqHeaders,
+          signal: abortController.signal,
           body: JSON.stringify({
             unitId,
             quantity: dispenseQty,
@@ -759,14 +840,34 @@ export default function VendorPosPage() {
         break;
       }
 
-      if (step3TimerRef.current) {
-        clearTimeout(step3TimerRef.current);
-        step3TimerRef.current = null;
+      clearTimeout(timeoutId);
+      if (stepTimer1Ref.current) {
+        clearTimeout(stepTimer1Ref.current);
+        stepTimer1Ref.current = null;
       }
-      if (data?.txHash) setDispenseTxHash(data.txHash);
+      if (stepTimer2Ref.current) {
+        clearTimeout(stepTimer2Ref.current);
+        stepTimer2Ref.current = null;
+      }
+
+      if (res.status >= 500) {
+        dispatchDispense({
+          type: "SERVER_ERROR",
+          attemptId: currentAttempt,
+          status: res.status,
+          code: data?.error || `HTTP_${res.status}`,
+        });
+        if (soundEnabled) playSirenAlarm();
+        triggerHaptic([300, 100, 300]);
+        return;
+      }
 
       if (data.success) {
-        setDispenseStep(4); // Step 4: Synchronizing Neon Ledger & Local State
+        dispatchDispense({
+          type: "SERVER_OK",
+          attemptId: currentAttempt,
+          txHash: data.txHash,
+        });
         if (soundEnabled) playDispensedSuccess();
         triggerHaptic([100, 50, 150]);
 
@@ -814,7 +915,7 @@ export default function VendorPosPage() {
           ...prev,
         ]);
       } else if (data.requiresClientSigning && (window as any).ethereum) {
-        setDispenseStep(2);
+        dispatchDispense({ type: "STEP", attemptId: currentAttempt });
         const provider = new ethers.BrowserProvider((window as any).ethereum);
         const signer = await provider.getSigner();
         const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, signer);
@@ -830,15 +931,24 @@ export default function VendorPosPage() {
           const childSerialHash = ethers.keccak256(ethers.toUtf8Bytes(generatedChildSerial));
           tx = await contract.sellQuantityWithSerialHash(unitId, dispenseQty, childSerialHash);
         }
-        if (tx?.hash) setDispenseTxHash(tx.hash);
-        setDispenseStep(3);
+        dispatchDispense({ type: "STEP", attemptId: currentAttempt });
         const receipt = await tx.wait(1);
 
         if (receipt?.status !== 1) {
+          dispatchDispense({
+            type: "SERVER_ERROR",
+            attemptId: currentAttempt,
+            status: 400,
+            code: "TRANSACTION_REVERTED",
+          });
           throw new Error("Dispense transaction reverted on-chain");
         }
 
-        setDispenseStep(4);
+        dispatchDispense({
+          type: "SERVER_OK",
+          attemptId: currentAttempt,
+          txHash: tx.hash,
+        });
         if (soundEnabled) playDispensedSuccess();
         setDispenseResult({
           txHash: tx.hash,
@@ -855,23 +965,40 @@ export default function VendorPosPage() {
             ? `Unit In Transit: ${data.message || "Unit transfer pending acceptance"}`
             : data?.error === "REJECTED_QUARANTINE"
             ? `Sale Blocked: Unit Quarantined. ${data.message || "Packaging integrity failure"}`
-            : data?.message || data?.error || "Failed to dispense unit.";
-        setDispenseError(errorMsg);
+            : data?.message || data?.error || `HTTP_${res.status}`;
+        dispatchDispense({
+          type: "SERVER_ERROR",
+          attemptId: currentAttempt,
+          status: res.status < 500 ? res.status : 400,
+          code: errorMsg,
+        });
         if (soundEnabled) playSirenAlarm();
         triggerHaptic([300, 100, 300]);
       }
     } catch (err: any) {
       console.error("Dispensing error:", err);
-      const errorMsg = err.reason || err.message || "Dispensing transaction failed.";
-      setDispenseError(errorMsg);
+      clearTimeout(timeoutId);
+      if (err.name === "AbortError") {
+        dispatchDispense({ type: "TIMEOUT", attemptId: currentAttempt });
+      } else {
+        dispatchDispense({
+          type: "SERVER_ERROR",
+          attemptId: currentAttempt,
+          status: undefined,
+          code: err.reason || err.message || "NETWORK_ERROR",
+        });
+      }
       if (soundEnabled) playSirenAlarm();
       triggerHaptic([300, 100, 300]);
     } finally {
-      if (step3TimerRef.current) {
-        clearTimeout(step3TimerRef.current);
-        step3TimerRef.current = null;
+      if (stepTimer1Ref.current) {
+        clearTimeout(stepTimer1Ref.current);
+        stepTimer1Ref.current = null;
       }
-      setIsDispensing(false);
+      if (stepTimer2Ref.current) {
+        clearTimeout(stepTimer2Ref.current);
+        stepTimer2Ref.current = null;
+      }
       dispenseInFlightRef.current = false;
     }
   }
@@ -1036,6 +1163,7 @@ export default function VendorPosPage() {
         if (
           currentVerification?.unit &&
           canDispense &&
+          canStart(dispenseState) &&
           !isDispensing &&
           !dispenseInFlightRef.current &&
           confirmEnabled &&
@@ -1049,7 +1177,7 @@ export default function VendorPosPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentVerification, canDispense, isDispensing, confirmEnabled]);
+  }, [currentVerification, canDispense, dispenseState, isDispensing, confirmEnabled]);
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--color-bg-page)" }}>
@@ -2209,7 +2337,7 @@ export default function VendorPosPage() {
                             data-testid="pos-confirm-button"
                             aria-label={`Confirm sale of ${dispenseQty} unit(s)`}
                             loading={isDispensing}
-                            disabled={isDispensing || !canDispense || !confirmEnabled || Number(currentVerification.unit.quantity) === 0}
+                            disabled={!canStart(dispenseState) || isDispensing || !canDispense || !confirmEnabled || Number(currentVerification.unit.quantity) === 0}
                             onClick={handleDispense}
                             icon={<Zap size={18} />}
                             style={{
@@ -2219,7 +2347,9 @@ export default function VendorPosPage() {
                               fontWeight: 700,
                             }}
                           >
-                            {isDispensing
+                            {dispenseState.kind === "unknown"
+                              ? "Dispensing Blocked: Status Unknown (Check On-Chain Status)"
+                              : isDispensing
                               ? "Broadcasting Dispensing Tx to Sepolia..."
                               : !canDispense
                               ? isInTransit
@@ -2467,12 +2597,14 @@ export default function VendorPosPage() {
       {/* Transaction Progress Stepper covering the 12-second Sepolia transaction wait */}
       <TransactionProgressModal
         isOpen={showDispenseModal}
+        state={dispenseState}
         currentStep={dispenseStep}
         txHash={dispenseTxHash}
         error={dispenseError}
+        onResolveStatus={handleResolveStatus}
+        isResolvingStatus={isResolvingStatus}
         onClose={() => {
-          setShowDispenseModal(false);
-          setDispenseError(null);
+          dispatchDispense({ type: "RESET" });
         }}
       />
     </div>

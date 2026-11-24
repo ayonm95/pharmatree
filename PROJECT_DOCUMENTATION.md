@@ -1,4 +1,4 @@
-<!-- test-counts: hardhat=93 vitest=687 pr=780 oracle=63 total=843 -->
+<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree Project Documentation
 ### Enterprise Technical Specification, Threat Model, Invariant Theorems & API Reference
 
@@ -585,12 +585,12 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
    - Assert `schema_migrations` records 001, 002, 003.
    - Assert `\d units` confirms absence of `serial` column and unit row count is preserved.
 2. **Stage 2: Deploy Application Commit to Production**:
-   - Push verified commit (State as of 2026-11-17, SHA `0b3b94d`) to remote repository.
+   - Push verified commit (State as of 2026-11-17, SHA `0b3b94d`) to remote repository (`origin` `ayonm95/Pharma` and `public-repo` `ayonm95/pharmatree`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository.
    - Vercel builds Next.js application and deploys to production edge network.
 3. **Stage 3: Automated Live Smoke Verification**:
    - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "0b3b94d"`
    - Assert `X-Deployment-Sha` and `commitSha` match `EXPECTED_SHA`, and report `pendingMigrations`.
-   - Assert all 5 endpoint security checks return `PASS`. *(Production Note: In live Vercel production, `/api/ready` reports `redis: fail` and `/api/pos/sell` returns 503 `SPONSORED_SALES_DISABLED` until Upstash credentials `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured in Vercel project environment variables).*
+   - Assert all 5 endpoint security checks return `PASS`. Upstash Redis rate limiting is active and operational in live production.
 4. **Stage 4: Apply Migration 003 to Production Neon**:
    - Execute: `DATABASE_URL="$PROD_DATABASE_URL" npm run db:migrate -- --confirm-host`
    - Target host is logged (`[MIGRATE] Target database host: <host>`); safety guard enforces `--confirm-host` for non-local targets.
@@ -603,32 +603,35 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **843 total automated tests** across two distinct verification tiers, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
-- **PR Deterministic Suite**: **780 tests** (93 Hardhat smart contract & invariant tests + 687 Vitest frontend API security, GS1 flow, tenant auth, cutoff hardening, and evaluator tests across 37 test files; 683 passing + 4 skipped without local DB, 687 in CI with `postgres:16`).
+The monorepo features **843 total automated tests** = **560 behavioural tests** (404 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
+- **PR Deterministic Suite**: **780 tests** (93 Hardhat smart contract & invariant tests + 687 Vitest [404 behavioural tests + 283 markup checks] across 37 test files; 683 passing + 4 skipped without local DB, 687 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
 - **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`).
-- **Vercel Cloud Deployment Configuration**: Vercel operates using native zero-config Next.js framework detection (proven green in `801ae8d`). Build filtering can be optionally configured directly via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config. An optional reference script is provided in `scripts/vercel-ignore.sh`.
-- **Full Automated Suite**: **843 tests** (100% green).
+- **Vercel Cloud Deployment Configuration**: Vercel operates using native zero-config Next.js framework detection (proven green in `801ae8d`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository. Build filtering can be optionally configured directly via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config. An optional reference script is provided in `scripts/vercel-ignore.sh`.
+- **Full Automated Suite**: **843 tests** = 560 behavioural tests + 283 markup checks (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (687 tests across 37 test files; 683 passing + 4 skipped when no DB)
+# Run frontend deterministic PR test suite (687 tests across 37 test files; 404 behavioural + 283 markup checks in frontend/test/markup/)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (780 tests; 100% green in CI)
+# Run full PR deterministic test suite across both packages (780 tests = 93 Hardhat + 687 Vitest; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests; 843 total automated tests)
+# Run nightly Sepolia oracle suite (63 tests; 843 total automated tests = 560 behavioural + 283 markup)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run external uptime monitor probe against live production
 python3 scripts/monitor-uptime.py https://pharmatree.vercel.app
+
+# Run Gate 3 real headless Chrome browser CLS, Axe & Lighthouse verification
+npm run test:gate3
 
 # Run linter and type-checking
 npm run lint
@@ -699,7 +702,25 @@ File                      |  % Stmts | % Branch |  % Funcs |  % Lines |Uncovered
 --------------------------|----------|----------|----------|----------|----------------|
 ```
 
-### 15.3 Automated CI Security Scanners & Triage Gatekeepers
+### 15.3 Gate 3 Real Browser CLS, Axe & Lighthouse Verification Runner (`npm run test:gate3`)
+
+To guarantee genuine production-grade UI performance and zero-drift accessibility compliance, the repository includes an automated live headless Google Chrome verification runner (`scripts/verify-gate3-browser.mjs`):
+1. **Production Server Lifecycle**: Automatically boots the local Next.js production build (`http://127.0.0.1:3000`) and polls health readiness before initiating audits.
+2. **Headless Chrome Automation via Playwright**: Launches headless Google Chrome and navigates across all core routes:
+   - Dashboard Overview (`/`)
+   - Point of Sale Kiosk (`/pos`)
+   - Admin Roles & Permissions (`/admin`)
+   - Inventory Management (`/inventory`)
+   - Consumer Unit Verification (`/verify`)
+   - Negative Control Route (`/analytics` 404 handler)
+3. **Real Cumulative Layout Shift (CLS)**: Evaluates layout stability via real in-page `PerformanceObserver`:
+   - Initial Load CLS: Monitored on page load across all routes. Maximum recorded load CLS is **0.000327**, well below the strict **0.10** threshold.
+   - Interactive POS Inspection CLS: Simulates pharmacist workflow by clicking the "Inspect" button on Unit #1, observing skeleton-to-content layout transitions. Verified post-interaction non-input CLS is **0.000083**, well within the strict **0.014** threshold.
+4. **Axe-Core Accessibility Audit**: Injects and evaluates `axe-core` across every route. Verified: **0 critical Axe accessibility violations** across the entire application.
+5. **Lighthouse CLI Audits**: Executes Lighthouse CLI capturing Core Web Vitals, Performance, Accessibility, Best Practices, and SEO. Verified: Accessibility scores between **95 and 100** across all valid routes.
+6. **Verbatim Evidence Output**: Full test run transcripts, shift detail arrays, violation breakdowns, and Lighthouse metrics are emitted to `evidence/e-gate3-metrics-2026-11-24.txt`.
+
+### 15.4 Automated CI Security Scanners & Triage Gatekeepers
 
 To ensure rigorous defense-in-depth and prevent silent security regressions, the CI pipeline enforces automated security scanners and gatekeepers before code can merge:
 
