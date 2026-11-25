@@ -138,3 +138,26 @@ Command: diff -u "/Users/ayon/Downloads/files (1)/dispenseMachine.ts" frontend/s
          diff -u "/Users/ayon/Downloads/files (1)/dispenseMachine.test.ts" frontend/test/dispenseMachine.test.ts && \
          cd frontend && RUN_STEPPER_TESTS=true npx vitest run test/dispenseMachine.test.ts
 Result:  Exit code 0 — Test Files 1 passed (1), Tests 41 passed (41)
+
+-------------------------------------------------------------------------------
+5. Iteration 2 Client Wiring Hardening (2026-11-25T04:26:00Z)
+-------------------------------------------------------------------------------
+- 409 without `outcome: "not_executed"` -> `"unknown"` (`frontend/src/app/pos/page.tsx:1115-1126`):
+  When `res.status === 409 && serverOutcome !== "not_executed"` (`TRANSACTION_IN_PROGRESS` or
+  same-key `UNIT_SALE_IN_PROGRESS`), `handleDispense()` passes `status: undefined` and
+  `outcome: undefined` to `SERVER_ERROR`, transitioning `dispenseMachine` to `"unknown"`
+  (locking re-dispensing and preserving `pendingAttemptMetaRef.current`) instead of `"failed"`.
+  `409` responses carrying `outcome: "not_executed"` still pass `status: 409` -> `"failed"`.
+- `resolveStatusNotice` inside `TransactionProgressModal`:
+  Added optional `resolveStatusNotice?: string | null` prop to
+  `frontend/src/components/ui/TransactionProgressModal.tsx:29, 75, 286-305`, rendered inside
+  the `isUnknown` section with `data-testid="pos-resolve-status-notice"` (removing the
+  occluded background duplicate from `pos/page.tsx` and wiring `resolveStatusNotice` at
+  `pos/page.tsx:2761`).
+- Unconditional `scannedGtin` & `scannedLot` reset (`frontend/src/app/pos/page.tsx:483-484`):
+  `processScannedCode()` now calls `setScannedGtin(extractedGtin); setScannedLot(extractedLot);`
+  unconditionally so non-GS1 scans clear prior GS1 metadata before `handleResolveStatus()`
+  or Patient QR link rendering.
+- Consistent `remainingQuantity` fallback on `200` success (`frontend/src/app/pos/page.tsx:1020-1057`):
+  Uses `const nextRemaining = data.remainingQuantity ?? Math.max(0, totalAvail - dispenseQty);`
+  across `dispenseResult`, `currentVerification` unit/tiers update, and `scanHistory`.

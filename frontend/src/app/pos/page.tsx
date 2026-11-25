@@ -480,8 +480,8 @@ export default function VendorPosPage() {
         setManualInput(String(numId));
       }
       setScannedSerial(activeSerial);
-      if (extractedGtin) setScannedGtin(extractedGtin);
-      if (extractedLot) setScannedLot(extractedLot);
+      setScannedGtin(extractedGtin);
+      setScannedLot(extractedLot);
       setDispenseResult(null);
       setIncidentLoggedId(null);
       setScratchSecret(activeSecret);
@@ -1017,11 +1017,12 @@ export default function VendorPosPage() {
         const totalAvail = Number(currentVerification.unit.quantity);
         const soldUnitId = data.soldUnitId || data.unitId || unitId;
         const isFractional = data.isFractional || dispenseQty < totalAvail;
+        const nextRemaining = data.remainingQuantity ?? Math.max(0, totalAvail - dispenseQty);
 
         setDispenseResult({
           txHash: data.txHash || null,
           dispensedQty: data.dispensedQuantity || dispenseQty,
-          remainingQty: data.remainingQuantity ?? (totalAvail - dispenseQty),
+          remainingQty: nextRemaining,
           soldUnitId,
           isFractional,
           childSerial: data.childSerial,
@@ -1034,13 +1035,13 @@ export default function VendorPosPage() {
             ...prev,
             unit: {
               ...prev.unit,
-              status: data.remainingQuantity === 0 ? 2 : 0,
-              statusName: data.remainingQuantity === 0 ? "Sold" : "Active",
-              quantity: String(data.remainingQuantity),
+              status: nextRemaining === 0 ? 2 : 0,
+              statusName: nextRemaining === 0 ? "Sold" : "Active",
+              quantity: String(nextRemaining),
             },
             tiers: {
               ...prev.tiers!,
-              tier2_unsold: data.remainingQuantity > 0,
+              tier2_unsold: nextRemaining > 0,
             },
           };
         });
@@ -1052,7 +1053,7 @@ export default function VendorPosPage() {
             type: "DISPENSED",
             title: `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
             timestamp: Date.now(),
-            details: `Tx: ${formatAddress(data.txHash)} (Rem: ${data.remainingQuantity})`,
+            details: `Tx: ${formatAddress(data.txHash)} (Rem: ${nextRemaining})`,
             txHash: data.txHash || undefined,
           },
           ...prev,
@@ -1112,10 +1113,11 @@ export default function VendorPosPage() {
             ? `Sale Blocked: Unit Quarantined. ${data.message || "Packaging integrity failure"}`
             : data?.message || data?.error || `HTTP_${res.status}`;
         const serverOutcome = data?.outcome === "not_executed" ? "not_executed" : undefined;
+        const isAmbiguous409 = res.status === 409 && serverOutcome !== "not_executed";
         dispatchDispenseSync({
           type: "SERVER_ERROR",
           attemptId: currentAttempt,
-          status: res.status < 500 ? res.status : 400,
+          status: isAmbiguous409 ? undefined : res.status < 500 ? res.status : 400,
           code: errorMsg,
           outcome: serverOutcome,
         });
@@ -2483,25 +2485,6 @@ export default function VendorPosPage() {
                             </span>
                           </div>
 
-                          {resolveStatusNotice && (
-                            <div
-                              role="status"
-                              aria-live="polite"
-                              data-testid="pos-resolve-status-notice"
-                              style={{
-                                marginBottom: "var(--space-3)",
-                                padding: "var(--space-3)",
-                                backgroundColor: "var(--color-warning-subtle, rgba(245, 158, 11, 0.12))",
-                                border: "1px solid var(--color-warning-border, rgba(245, 158, 11, 0.4))",
-                                borderRadius: "var(--radius-control)",
-                                fontSize: "var(--text-xs)",
-                                color: "var(--color-warning-fg, #b45309)",
-                              }}
-                            >
-                              {resolveStatusNotice}
-                            </div>
-                          )}
-
                           {/* Submit button: 48px visible Confirm button for touch kiosks with 400ms activation delay */}
                           <Button
                             variant="primary"
@@ -2775,6 +2758,7 @@ export default function VendorPosPage() {
         error={dispenseError}
         onResolveStatus={handleResolveStatus}
         isResolvingStatus={isResolvingStatus}
+        resolveStatusNotice={resolveStatusNotice}
         onClose={() => {
           pendingAttemptMetaRef.current = null;
           setResolveStatusNotice(null);
