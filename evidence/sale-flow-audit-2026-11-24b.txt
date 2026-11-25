@@ -1,0 +1,140 @@
+=== Block 1.2 Sale-Flow Audit & Block 1.3 Appendix A Mutation Proofs (2026-11-25T04:10:00Z) ===
+
+-------------------------------------------------------------------------------
+1. Block 1.2 Audit Answers & Hardening Fixes Applied
+-------------------------------------------------------------------------------
+
+(a) handleResolveStatus() Audit & Fix (frontend/src/app/pos/page.tsx:713-871)
+  - Baseline defects identified:
+    1. Omitted `serial`, `gtin`, and `lot` in POST `/api/pos/verify` (previously lines 707-715).
+       In `frontend/src/lib/tierEvaluator.ts:144-203`, any serialized unit (`serialHash != 0`)
+       with `audience === "pos"` and empty serial returns `reason: "UNIT_NOT_FOUND"` (HTTP 404
+       from `api/pos/verify/route.ts:286-288`), causing `if (!res.ok) return;` to leave the
+       cashier permanently stuck in `unknown`.
+    2. Falsely unlocked re-dispensing on executed fractional sales (previously lines 730-738):
+       `else if (data.authentic && (data.canDispense ?? data.dispensable))` dispatched
+       `STATUS_RESOLVED(..., outcome: "failed", code: "NOT_EXECUTED")`. On-chain,
+       `PharmaTree.sellQuantityWithSerialHash()` decrements `unit.quantity` while keeping
+       parent `status === 0` (Active). Thus `canDispense` remained `true`, unlocking the
+       Sell button (`retryable: true`) after an executed fractional sale!
+    3. `/api/pos/verify` reads only mined on-chain state (`contract.getUnitDetails`), not
+       pending Sepolia mempool txs or Postgres `sales` rows, so `status === 0` with
+       unchanged quantity cannot distinguish an unbroadcast failure from an in-flight tx.
+  - Fix applied (`frontend/src/app/pos/page.tsx`):
+    - Sends `serial`, `gtin`, and `lot` to `POST /api/pos/verify` (`:738-749`).
+    - Guards against stale `attemptId` before and after `fetch` / `res.json()` (`:752, :764`).
+    - Snapshots `{ attemptId, unitId, preQuantity, attemptedQty }` in `pendingAttemptMetaRef`
+      at `handleDispense()` start (`:892-897`) and preserves it while `unknown`.
+    - When `data.unit?.status === 2`, updates `currentVerification` & `dispenseResult` and
+      dispatches `STATUS_RESOLVED(..., outcome: "confirmed")` (`:770-800`).
+    - When `observedQty < meta.preQuantity`, updates `currentVerification` and NEVER dispatches
+      `failed`/`NOT_EXECUTED` (`:808-849`): resolves `"confirmed"` iff
+      `observedQty === meta.preQuantity - meta.attemptedQty`; otherwise stays `"unknown"`
+      with an explicit `resolveStatusNotice`.
+    - When `status === 0 && observedQty >= meta.preQuantity`, `!res.ok`, or `meta` is missing,
+      fails closed in `"unknown"` and displays `resolveStatusNotice` (`:756-760, :850-866`).
+
+(b) canStart() & Re-Scan Guards (frontend/src/app/pos/page.tsx)
+  - Baseline defects identified:
+    1. `handleDispense()` (`:749`) and `Ctrl+Enter` hotkey (`:1166`) read render-closure
+       `dispenseState` rather than a synchronous ref (`dispenseStateRef.current`).
+    2. `useHardwareBarcodeScanner` was hardcoded `enabled: true` (`:628`), and neither
+       `processScannedCode` nor the Manual Inspect form blocked re-scans during `in_flight`
+       or `unknown`, allowing a barcode scan in `"unknown"` to overwrite unit context under
+       the locked modal.
+  - Fix applied (`frontend/src/app/pos/page.tsx`):
+    - Added `dispenseStateRef` + synchronous `dispatchDispenseSync` (`:300-305`) updated on
+      every dispatch and render.
+    - Updated `handleDispense()` (`:876`) and `Ctrl+Enter` (`:1314`) to check
+      `canStart(dispenseStateRef.current)`.
+    - Guarded `processScannedCode()` (`:404-406`), `useHardwareBarcodeScanner`
+      (`enabled: dispenseState.kind !== "in_flight" && dispenseState.kind !== "unknown"`, `:645`),
+      and the Manual Inspect form (`onSubmit` at `:1702-1704` + button `disabled` at `:1730`)
+      against `in_flight` and `unknown`.
+
+(c) Client Deadline vs Server maxDuration (frontend/src/app/pos/page.tsx vs api/pos/sell/route.ts)
+  - `frontend/src/app/pos/page.tsx:902-905` configures a 30,000 ms (30s) `AbortController`.
+  - Previously `frontend/src/app/api/pos/sell/route.ts` had no `maxDuration` export and
+    awaits Sepolia `tx.wait(1)` (~12s+ block time plus RPC/DB/Redis latency).
+  - Fix applied: Added `export const dynamic = "force-dynamic";` and
+    `export const maxDuration = 60;` at `frontend/src/app/api/pos/sell/route.ts:42-43`
+    (valid in Next.js 16.4.6 `app-segment-config.js:117` and > 30s client timeout).
+
+(d) broadcastStarted + txBroadcasted Error-Path Partition (api/pos/sell/route.ts & pos/page.tsx)
+  - Added `let broadcastStarted = false;` next to `let txBroadcasted = false;` (`route.ts:236-237`).
+  - Set `broadcastStarted = true;` inside the `withRelayerLock` callback on BOTH forwarder
+    (`:761`) and direct relayer (`:883`) branches, keeping `txBroadcasted` unchanged for
+    existing quota-refund & reservation-release semantics (`quotaAccounting.test.ts`).
+  - Emitted `outcome: "not_executed"` on all 23 unconditional pre-broadcast `NextResponse.json`
+    returns (`:115, :140, :155, :173, :203, :219, :253, :265, :344, :433, :483, :511, :546,
+    :561, :578, :596, :650, :677, :696, :724, :751, :833, :873`).
+  - Gated `409 UNIT_SALE_IN_PROGRESS` (`:356`) on `!reservation.isSameKey`.
+  - Gated outer `catch (err)` (`:962`, `:968` `503 STORE_UNAVAILABLE`, `:979` `500 ON_CHAIN_REVERT`/
+    `TRANSACTION_FAILED`) on `const isPreBroadcast = !broadcastStarted && !txBroadcasted;`.
+  - Omitted `outcome` on all post-broadcast, relayer-submit, receipt-revert, and `SUBMITTED`
+    replay paths (`:367, :392, :401, :418, :616, :818, :940`).
+  - Wired `outcome: data?.outcome === "not_executed" ? "not_executed" : undefined` into
+    `SERVER_ERROR` in `frontend/src/app/pos/page.tsx:989-996` and `:1111-1119`.
+  - Added 19 route tests in `frontend/test/posSellOutcomeHint.test.ts` covering all 5 groups.
+
+-------------------------------------------------------------------------------
+2. Appendix A Mutation Proof 1 (Comment out `if (outcome === "not_executed") return "failed";`)
+-------------------------------------------------------------------------------
+Command: cd frontend && RUN_STEPPER_TESTS=true npx vitest run test/dispenseMachine.test.ts
+Result:  Exit code 1 — 5 failed | 36 passed (41)
+
+Raw failure output:
+ FAIL  test/dispenseMachine.test.ts > classifyError > trusts an explicit not_executed hint, even on a 5xx
+AssertionError: expected 'unknown' to be 'failed' // Object.is equality
+Expected: "failed"
+Received: "unknown"
+ ❯ test/dispenseMachine.test.ts:27:48
+
+ FAIL  test/dispenseMachine.test.ts > error classes > a 503 flagged not_executed fails, keeps its code, and allows a retry
+AssertionError: expected { kind: 'unknown', attemptId: 1, …(1) } to deeply equal { kind: 'failed', attemptId: 1, …(2) }
+ ❯ test/dispenseMachine.test.ts:96:20
+
+ FAIL  test/dispenseMachine.test.ts > unknown outcome > a late 503 flagged not_executed resolves it to failed
+AssertionError: expected 'unknown' to be 'failed' // Object.is equality
+Expected: "failed"
+Received: "unknown"
+ ❯ test/dispenseMachine.test.ts:126:20
+
+ FAIL  test/dispenseMachine.test.ts > model checking > holds for every event sequence up to length 4
+Error: 4xx did not become failed: [{"type":"RESET"},{"type":"RESET"},{"type":"START","attemptId":1},{"type":"SERVER_ERROR","attemptId":1,"status":503,"outcome":"not_executed"}]
+ ❯ explore test/dispenseMachine.test.ts:264:22
+
+ FAIL  test/dispenseMachine.test.ts > model checking > holds for 50,000 seeded random sequences of length 15
+Error: 4xx did not become failed: [{"type":"START","attemptId":2},{"type":"SERVER_ERROR","attemptId":2,"status":503,"outcome":"not_executed"}]
+ ❯ test/dispenseMachine.test.ts:288:22
+
+-------------------------------------------------------------------------------
+3. Appendix A Mutation Proof 2 (`if (status >= 500 && status !== 503) return "unknown";`)
+-------------------------------------------------------------------------------
+Command: cd frontend && RUN_STEPPER_TESTS=true npx vitest run test/dispenseMachine.test.ts
+Result:  Exit code 1 — 3 failed | 38 passed (41)
+
+Raw failure output:
+ FAIL  test/dispenseMachine.test.ts > classifyError > never treats a bare 5xx as safe
+AssertionError: expected 'failed' to be 'unknown' // Object.is equality
+Expected: "unknown"
+Received: "failed"
+ ❯ test/dispenseMachine.test.ts:31:32
+
+ FAIL  test/dispenseMachine.test.ts > error classes > the same 503 code WITHOUT the hint stays unknown (it may have happened after broadcast)
+AssertionError: expected 'failed' to be 'unknown' // Object.is equality
+Expected: "unknown"
+Received: "failed"
+ ❯ test/dispenseMachine.test.ts:101:20
+
+ FAIL  test/dispenseMachine.test.ts > unknown outcome > a later 5xx keeps it unknown
+AssertionError: expected { kind: 'failed', attemptId: 1, …(2) } to deeply equal { kind: 'unknown', attemptId: 1, …(1) }
+ ❯ test/dispenseMachine.test.ts:129:81
+
+-------------------------------------------------------------------------------
+4. Clean Post-Revert Verification
+-------------------------------------------------------------------------------
+Command: diff -u "/Users/ayon/Downloads/files (1)/dispenseMachine.ts" frontend/src/lib/pos/dispenseMachine.ts && \
+         diff -u "/Users/ayon/Downloads/files (1)/dispenseMachine.test.ts" frontend/test/dispenseMachine.test.ts && \
+         cd frontend && RUN_STEPPER_TESTS=true npx vitest run test/dispenseMachine.test.ts
+Result:  Exit code 0 — Test Files 1 passed (1), Tests 41 passed (41)

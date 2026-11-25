@@ -39,6 +39,9 @@ import {
   getQuotaForTier,
 } from "@/lib/tenantAuth";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 /**
  * Execute an on-chain transaction with dynamic pending nonce resolution and jittered retry backoff.
  */
@@ -109,6 +112,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: "SPONSORED_SALES_DISABLED",
+        outcome: "not_executed",
         message:
           "Production deployment requires Upstash Redis configuration (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN) to enable sponsored sales.",
       },
@@ -133,6 +137,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: "RATE_LIMIT_SERVICE_UNAVAILABLE",
+        outcome: "not_executed",
         message: "Rate limiting service is temporarily unavailable. Transaction refused (fail-closed).",
       },
       {
@@ -147,6 +152,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: "RATE_LIMITED",
+        outcome: "not_executed",
         message: "Dispense request threshold exceeded. Please pause briefly before scanning again.",
       },
       {
@@ -164,6 +170,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: tenantResolution.error || "UNAUTHORIZED",
+        outcome: "not_executed",
         message:
           tenantResolution.message ||
           "Valid X-Tenant-Key or Authorization Bearer token required to access POS endpoints.",
@@ -193,6 +200,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: "RATE_LIMIT_SERVICE_UNAVAILABLE",
+        outcome: "not_executed",
         message: "Tenant rate limiting service is temporarily unavailable. Transaction refused (fail-closed).",
       },
       {
@@ -208,6 +216,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: "TENANT_RATE_LIMITED",
+        outcome: "not_executed",
         message: `Tenant '${tenant.name}' dispense rate limit exceeded (120 req/min). Please pause briefly.`,
       },
       {
@@ -224,6 +233,7 @@ export async function POST(req: NextRequest) {
   let activeReservationKey = "";
   let tenantQuotaConsumed = false;
   let vendorQuotaConsumed = false;
+  let broadcastStarted = false;
   let txBroadcasted = false;
   let targetVendor = "";
   let clientIp = "";
@@ -240,6 +250,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "INVALID_UNIT_ID",
+          outcome: "not_executed",
           message: "A valid positive numerical unit identifier is required.",
         },
         { status: 400, headers: rateHeaders }
@@ -251,6 +262,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "INVALID_QUANTITY",
+          outcome: "not_executed",
           message: "Dispense quantity must be a positive integer greater than zero.",
         },
         { status: 400, headers: rateHeaders }
@@ -329,6 +341,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+          outcome: "not_executed",
           message: reservation.message,
         },
         { status: 422, headers: rateHeaders }
@@ -340,6 +353,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "UNIT_SALE_IN_PROGRESS",
+          ...(!reservation.isSameKey ? { outcome: "not_executed" as const } : {}),
           message: reservation.message,
           retryAfterSeconds: 2,
         },
@@ -420,6 +434,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "UNIT_NOT_FOUND",
+          outcome: "not_executed",
           retryable: false,
           message: "Unit details could not be retrieved for the specified identifier or serial.",
         },
@@ -469,6 +484,7 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             error: "UNIT_NOT_FOUND",
+            outcome: "not_executed",
             retryable: false,
             message: "Unit details could not be retrieved for the specified identifier or serial.",
           },
@@ -496,6 +512,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "UNAUTHORIZED_TENANT_VENDOR",
+          outcome: "not_executed",
           retryable: false,
           message: `Caller is not authorized to dispense or manage custody for Unit #${unitId}.`,
         },
@@ -530,6 +547,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: failure.error,
+          outcome: "not_executed",
           retryable: false,
           message: failure.message,
         },
@@ -544,6 +562,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "EXCEEDS_QUANTITY",
+          outcome: "not_executed",
           retryable: false,
           message: `Requested quantity (${dispenseQty}) exceeds available unit stock (${unitQuantity}).`,
         },
@@ -560,6 +579,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "UNKNOWN_TENANT_TIER",
+          outcome: "not_executed",
           message: `Tenant '${tenant.name}' has unrecognized tier '${tenant.tier}'. Quota lookup failed closed.`,
         },
         { status: 403, headers: rateHeaders }
@@ -577,6 +597,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "TENANT_DAILY_QUOTA_EXCEEDED",
+          outcome: "not_executed",
           message: `Daily transaction quota exceeded for tenant '${tenant.name}' (${tenantDailyLimit} tx/day limit). Contact your administrator to increase quota.`,
         },
         { status: 429, headers: rateHeaders }
@@ -628,6 +649,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "RELAYER_INSUFFICIENT_GAS",
+          outcome: "not_executed",
           message: "Gasless relayer pool depleted below safety threshold (< 0.001 ETH). Please sign directly with your dispensary wallet.",
         },
         { status: 503, headers: rateHeaders }
@@ -652,6 +674,7 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             error: "UNAUTHORIZED_FORWARD_SIGNER",
+            outcome: "not_executed",
             message: `Forward request signer (${fwd.from}) does not match current unit owner (${currentOwner}).`,
           },
           { status: 403, headers: rateHeaders }
@@ -670,6 +693,7 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             error: "VENDOR_DAILY_QUOTA_EXCEEDED",
+            outcome: "not_executed",
             message: `Daily gasless transaction quota exceeded for ${currentOwner} (50 tx/day). Please retry tomorrow or self-fund transaction.`,
           },
           { status: 429, headers: rateHeaders }
@@ -697,6 +721,7 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             error: "INVALID_FORWARD_SIGNATURE",
+            outcome: "not_executed",
             message: "The forward request signature or deadline failed verification.",
           },
           { status: 400, headers: rateHeaders }
@@ -723,6 +748,7 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             error: "SIMULATION_REVERTED",
+            outcome: "not_executed",
             message: `Pre-execution staticCall reverted: ${revertReason}`,
           },
           { status: 400, headers: rateHeaders }
@@ -731,9 +757,10 @@ export async function POST(req: NextRequest) {
 
       let tx: any;
       try {
-        tx = await withRelayerLock(() =>
-          executeWithNonceRetry(relayerWallet, (nonce) => forwarder.execute(fwd, { nonce }))
-        );
+        tx = await withRelayerLock(() => {
+          broadcastStarted = true;
+          return executeWithNonceRetry(relayerWallet, (nonce) => forwarder.execute(fwd, { nonce }));
+        });
         txBroadcasted = true;
       } catch (broadcastErr) {
         await releaseSaleReservation(effectiveIdempotencyKey);
@@ -803,6 +830,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "CUSTODY_MISMATCH_REQUIRES_SIGNATURE",
+          outcome: "not_executed",
           message: "Unit is owned by an external dispensary. An authorized EIP-712 forwardRequest signed by the unit custodian is required.",
           requiresClientSigning: true,
           unitId,
@@ -842,6 +870,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: "SIMULATION_REVERTED",
+          outcome: "not_executed",
           message: `Pre-execution staticCall reverted: ${revertReason}`,
         },
         { status: 400, headers: rateHeaders }
@@ -850,15 +879,16 @@ export async function POST(req: NextRequest) {
 
     let tx: any;
     try {
-      tx = await withRelayerLock(() =>
-        executeWithNonceRetry(relayerWallet, (nonce) => {
+      tx = await withRelayerLock(() => {
+        broadcastStarted = true;
+        return executeWithNonceRetry(relayerWallet, (nonce) => {
           if (dispenseQty === unitQuantity) {
             return writeContract.markAsSold(unitId, { nonce });
           } else {
             return writeContract.sellQuantityWithSerialHash(unitId, dispenseQty, childSerialHash, { nonce });
           }
-        })
-      );
+        });
+      });
       txBroadcasted = true;
     } catch (broadcastErr) {
       await releaseSaleReservation(effectiveIdempotencyKey);
@@ -929,11 +959,13 @@ export async function POST(req: NextRequest) {
         try { await refundTenantQuota(tenant.id, clientIp); } catch {}
       }
     }
+    const isPreBroadcast = !broadcastStarted && !txBroadcasted;
     if (err?.name === "DurableStoreUnavailable" || err?.code === "STORE_UNAVAILABLE") {
       return NextResponse.json(
         {
           success: false,
           error: "STORE_UNAVAILABLE",
+          ...(isPreBroadcast ? { outcome: "not_executed" as const } : {}),
           message: err.message || "Durable store is unavailable to process sale.",
         },
         { status: 503, headers: rateHeaders }
@@ -944,6 +976,7 @@ export async function POST(req: NextRequest) {
       {
         success: false,
         error: txBroadcasted ? "ON_CHAIN_REVERT" : "TRANSACTION_FAILED",
+        ...(isPreBroadcast ? { outcome: "not_executed" as const } : {}),
         message: sanitizeErrorMessage(err, "Failed to broadcast dispensing transaction to Sepolia."),
       },
       { status: 500, headers: rateHeaders }
