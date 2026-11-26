@@ -1,4 +1,4 @@
-<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree Project Progress Tracker & Verification Master
 
 > **Protocol Notice**: This document tracks the implementation, CI testing, deployment, and live on-chain verification state for the PharmaTree platform across both public repositories (`ayonm95/Pharma` and `ayonm95/pharmatree`). It strictly adheres to the 5-Gate Hardening Architecture and 4-column verification rubric.
@@ -23,11 +23,11 @@ To ensure complete transparency and eliminate claims drift between repository so
 > [!NOTE]
 > **Test Suite Reconciliation (State as of 2026-11-24, Empirical JSON Test Report)**:
 > The active monorepo maintains a decoupled testing architecture for high velocity in PR CI and exhaustive live coverage:
-> - **Core Fast PR Test Suite (Monorepo)**: **780 passing tests (100% green in CI)**:
+> - **Core Fast PR Test Suite (Monorepo)**: **840 passing tests (100% green in CI)**:
 >   - **Smart Contract Suite (Hardhat)**: 93 passing tests across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes).
->   - **Frontend Security, Verification & Logic Suite (Vitest)**: 687 passing tests (across 37 test files: 404 behavioural tests + 283 markup checks in `frontend/test/markup/`; 683 passing + 4 skipped without local DB, 100% passing in CI with `postgres:16` container, including driver selection tests, migration runner host guards, deployment readiness decoupling with `pendingMigrations`, schema idempotency, concurrent reservations and DB outage handling, server-only dynamic cutoff $\le 14$, new GS1 flow, tenant authentication, rate limiting, and Bearer token auth).
+>   - **Frontend Security, Verification & Logic Suite (Vitest)**: 747 passing tests (across 39 test files: 464 behavioural tests + 283 markup checks in `frontend/test/markup/`; 743 passing + 4 skipped without local DB, 100% passing in CI with `postgres:16` container, including `dispenseMachine.test.ts` 41 tests, `posSellOutcomeHint.test.ts` 19 tests, driver selection tests, migration runner host guards, deployment readiness decoupling with `pendingMigrations`, schema idempotency, concurrent reservations and DB outage handling, server-only dynamic cutoff $\le 14$, new GS1 flow, tenant authentication, rate limiting, and Bearer token auth).
 > - **Nightly Sepolia Oracle CI Suite (Vitest)**: **63 passing tests** in `adversarialSepoliaOracleChallenger2.test.ts` executing against live Sepolia contract state (plus 195 on-chain empirical assertions via `challenger2-sepolia-oracle.ts`), automated via `.github/workflows/oracle-nightly.yml` (cron `'0 2 * * *'`) and runnable on-demand via `npm run test:oracle --workspace=frontend`.
-> - **Comprehensive Full Automated Suite**: **843 total automated tests** = **560 behavioural tests** (404 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (839 passing | 4 skipped without live DB; 843 passing in CI). Zero security or adversarial assertions removed. Turbopack Next.js 16.4.6 build generates 17/17 targets cleanly with 0 TypeScript and 0 ESLint errors.
+> - **Comprehensive Full Automated Suite**: **903 total automated tests** = **620 behavioural tests** (464 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (899 passing | 4 skipped without live DB; 903 passing in CI). Zero security or adversarial assertions removed. Markup share ratchet set to `--max-markup-share 0.39`. Turbopack Next.js 16.4.6 build generates 16/16 static targets cleanly with 0 TypeScript and 0 ESLint errors.
 
 > [!NOTE]
 > **Security Audit & Bug Remediation (Nov 13, 2026)**:
@@ -138,7 +138,7 @@ To ensure complete transparency and eliminate claims drift between repository so
     - Documented alert issue lifecycle: Pharma Issues #19 (closed), #20 (closed), #21 (open) and pharmatree Issue #18 (open), recording fail-closed POS alerts during transient database connection drops. Captured in `evidence/b1-health-history-2026-11-24.txt`.
   - **Block A: Truthful Test Classification & Anti-Drift Audit (Completed Nov 24, 2026)**:
     - Executed Vitest test suite audit via `scripts/audit-tests.mjs`, classifying all 687 Vitest tests across 37 files into 404 genuine behavioural tests and 283 loop-generated repetitive markup checks (41.2% in `frontend/test/markup/`).
-    - Standardized truthful headline: *"404 behavioural Vitest tests + 283 markup checks"* and marker `<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->`.
+    - Standardized truthful headline: *"404 behavioural Vitest tests + 283 markup checks"* and marker `<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->`.
     - Enforced CI anti-drift check via `node scripts/check-doc-counts.mjs` and capped markup share at 45% in CI workflow. Captured in `evidence/a-audit-tests-2026-11-24.txt`.
   - **Block C: Stepper Safety & Dispense Machine State Machine (Completed Nov 24, 2026)**:
     - Conducted comprehensive audit of all `setTimeout` and `setInterval` calls in `frontend/src/app/pos/page.tsx` and `TransactionProgressModal.tsx`.
@@ -171,7 +171,7 @@ To ensure complete transparency and eliminate claims drift between repository so
     - Created unit & scenario test suites `frontend/test/a11yAndSafetyUx.test.ts` and `frontend/test/loadingAndLatencyUx.test.ts`.
   - **Documentation Reconciliation & CI Anti-Drift Gate (Milestone M5)**:
     - Implemented `scripts/check-doc-counts.mjs` verifying documentation test-count markers against Vitest JSON execution reports.
-    - Embedded `<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->` across all 4 markdown documents (`README.md`, `PROJECT_DOCUMENTATION.md`, `PROGRESS_TRACKER.md`, `PROGRESS.md`).
+    - Embedded `<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->` across all 4 markdown documents (`README.md`, `PROJECT_DOCUMENTATION.md`, `PROGRESS_TRACKER.md`, `PROGRESS.md`).
     - Wired anti-drift verification into `.github/workflows/ci.yml` `test-frontend` job.
   - **Dual-Remote Parity & Ancestry Reconciliation (Milestone M4 / Governance)**:
     - Validated remote branch protection on both `ayonm95/Pharma` and `ayonm95/pharmatree` (`enforce_admins: true`, `"CI Security & Test Gate"` check required).

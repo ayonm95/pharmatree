@@ -5,7 +5,6 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const isOracle = process.env.RUN_ORACLE_TESTS === "true";
-const isStepper = process.env.RUN_STEPPER_TESTS === "true";
 
 export default defineConfig({
   resolve: {
@@ -17,7 +16,6 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "**/dist/**",
-      ...(!isStepper ? ["**/dispenseMachine.test.ts"] : []),
       ...(!isOracle ? ["**/adversarialSepoliaOracleChallenger2.test.ts"] : []),
     ],
   },
