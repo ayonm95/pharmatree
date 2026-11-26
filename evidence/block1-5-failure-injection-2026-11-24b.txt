@@ -1,0 +1,8 @@
+=== Block 1.5 Live Failure Injection on https://pharmatree.vercel.app/pos (2026-11-26T03:41:39.048Z) ===
+[PASS] HTTP 401 (not_executed) | requests=1 | Shows failure, never Confirmed
+[PASS] HTTP 429 (rate limit, retryable) | requests=1 | Dismiss visible=true, retryEnabled=true, never Confirmed
+[PASS] HTTP 503 with outcome=not_executed | requests=1 | Shows definite failure (NOT unknown), retryEnabled=true
+[PASS] Bare HTTP 503 (no hint -> unknown) | requests=1 | unknown shown, sellDisabled=true
+[PASS] HTTP 500 (unknown) | requests=1 | unknown shown, sellDisabled=true
+[PASS] Network Abort / Offline (unknown) | requests=1 | unknown shown, sellDisabled=true
+[PASS] HTTP 200 with txHash (Confirmed) | requests=1 | Shows Transaction Confirmed

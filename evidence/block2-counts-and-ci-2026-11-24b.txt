@@ -1,0 +1,62 @@
+=== Block 2.5 Negative Controls (2026-11-26) ===
+--- Negative Control 1: Throwaway looped markup test triggers audit-tests.mjs failure ---
+Per-file audit (largest first)
+ tests  calls   expand  flags / file
+   125    125     1.0x  MARKUP-FOLDER  frontend/test/markup/tier1-features.test.ts
+   125    125     1.0x  MARKUP-FOLDER  frontend/test/markup/tier2-boundaries.test.ts
+    60      1    60.0x  LOOP-GENERATED  frontend/test/tmp_markup_pad.test.ts
+    41     30     1.4x  ok  frontend/test/dispenseMachine.test.ts
+    35     37     0.9x  ok  frontend/test/rateLimit.test.ts
+    28     28     1.0x  ok  frontend/test/unitNotFoundFix.test.ts
+    28     28     1.0x  MARKUP-FOLDER  frontend/test/markup/tier3-interactions.test.ts
+    23     23     1.0x  ok  frontend/test/adversarialStressChallenger1.test.ts
+    19     19     1.0x  ok  frontend/test/adversarialRemediationVerification.test.ts
+    19      9     2.1x  ok  frontend/test/envReadiness.test.ts
+    19     19     1.0x  ok  frontend/test/posSellOutcomeHint.test.ts
+    17     17     1.0x  ok  frontend/test/tenantAuth.test.ts
+    16     16     1.0x  ok  frontend/test/readinessGate.test.ts
+    15     15     1.0x  ok  frontend/test/postgresConcurrency.test.ts
+    15     15     1.0x  ok  frontend/test/tierEvaluator.test.ts
+
+Files with any flag: 7 of 40
+Total tests:          807 (passed 802, skipped 4, failed 1)
+Loop-generated markup: 283 (35.1%)
+Behavioural estimate:  524
+
+Marker fragment (add hardhat/oracle yourself):
+  vitest=807 markup=283
+Headline to use: "524 behavioural Vitest tests + 283 markup checks".
+NC1_EXIT=0
+--- Negative Control 2: Missing dispenseMachine.test.ts triggers jq guard failure ---
+NC2_EXIT=4
+--- Negative Control 3: Prose contradiction triggers check-doc-counts.mjs v3 failure ---
+doc counts: DRIFT
+NC3_EXIT=1
+--- Negative Control 1 (with renderToString loop -> exceeds 39% markup share) ---
+Per-file audit (largest first)
+ tests  calls   expand  flags / file
+   125    125     1.0x  MARKUP-FOLDER  frontend/test/markup/tier1-features.test.ts
+   125    125     1.0x  MARKUP-FOLDER  frontend/test/markup/tier2-boundaries.test.ts
+    60      1    60.0x  LOOP-GENERATED MARKUP-ONLY  frontend/test/tmp_markup_pad.test.ts
+    41     30     1.4x  ok  frontend/test/dispenseMachine.test.ts
+    35     37     0.9x  ok  frontend/test/rateLimit.test.ts
+    28     28     1.0x  ok  frontend/test/unitNotFoundFix.test.ts
+    28     28     1.0x  MARKUP-FOLDER  frontend/test/markup/tier3-interactions.test.ts
+    23     23     1.0x  ok  frontend/test/adversarialStressChallenger1.test.ts
+    19     19     1.0x  ok  frontend/test/adversarialRemediationVerification.test.ts
+    19      9     2.1x  ok  frontend/test/envReadiness.test.ts
+    19     19     1.0x  ok  frontend/test/posSellOutcomeHint.test.ts
+    17     17     1.0x  ok  frontend/test/tenantAuth.test.ts
+    16     16     1.0x  ok  frontend/test/readinessGate.test.ts
+    15     15     1.0x  ok  frontend/test/postgresConcurrency.test.ts
+    15     15     1.0x  ok  frontend/test/tierEvaluator.test.ts
+
+Files with any flag: 7 of 40
+Total tests:          807 (passed 802, skipped 4, failed 1)
+Loop-generated markup: 343 (42.5%)
+Behavioural estimate:  464
+
+Marker fragment (add hardhat/oracle yourself):
+  vitest=807 markup=343
+Headline to use: "464 behavioural Vitest tests + 343 markup checks".
+NC1_EXIT=1
