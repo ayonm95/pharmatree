@@ -585,10 +585,10 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
    - Assert `schema_migrations` records 001, 002, 003.
    - Assert `\d units` confirms absence of `serial` column and unit row count is preserved.
 2. **Stage 2: Deploy Application Commit to Production**:
-   - Push verified commit (State as of 2026-11-17, SHA `0b3b94d`) to remote repository (`origin` `ayonm95/Pharma` and `public-repo` `ayonm95/pharmatree`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository.
+   - Push verified commit to remote repository (`origin` `ayonm95/Pharma` and `public-repo` `ayonm95/pharmatree`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository.
    - Vercel builds Next.js application and deploys to production edge network.
 3. **Stage 3: Automated Live Smoke Verification**:
-   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "0b3b94d"`
+   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "<LIVE_SHA>"` (Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`)
    - Assert `X-Deployment-Sha` and `commitSha` match `EXPECTED_SHA`, and report `pendingMigrations`.
    - Assert all 5 endpoint security checks return `PASS`. Upstash Redis rate limiting is active and operational in live production.
 4. **Stage 4: Apply Migration 003 to Production Neon**:
