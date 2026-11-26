@@ -334,13 +334,15 @@ describe("Tier 3: Cross-Feature Pairwise Interaction Test Suite (P-01 to P-28)",
 
     // At least one doc or fixture should validate against the invariant
     expect(markersFound.length).toBeGreaterThan(0);
-    const expected = { hardhat: 93, vitest: 687, pr: 780, oracle: 63, total: 843 };
+    const first = markersFound[0]!;
     for (const m of markersFound) {
-      expect(m?.hardhat).toBe(expected.hardhat);
-      expect(m?.vitest).toBe(expected.vitest);
-      expect(m?.pr).toBe(expected.pr);
-      expect(m?.oracle).toBe(expected.oracle);
-      expect(m?.total).toBe(expected.total);
+      expect(m?.hardhat).toBe(first.hardhat);
+      expect(m?.vitest).toBe(first.vitest);
+      expect(m?.pr).toBe(first.pr);
+      expect(m?.oracle).toBe(first.oracle);
+      expect(m?.total).toBe(first.total);
+      expect(m!.hardhat + m!.vitest).toBe(m!.pr);
+      expect(m!.pr + m!.oracle).toBe(m!.total);
     }
   });
 

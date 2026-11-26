@@ -1,4 +1,4 @@
-<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree ✚
 ### Pharmaceutical Supply Chain Provenance & Verification Engine
 
