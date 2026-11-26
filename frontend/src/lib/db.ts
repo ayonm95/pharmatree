@@ -25,14 +25,14 @@ export function initializeDatabasePool(url?: string): AnyPgPool | null {
       return new NeonPool({
         connectionString: connStr,
         max: 2,
-        connectionTimeoutMillis: 3000,
+        connectionTimeoutMillis: 8000,
         idleTimeoutMillis: 10000,
       });
     } else {
       return new PgPool({
         connectionString: connStr,
         max: 10,
-        connectionTimeoutMillis: 3000,
+        connectionTimeoutMillis: 8000,
         idleTimeoutMillis: 10000,
       });
     }
