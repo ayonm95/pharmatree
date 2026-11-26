@@ -1,0 +1,6 @@
+=== ./scripts/scan-client-bundle.sh (2026-11-25T04:05:20Z) ===
+=== PharmaTree Client Bundle Secret Scanner ===
+Target Base: https://pharmatree.vercel.app
+Routes:      / /verify /pos /inventory /create /admin /transfers
+Scanned 7 page(s), 22 chunk(s), 0 with forbidden names.
+✓ SUCCESS: Zero forbidden secrets or tokens found in client bundles.

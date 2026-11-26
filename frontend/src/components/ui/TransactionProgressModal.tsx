@@ -26,6 +26,7 @@ export interface TransactionProgressModalProps {
   state?: DispenseState;
   onResolveStatus?: () => void;
   isResolvingStatus?: boolean;
+  resolveStatusNotice?: string | null;
 }
 
 interface StepDef {
@@ -71,6 +72,7 @@ export function TransactionProgressModal({
   state,
   onResolveStatus,
   isResolvingStatus = false,
+  resolveStatusNotice,
 }: TransactionProgressModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
 
@@ -235,50 +237,73 @@ export function TransactionProgressModal({
 
         {/* Unknown State Warning Card */}
         {isUnknown && (
-          <div
-            role="alert"
-            aria-live="assertive"
-            style={{
-              margin: "var(--space-4) var(--space-6) 0 var(--space-6)",
-              padding: "var(--space-3) var(--space-4)",
-              backgroundColor: "var(--color-warning-subtle, rgba(245, 158, 11, 0.12))",
-              border: "1px solid var(--color-warning-border, rgba(245, 158, 11, 0.4))",
-              borderRadius: "var(--radius-control)",
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "var(--space-3)",
-            }}
-          >
-            <AlertTriangle size={18} style={{ color: "var(--color-warning-fg, #b45309)", flexShrink: 0, marginTop: "2px" }} />
-            <div style={{ flex: 1 }}>
-              <div
-                style={{
-                  fontSize: "var(--text-xs)",
-                  fontWeight: 700,
-                  color: "var(--color-warning-fg, #b45309)",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                }}
-              >
-                Warning: Status Ambiguous
+          <>
+            <div
+              role="alert"
+              aria-live="assertive"
+              style={{
+                margin: "var(--space-4) var(--space-6) 0 var(--space-6)",
+                padding: "var(--space-3) var(--space-4)",
+                backgroundColor: "var(--color-warning-subtle, rgba(245, 158, 11, 0.12))",
+                border: "1px solid var(--color-warning-border, rgba(245, 158, 11, 0.4))",
+                borderRadius: "var(--radius-control)",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "var(--space-3)",
+              }}
+            >
+              <AlertTriangle size={18} style={{ color: "var(--color-warning-fg, #b45309)", flexShrink: 0, marginTop: "2px" }} />
+              <div style={{ flex: 1 }}>
+                <div
+                  style={{
+                    fontSize: "var(--text-xs)",
+                    fontWeight: 700,
+                    color: "var(--color-warning-fg, #b45309)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                  }}
+                >
+                  Warning: Status Ambiguous
+                </div>
+                <div
+                  style={{
+                    marginTop: "2px",
+                    fontSize: "var(--text-sm)",
+                    color: "var(--color-warning-fg, #92400e)",
+                    lineHeight: "var(--line-sm)",
+                  }}
+                >
+                  Sale may have already executed on Sepolia. Re-dispensing is locked to prevent double-charging or inventory desync. Please check on-chain transaction status.
+                  {unknownReason && (
+                    <div style={{ marginTop: "4px", fontSize: "var(--text-xs)", opacity: 0.85, fontFamily: "var(--font-mono)" }}>
+                      Reason: {unknownReason}
+                    </div>
+                  )}
+                </div>
               </div>
+            </div>
+
+            {resolveStatusNotice && (
               <div
+                role="status"
+                aria-live="polite"
+                data-testid="pos-resolve-status-notice"
                 style={{
-                  marginTop: "2px",
-                  fontSize: "var(--text-sm)",
+                  margin: "var(--space-3) var(--space-6) 0 var(--space-6)",
+                  padding: "var(--space-3) var(--space-4)",
+                  backgroundColor: "var(--color-warning-subtle, rgba(245, 158, 11, 0.16))",
+                  border: "1px solid var(--color-warning-border, rgba(245, 158, 11, 0.55))",
+                  borderRadius: "var(--radius-control)",
+                  fontSize: "var(--text-xs)",
+                  fontWeight: 600,
                   color: "var(--color-warning-fg, #92400e)",
                   lineHeight: "var(--line-sm)",
                 }}
               >
-                Sale may have already executed on Sepolia. Re-dispensing is locked to prevent double-charging or inventory desync. Please check on-chain transaction status.
-                {unknownReason && (
-                  <div style={{ marginTop: "4px", fontSize: "var(--text-xs)", opacity: 0.85, fontFamily: "var(--font-mono)" }}>
-                    Reason: {unknownReason}
-                  </div>
-                )}
+                {resolveStatusNotice}
               </div>
-            </div>
-          </div>
+            )}
+          </>
         )}
 
         {/* Error Details Card */}

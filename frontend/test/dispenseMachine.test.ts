@@ -23,6 +23,13 @@ describe("classifyError", () => {
     expect(classifyError(502)).toBe("unknown");
     expect(classifyError(504)).toBe("unknown");
   });
+  it("trusts an explicit not_executed hint, even on a 5xx", () => {
+    expect(classifyError(503, "not_executed")).toBe("failed");
+    expect(classifyError(500, "not_executed")).toBe("failed");
+  });
+  it("never treats a bare 5xx as safe", () => {
+    expect(classifyError(503)).toBe("unknown");
+  });
   it("treats 4xx as a definite failure (rejected before execution)", () => {
     for (const status of [400, 401, 403, 404, 409, 422, 429]) {
       expect(classifyError(status)).toBe("failed");
@@ -73,7 +80,7 @@ describe("error classes", () => {
     const failed = run([start(), { type: "SERVER_ERROR", attemptId: 1, status: 429 }]);
     expect(failed).toEqual({ kind: "failed", attemptId: 1, code: "HTTP_429", retryable: true });
     expect(run([start(2)], failed)).toEqual({ kind: "in_flight", attemptId: 2, step: 1 });
-    expect(run([start(1)], failed)).toEqual(failed);
+    expect(run([start(1)], failed)).toEqual(failed); // not a higher id
   });
   for (const status of [500, 502, undefined]) {
     it(`status ${String(status)} leaves the outcome unknown, not failed`, () => {
@@ -81,6 +88,21 @@ describe("error classes", () => {
       expect(s.kind).toBe("unknown");
     });
   }
+  it("a 503 flagged not_executed fails, keeps its code, and allows a retry", () => {
+    const failed = run([
+      start(),
+      { type: "SERVER_ERROR", attemptId: 1, status: 503, code: "STORE_UNAVAILABLE", outcome: "not_executed" },
+    ]);
+    expect(failed).toEqual({ kind: "failed", attemptId: 1, code: "STORE_UNAVAILABLE", retryable: true });
+    expect(run([start(2)], failed).kind).toBe("in_flight");
+  });
+  it("the same 503 code WITHOUT the hint stays unknown (it may have happened after broadcast)", () => {
+    const s = run([start(), { type: "SERVER_ERROR", attemptId: 1, status: 503, code: "STORE_UNAVAILABLE" }]);
+    expect(s.kind).toBe("unknown");
+  });
+  it("a gateway timeout (504, no hint) stays unknown", () => {
+    expect(run([start(), { type: "SERVER_ERROR", attemptId: 1, status: 504 }]).kind).toBe("unknown");
+  });
   it("a client timeout leaves the outcome unknown", () => {
     expect(run([start(), { type: "TIMEOUT", attemptId: 1 }]).kind).toBe("unknown");
   });
@@ -98,6 +120,10 @@ describe("unknown outcome", () => {
   });
   it("a late 4xx fails", () => {
     expect(run([{ type: "SERVER_ERROR", attemptId: 1, status: 409 }], unknown).kind).toBe("failed");
+  });
+  it("a late 503 flagged not_executed resolves it to failed", () => {
+    const s = run([{ type: "SERVER_ERROR", attemptId: 1, status: 503, outcome: "not_executed" }], unknown);
+    expect(s.kind).toBe("failed");
   });
   it("a later 5xx keeps it unknown", () => {
     expect(run([{ type: "SERVER_ERROR", attemptId: 1, status: 503 }], unknown)).toEqual(unknown);
@@ -157,9 +183,15 @@ describe("confirmed sales", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Model checking: every short event sequence is checked against an oracle that
+// is written independently of the reducer.
+// ---------------------------------------------------------------------------
+
 function violation(s: DispenseState, e: DispenseEvent, n: DispenseState): string | null {
   const sameAttempt = e.type !== "RESET" && s.kind !== "idle" && e.attemptId === s.attemptId;
 
+  // 1. confirmed only via an authoritative success for the current attempt
   if (n.kind === "confirmed" && s.kind !== "confirmed") {
     const ok =
       sameAttempt &&
@@ -167,31 +199,38 @@ function violation(s: DispenseState, e: DispenseEvent, n: DispenseState): string
         (e.type === "STATUS_RESOLVED" && e.outcome === "confirmed" && s.kind === "unknown"));
     if (!ok) return "confirmed without authoritative success";
   }
+  // 2. the cosmetic timer never changes the kind and never moves backwards
   if (e.type === "STEP") {
     if (n.kind !== s.kind) return "timer changed the kind of state";
     if (n.kind === "in_flight" && s.kind === "in_flight" && n.step < s.step) return "step went backwards";
   }
+  // 3. events for another attempt never change state
   if (e.type !== "START" && e.type !== "RESET" && s.kind !== "idle" && !sameAttempt && n !== s) {
     return "stale event changed state";
   }
+  // 4. no second attempt while in flight or while the outcome is unknown
   if (e.type === "START" && (s.kind === "in_flight" || s.kind === "unknown") && n !== s) {
     return "START allowed while a sale may be executing";
   }
+  // 5. a finished sale only leaves via RESET (or a retryable failure via START)
   if (s.kind === "confirmed" && n.kind !== "confirmed" && e.type !== "RESET") {
     return "left confirmed without RESET";
   }
+  // 6. classification policy
   if (e.type === "TIMEOUT" && sameAttempt && s.kind === "in_flight" && n.kind !== "unknown") {
     return "timeout did not become unknown";
   }
   if (e.type === "SERVER_ERROR" && sameAttempt && s.kind === "in_flight") {
-    const wantUnknown = e.status === undefined || e.status >= 500;
+    const wantUnknown = (e.status === undefined || e.status >= 500) && e.outcome !== "not_executed";
     if (wantUnknown && n.kind !== "unknown") return "5xx/network error did not become unknown";
     if (!wantUnknown && n.kind !== "failed") return "4xx did not become failed";
   }
+  // 7. canStart must predict whether a START with a higher id is accepted
   if (e.type === "START") {
     const higher = s.kind === "idle" || e.attemptId > s.attemptId;
     if (higher && canStart(s) !== (n !== s)) return "canStart disagrees with the reducer";
   }
+  // 8. step range
   if (n.kind === "in_flight" && (n.step < 1 || n.step > 3)) return "step out of range";
   return null;
 }
@@ -207,6 +246,7 @@ const ALPHABET: DispenseEvent[] = [
     { type: "SERVER_ERROR", attemptId: a, status: 429 },
     { type: "SERVER_ERROR", attemptId: a, status: 409 },
     { type: "SERVER_ERROR", attemptId: a, status: 500 },
+    { type: "SERVER_ERROR", attemptId: a, status: 503, outcome: "not_executed" },
     { type: "SERVER_ERROR", attemptId: a },
     { type: "STATUS_RESOLVED", attemptId: a, outcome: "confirmed" },
     { type: "STATUS_RESOLVED", attemptId: a, outcome: "failed" },
@@ -226,7 +266,7 @@ describe("model checking", () => {
       }
     };
     explore(initialDispenseState, 4, []);
-    expect(transitions > 100000).toBe(true);
+    expect(transitions > 100000).toBe(true); // sanity: the search really ran
   }, 30_000);
 
   it("holds for 50,000 seeded random sequences of length 15", () => {
