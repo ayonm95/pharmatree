@@ -1,22 +1,15 @@
-=== Block 1.1 Baseline Check (2026-11-25T04:05:15Z) ===
-x-deployment-sha (live): 78898825bb409bf3de06a4095e5b5c21db0a77c0
-public-repo/main:        78898825bb409bf3de06a4095e5b5c21db0a77c0
-origin/main:             b06ff7793ce3f7c931d0e6771648b58b74b37843
-READY_TOKEN: UNSET (Stage B skipped)
-
-=== ./scripts/smoke-prod.sh ===
 [1m[36m====================================================================[0m
 [1m[36m          PharmaTree Production Smoke Verification Probe            [0m
 [1m[36m====================================================================[0m
 Target Base URL: [1mhttps://pharmatree.vercel.app[0m
 Ready Token:     [33m[NOT PROVIDED] (testing unauthenticated paths)[0m
-Expected SHA:    [1m78898825bb409bf3de06a4095e5b5c21db0a77c0[0m
-Timestamp:       2026-11-25T04:05:15Z
+Expected SHA:    [1m481283af60abc40a727498c2a5e351d29c23d5ba[0m
+Timestamp:       2026-11-26T03:37:55Z
 
 [34m[INFO][0m 1/5 Probing /api/health (HTTP 200 & Zero Diagnostic Leakage)...
 [32m[PASS][0m /api/health returned HTTP 200 with zero unauthenticated diagnostic leakage
 [34m[INFO][0m 2/5 Probing /api/ready (Readiness Gate & Diagnostic Isolation)...
-[32m[PASS][0m Stage A (Public Gate): /api/ready returned HTTP 200 (ready: true, commitSha: 78898825bb409bf3de06a4095e5b5c21db0a77c0, zero telemetry leakage)
+[32m[PASS][0m Stage A (Public Gate): /api/ready returned HTTP 200 (ready: true, commitSha: 481283af60abc40a727498c2a5e351d29c23d5ba, zero telemetry leakage)
 [34m[INFO][0m Stage B skipped: READY_TOKEN not provided (pass as second argument or READY_TOKEN env)
 [34m[INFO][0m 3/5 Probing /api/units (Packaging Serial Masking)...
 [32m[PASS][0m /api/units returned HTTP 200 with masked/omitted packaging serials across 14 unit(s)
@@ -31,11 +24,4 @@ Production Smoke Verification Summary:
   Failed: [31m0/5[0m
 [1m[36m--------------------------------------------------------------------[0m
 [32m[1m✓ ALL 5 PRODUCTION SMOKE CHECKS PASSED SUCCESSFULLY.[0m
-
-
-=== npm ls next sharp --workspace=frontend ===
-pharmatree-root@1.0.0 /Users/ayon/Downloads/all projects/pharma-monorepo
-└─┬ frontend@0.1.0 -> ./frontend
-  └─┬ next@16.4.6
-    └── sharp@0.35.5
 

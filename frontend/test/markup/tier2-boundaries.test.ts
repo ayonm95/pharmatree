@@ -924,7 +924,7 @@ describe("Tier 2: Boundary & Corner Cases (Features 1 - 25, 125 Tests)", () => {
 
     it("TEST_F22_T2_04: Keyboard Focus and Activation", () => {
       const posPageText = fs.readFileSync(path.join(REPO_ROOT, "frontend/src/app/pos/page.tsx"), "utf-8");
-      expect(posPageText).toContain("aria-label={soundEnabled ? \"Mute audio alerts\" : \"Unmute audio alerts\"}");
+      expect(posPageText).toContain("aria-label={soundEnabled ? \"Audio ON - Mute audio alerts\" : \"Muted - Unmute audio alerts\"}");
     });
 
     it("TEST_F22_T2_05: High-Contrast Dark Theme Conformance", () => {
