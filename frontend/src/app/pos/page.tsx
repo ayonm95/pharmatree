@@ -145,7 +145,7 @@ export function AudioAlertBanner({
         borderRadius: "var(--radius-control)",
         marginBottom: "var(--space-4)",
         fontSize: "var(--text-sm)",
-        color: "var(--color-primary-fg)",
+        color: "var(--color-text-main)",
         gap: "var(--space-3)",
       }}
     >
@@ -1408,8 +1408,8 @@ export default function VendorPosPage() {
           <span
             style={{
               backgroundColor: "var(--color-bg-surface-2, rgba(255, 255, 255, 0.05))",
-              color: "var(--color-text-secondary, #94a3b8)",
-              border: "1px solid var(--color-border-subtle, rgba(255, 255, 255, 0.1))",
+              color: "var(--color-text-main)",
+              border: "1px solid var(--color-border-default)",
               fontSize: "var(--text-xs)",
               padding: "2px 8px",
               borderRadius: "var(--radius-pill)",
@@ -1436,7 +1436,7 @@ export default function VendorPosPage() {
               setSoundEnabled(!soundEnabled);
             }}
             icon={soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            aria-label={soundEnabled ? "Mute audio alerts" : "Unmute audio alerts"}
+            aria-label={soundEnabled ? "Audio ON - Mute audio alerts" : "Muted - Unmute audio alerts"}
           >
             {soundEnabled ? "Audio ON" : "Muted"}
           </Button>

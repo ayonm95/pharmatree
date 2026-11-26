@@ -2,68 +2,34 @@
 /**
  * scripts/verify-gate3-browser.mjs
  *
- * Real Gate 3 Verification Runner:
- * 1. Boots Next.js production server (npm run start --workspace=frontend).
- * 2. Launches headless Google Chrome via Playwright.
- * 3. Measures real Cumulative Layout Shift (CLS) via PerformanceObserver across key pages and interactions.
- * 4. Runs Axe accessibility audit via axe-core across all pages.
- * 5. Runs Lighthouse CLI audits across valid pages capturing Performance, Accessibility, Best Practices, SEO, and Core Web Vitals.
- * 6. Emits verbatim evidence into evidence/e-gate3-metrics-2026-11-24.txt.
+ * Reproducible Gate 3 Verification Runner:
+ * - Uses bundled Playwright Chromium, @axe-core/playwright, and Lighthouse CLI.
+ * - Supports --base-url <url>, --no-server, and --out <json-path>.
+ * - Fails non-zero when:
+ *     * any axe critical or serious violation exists,
+ *     * Lighthouse accessibility < 0.90, or
+ *     * CLS > 0.10 on any route (or POS interaction CLS > 0.014).
  */
 
 import { spawn, execSync } from "node:child_process";
 import { writeFileSync, existsSync, readFileSync, unlinkSync, mkdirSync } from "node:fs";
-import { resolve, join, dirname } from "node:path";
+import { resolve, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { chromium } from "playwright";
+import AxeBuilder from "@axe-core/playwright";
 
-// 1. Locate Playwright Chromium
-let chromium;
-try {
-  const pw = await import("playwright");
-  chromium = pw.chromium || pw.default?.chromium;
-} catch {
-  try {
-    const pw = await import("/Users/ayon/.nvm/versions/node/v22.23.2/lib/node_modules/playwright/index.js");
-    chromium = pw.chromium || pw.default?.chromium;
-  } catch {
-    const globalPath = execSync("npm root -g", { encoding: "utf8" }).trim();
-    const pw = await import(join(globalPath, "playwright/index.js"));
-    chromium = pw.chromium || pw.default?.chromium;
-  }
-}
+const argv = process.argv.slice(2);
+const flagVal = (name) => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : null;
+};
+const hasFlag = (name) => argv.includes(name);
 
-if (!chromium) {
-  throw new Error("Failed to initialize Playwright chromium instance");
-}
-
-// 2. Locate axe.min.js
-const possibleAxePaths = [
-  "/Users/ayon/.npm/_npx/e003b6b07d062486/node_modules/axe-core/axe.min.js",
-  resolve("node_modules/axe-core/axe.min.js"),
-  resolve("frontend/node_modules/axe-core/axe.min.js"),
-];
-let axeSrc = "";
-for (const p of possibleAxePaths) {
-  if (existsSync(p)) {
-    axeSrc = readFileSync(p, "utf8");
-    break;
-  }
-}
-if (!axeSrc) {
-  try {
-    const axeResolved = execSync("node -e 'console.log(require.resolve(\"axe-core/axe.min.js\"))'", { encoding: "utf8" }).trim();
-    if (existsSync(axeResolved)) axeSrc = readFileSync(axeResolved, "utf8");
-  } catch {}
-}
-if (!axeSrc) {
-  try {
-    const found = execSync('find /Users/ayon/.npm/_npx -name "axe.min.js" 2>/dev/null', { encoding: "utf8" }).trim().split("\n")[0];
-    if (found && existsSync(found)) axeSrc = readFileSync(found, "utf8");
-  } catch {}
-}
-
+const NO_SERVER = hasFlag("--no-server");
+const BASE_URL_ARG = flagVal("--base-url");
+const OUT_JSON = flagVal("--out");
 const PORT = process.env.PORT || "3000";
-const BASE_URL = `http://127.0.0.1:${PORT}`;
+const BASE_URL = (BASE_URL_ARG || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
 const EVIDENCE_PATH = resolve("evidence/e-gate3-metrics-2026-11-24.txt");
 
 async function main() {
@@ -74,266 +40,207 @@ async function main() {
   };
 
   log("====================================================================");
-  log("    PharmaTree Gate 3: Real Browser, CLS & A11y Verification        ");
+  log("    PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      ");
   log("====================================================================");
   log(`Generated At:    ${new Date().toISOString()}`);
   log(`Base URL:        ${BASE_URL}`);
-  log(`Browser:         Headless Google Chrome via Playwright`);
-  log(`Auditors:        PerformanceObserver (CLS), Axe-Core (A11y), Lighthouse CLI`);
+  log(`Server Mode:     ${NO_SERVER ? "External (--no-server)" : "Managed Next.js production server"}`);
   log("--------------------------------------------------------------------\n");
 
-  // Step 1: Start Next.js Server
-  log("1. NEXT.JS PRODUCTION SERVER LIFECYCLE");
-  log("Command: npm run start --workspace=frontend");
-  const serverProc = spawn("npm", ["run", "start", "--workspace=frontend"], {
-    env: { ...process.env, PORT },
-    stdio: "pipe",
-    detached: true
-  });
-
-  serverProc.stderr.on("data", (d) => {
-    const txt = d.toString();
-    if (!txt.includes("ExperimentalWarning") && !txt.includes("punycode")) {
-      process.stderr.write(d);
-    }
-  });
-
-  // Poll server readiness
-  let isReady = false;
-  for (let i = 0; i < 30; i++) {
-    await sleep(500);
-    try {
-      const res = await fetch(`${BASE_URL}/`);
-      if (res.status === 200) {
-        isReady = true;
-        break;
+  let serverProc = null;
+  if (!NO_SERVER) {
+    log("1. NEXT.JS PRODUCTION SERVER LIFECYCLE");
+    serverProc = spawn("npm", ["run", "start", "--workspace=frontend"], {
+      env: { ...process.env, PORT },
+      stdio: "pipe",
+      detached: true,
+    });
+    serverProc.stderr.on("data", (d) => {
+      const txt = d.toString();
+      if (!txt.includes("ExperimentalWarning") && !txt.includes("punycode")) {
+        process.stderr.write(d);
       }
-    } catch {}
-  }
+    });
 
-  if (!isReady) {
-    try {
-      process.kill(-serverProc.pid, "SIGTERM");
-    } catch {
-      serverProc.kill("SIGTERM");
+    let isReady = false;
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      try {
+        const res = await fetch(`${BASE_URL}/`);
+        if (res.status === 200) {
+          isReady = true;
+          break;
+        }
+      } catch {}
     }
-    throw new Error(`Next.js server failed to respond on port ${PORT}`);
+    if (!isReady) {
+      try { process.kill(-serverProc.pid, "SIGTERM"); } catch {}
+      throw new Error(`Next.js server failed to respond on ${BASE_URL}`);
+    }
+    log(`Server booted and responding at ${BASE_URL} (PID: ${serverProc.pid})\n`);
   }
-  log(`Server successfully booted and responding at ${BASE_URL} (PID: ${serverProc.pid})\n`);
 
+  const isSingleFixture = NO_SERVER && BASE_URL_ARG && /\.(html?)$/i.test(BASE_URL_ARG);
+  const targets = isSingleFixture
+    ? [{ path: "", name: "Fixture Page" }]
+    : [
+        { path: "/", name: "Dashboard Overview" },
+        { path: "/pos", name: "Point of Sale (POS)" },
+        { path: "/admin", name: "Admin Roles & Permissions" },
+        { path: "/inventory", name: "Inventory Management" },
+        { path: "/verify", name: "Consumer Unit Verification" },
+        { path: "/analytics", name: "Analytics Route (404 Negative Control)" },
+      ];
+
+  const routeRows = [];
   let posInteractionCls = 0;
-  const clsResults = [];
-  const axeResults = [];
-  const lhScores = [];
 
   try {
-    // Step 2: Playwright Headless Browser Launch
-    log("2. HEADLESS CHROME PLAYWRIGHT SESSIONS & PERFORMANCE OBSERVER");
+    const chromePath = chromium.executablePath();
     const browser = await chromium.launch({
-      channel: "chrome",
       headless: true,
-      args: ["--no-sandbox", "--disable-gpu"]
+      args: ["--no-sandbox", "--disable-gpu"],
     });
-    log("Launched Chrome version: " + browser.version());
+    log(`Launched Playwright Chromium ${browser.version()}`);
 
-    const pagesToTest = [
-      { path: "/", name: "Dashboard Overview" },
-      { path: "/pos", name: "Point of Sale (POS)" },
-      { path: "/admin", name: "Admin Roles & Permissions" },
-      { path: "/inventory", name: "Inventory Management" },
-      { path: "/verify", name: "Consumer Unit Verification" },
-      { path: "/analytics", name: "Analytics Route (404 Negative Control)" },
-    ];
+    const ctx = await browser.newContext();
+    for (const target of targets) {
+      const targetUrl = target.path ? `${BASE_URL}${target.path}` : BASE_URL;
+      const page = await ctx.newPage();
 
-    for (const target of pagesToTest) {
-      log(`\n--- Testing ${target.name} (${target.path}) ---`);
-      const page = await browser.newPage();
-
-      // PerformanceObserver CLS listener
       await page.addInitScript(() => {
         window.__clsSum = 0;
         window.__shifts = [];
         try {
           const po = new PerformanceObserver((list) => {
             for (const entry of list.getEntries()) {
-              window.__shifts.push({
-                value: entry.value,
-                hadRecentInput: entry.hadRecentInput,
-                startTime: entry.startTime
-              });
-              if (!entry.hadRecentInput) {
-                window.__clsSum += entry.value;
-              }
+              window.__shifts.push({ value: entry.value, hadRecentInput: entry.hadRecentInput });
+              if (!entry.hadRecentInput) window.__clsSum += entry.value;
             }
           });
           po.observe({ type: "layout-shift", buffered: true });
-        } catch (e) {
-          window.__clsErr = e.message;
-        }
+        } catch {}
       });
 
-      const res = await page.goto(`${BASE_URL}${target.path}`, { waitUntil: "networkidle" });
-      await page.waitForTimeout(1000);
-
-      // Perform scroll to test scroll layout stability
+      const res = await page.goto(targetUrl, { waitUntil: "networkidle" });
+      await page.waitForTimeout(800);
       await page.evaluate(() => window.scrollTo(0, 500));
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(200);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(200);
 
-      const loadCls = await page.evaluate(() => ({
-        clsSum: window.__clsSum,
-        shiftsCount: window.__shifts.length,
-        shifts: window.__shifts
-      }));
+      const loadCls = await page.evaluate(() => window.__clsSum);
 
-      log(`HTTP Status:        ${res.status()}`);
-      log(`Initial Load CLS:   ${loadCls.clsSum.toFixed(6)} (shifts recorded: ${loadCls.shiftsCount})`);
-      clsResults.push({ path: target.path, status: res.status(), cls: loadCls.clsSum });
-
-      // If page is /pos, perform unit inspection lifecycle to measure interaction CLS
       if (target.path === "/pos") {
-        log("\n  [Interactive POS Inspection Lifecycle CLS Test]");
         const input = page.locator("input[placeholder*='Enter numerical unit ID']");
-        await input.click();
-        await input.pressSequentially("1");
-        await page.waitForTimeout(200);
-
-        const inspectBtn = page.getByRole("button", { name: "Inspect" });
-        await inspectBtn.click();
-        log("  Clicked Inspect button for Unit #1; observing skeleton -> content layout shift...");
-
-        // Wait for inspection card to resolve
-        await page.waitForTimeout(2500);
-
-        const posInteraction = await page.evaluate(() => ({
-          finalCls: window.__clsSum,
-          allShifts: window.__shifts
-        }));
-
-        posInteractionCls = posInteraction.finalCls;
-        log(`  Post-Interaction Non-Input CLS: ${posInteraction.finalCls.toFixed(6)}`);
-        log(`  Total Shift Entries:            ${posInteraction.allShifts.length}`);
-        log(`  Shift Details: ${JSON.stringify(posInteraction.allShifts)}`);
+        if (await input.count()) {
+          await input.click();
+          await input.pressSequentially("1");
+          await page.waitForTimeout(200);
+          const inspectBtn = page.getByRole("button", { name: "Inspect" });
+          await inspectBtn.click();
+          await page.waitForTimeout(2500);
+          posInteractionCls = await page.evaluate(() => window.__clsSum);
+        }
       }
 
-      // Step 3: Axe Accessibility Audit on Current Page
-      if (axeSrc) {
-        await page.evaluate(axeSrc);
-        const a11y = await page.evaluate(async () => {
-          const r = await window.axe.run(document, {
-            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }
-          });
-          const critical = r.violations.filter((v) => v.impact === "critical");
-          const serious = r.violations.filter((v) => v.impact === "serious");
-          const moderate = r.violations.filter((v) => v.impact === "moderate");
-          const minor = r.violations.filter((v) => v.impact === "minor");
-          return {
-            passesCount: r.passes.length,
-            violationsCount: r.violations.length,
-            criticalCount: critical.length,
-            seriousCount: serious.length,
-            moderateCount: moderate.length,
-            minorCount: minor.length,
-            critical: critical.map((c) => ({ id: c.id, description: c.description })),
-            serious: serious.map((s) => ({ id: s.id, description: s.description }))
-          };
-        });
+      const axeRes = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      const critical = axeRes.violations.filter((v) => v.impact === "critical");
+      const serious = axeRes.violations.filter((v) => v.impact === "serious");
 
-        log(`Axe A11y Passes:    ${a11y.passesCount} rules`);
-        log(`Axe Violations:     Total: ${a11y.violationsCount} | Critical: ${a11y.criticalCount} | Serious: ${a11y.seriousCount} | Moderate: ${a11y.moderateCount} | Minor: ${a11y.minorCount}`);
-        if (a11y.criticalCount > 0) log(`Critical Violations: ${JSON.stringify(a11y.critical)}`);
-        if (a11y.seriousCount > 0) log(`Serious Violations:  ${JSON.stringify(a11y.serious)}`);
-        axeResults.push({ path: target.path, ...a11y });
-      }
-
-      await page.close();
-    }
-
-    await browser.close();
-
-    // Step 4: Lighthouse Audits
-    log("\n--------------------------------------------------------------------");
-    log("3. LIGHTHOUSE AUDIT SUMMARY");
-    log("--------------------------------------------------------------------");
-    const lhTargets = ["/", "/pos", "/admin", "/inventory", "/verify", "/analytics"];
-
-    for (const lhPath of lhTargets) {
+      let lhA11y = null;
+      let lhPerf = null;
+      let lhCls = null;
       const tmpReport = resolve(`temp-lh-${Date.now()}.json`);
       try {
         execSync(
-          `npx lighthouse ${BASE_URL}${lhPath} --chrome-flags="--headless --no-sandbox" --output=json --output-path="${tmpReport}" --only-categories=performance,accessibility,best-practices,seo --no-enable-error-reporting --quiet`,
+          `CHROME_PATH="${chromePath}" npx lighthouse "${targetUrl}" --chrome-path="${chromePath}" --chrome-flags="--headless --no-sandbox --disable-gpu" --output=json --output-path="${tmpReport}" --only-categories=performance,accessibility --no-enable-error-reporting --quiet`,
           { stdio: "pipe" }
         );
         if (existsSync(tmpReport)) {
           const r = JSON.parse(readFileSync(tmpReport, "utf8"));
-          const score = {
-            path: lhPath,
-            performance: r.categories.performance?.score,
-            accessibility: r.categories.accessibility?.score,
-            bestPractices: r.categories["best-practices"]?.score,
-            seo: r.categories.seo?.score,
-            cls: r.audits["cumulative-layout-shift"]?.numericValue,
-            fcp: r.audits["first-contentful-paint"]?.numericValue,
-            lcp: r.audits["largest-contentful-paint"]?.numericValue,
-            tbt: r.audits["total-blocking-time"]?.numericValue
-          };
-          lhScores.push(score);
-          log(`Lighthouse ${lhPath.padEnd(12)} -> Perf: ${(score.performance * 100).toFixed(0)} | A11y: ${(score.accessibility * 100).toFixed(0)} | BestPractices: ${(score.bestPractices * 100).toFixed(0)} | SEO: ${(score.seo * 100).toFixed(0)} | CLS: ${score.cls.toFixed(4)}`);
+          lhPerf = r.categories.performance?.score ?? null;
+          lhA11y = r.categories.accessibility?.score ?? null;
+          lhCls = r.audits["cumulative-layout-shift"]?.numericValue ?? null;
         }
-      } catch (err) {
-        log(`Lighthouse ${lhPath.padEnd(12)} -> Expected failure / 404 handler: ${err.message.split("\n")[0]}`);
+      } catch {
+        // Expected on HTTP 404 route (/analytics)
       } finally {
         if (existsSync(tmpReport)) {
           try { unlinkSync(tmpReport); } catch {}
         }
       }
+
+      routeRows.push({
+        route: target.path || targetUrl,
+        status: res ? res.status() : 0,
+        cls: loadCls,
+        criticalCount: critical.length,
+        seriousCount: serious.length,
+        criticalIds: critical.map((c) => c.id),
+        seriousIds: serious.map((s) => s.id),
+        lhA11y,
+        lhPerf,
+        lhCls,
+      });
+
+      await page.close();
+    }
+    await ctx.close();
+    await browser.close();
+
+    // Print per-route summary table
+    log("\nRoute              | Status | CLS      | Crit | Ser | LH A11y | LH Perf");
+    log("-------------------|--------|----------|------|-----|---------|--------");
+    for (const r of routeRows) {
+      const a11yStr = r.lhA11y !== null ? (r.lhA11y * 100).toFixed(0).padStart(7) : "    N/A";
+      const perfStr = r.lhPerf !== null ? (r.lhPerf * 100).toFixed(0).padStart(7) : "    N/A";
+      log(`${r.route.padEnd(18)} | ${String(r.status).padStart(6)} | ${r.cls.toFixed(6)} | ${String(r.criticalCount).padStart(4)} | ${String(r.seriousCount).padStart(3)} | ${a11yStr} | ${perfStr}`);
+      if (r.criticalCount > 0) log(`  Critical violations on ${r.route}: ${r.criticalIds.join(", ")}`);
+      if (r.seriousCount > 0) log(`  Serious violations on ${r.route}:  ${r.seriousIds.join(", ")}`);
     }
 
-    // Step 5: Gate 3 Verification Evaluation & Invariant Assertions
+    const totalCritical = routeRows.reduce((a, r) => a + r.criticalCount, 0);
+    const totalSerious = routeRows.reduce((a, r) => a + r.seriousCount, 0);
+    const passA11y = totalCritical === 0 && totalSerious === 0;
+
+    const lhChecked = routeRows.filter((r) => r.lhA11y !== null);
+    const passLh = lhChecked.length > 0 && lhChecked.every((r) => r.lhA11y >= 0.9);
+    const passCls = routeRows.every((r) => r.cls <= 0.1);
+    const passPosCls = isSingleFixture ? true : posInteractionCls <= 0.014;
+
     log("\n--------------------------------------------------------------------");
-    log("4. GATE 3 PASS/FAIL ASSERTIONS & VERIFICATION MATRIX");
-    log("--------------------------------------------------------------------");
+    log(`[ASSERTION 1] Axe Critical=0 & Serious=0:  ${passA11y ? "PASS" : `FAIL (critical=${totalCritical}, serious=${totalSerious})`}`);
+    log(`[ASSERTION 2] Lighthouse A11y >= 0.90:     ${passLh ? "PASS" : "FAIL"}`);
+    log(`[ASSERTION 3] Route Load CLS <= 0.10:      ${passCls ? "PASS" : "FAIL"}`);
+    if (!isSingleFixture) {
+      log(`[ASSERTION 4] POS Interaction CLS <=0.014: ${passPosCls ? `PASS (${posInteractionCls.toFixed(6)})` : `FAIL (${posInteractionCls.toFixed(6)})`}`);
+    }
 
-    const criticalViolationsTotal = axeResults.reduce((a, r) => a + r.criticalCount, 0);
-    const passAssertion1 = criticalViolationsTotal === 0;
-    log(`[ASSERTION 1] Zero Critical Accessibility Violations: ${passAssertion1 ? "PASS (0 critical violations detected across all routes)" : `FAIL (${criticalViolationsTotal} critical violations detected)`}`);
+    const allPass = passA11y && passLh && passCls && passPosCls;
+    log(`\nGATE 3 VERDICT: ${allPass ? "PASS" : "FAIL"}`);
 
-    const allLhA11yAbove90 = lhScores.length > 0 && lhScores.every((s) => s.accessibility >= 0.9);
-    const minLhA11y = lhScores.length > 0 ? Math.min(...lhScores.map((s) => s.accessibility * 100)).toFixed(0) : "0";
-    const maxLhA11y = lhScores.length > 0 ? Math.max(...lhScores.map((s) => s.accessibility * 100)).toFixed(0) : "0";
-    log(`[ASSERTION 2] Lighthouse Accessibility Score >= 0.90:  ${allLhA11yAbove90 ? `PASS (All audited pages scored ${minLhA11y} - ${maxLhA11y})` : "FAIL"}`);
+    if (OUT_JSON) {
+      mkdirSync(dirname(resolve(OUT_JSON)), { recursive: true });
+      writeFileSync(resolve(OUT_JSON), JSON.stringify({ generatedAt: new Date().toISOString(), allPass, posInteractionCls, routes: routeRows }, null, 2));
+    }
 
-    const allClsUnderThreshold = clsResults.length > 0 && clsResults.every((c) => c.cls <= 0.1);
-    const maxCls = clsResults.length > 0 ? Math.max(...clsResults.map((c) => c.cls)).toFixed(6) : "0.000000";
-    log(`[ASSERTION 3] Real Measured Page Load CLS <= 0.10:     ${allClsUnderThreshold ? `PASS (Max load CLS was ${maxCls} <= 0.10)` : "FAIL"}`);
-
-    const posInteractionPass = posInteractionCls <= 0.014;
-    log(`[ASSERTION 4] POS Inspection Interaction CLS <= 0.014: ${posInteractionPass ? `PASS (Measured ${posInteractionCls.toFixed(6)} <= 0.014)` : `FAIL (Measured ${posInteractionCls.toFixed(6)} > 0.014)`}`);
-
-    const allPass = passAssertion1 && allLhA11yAbove90 && allClsUnderThreshold && posInteractionPass;
-    log(`\nGATE 3 VERDICT: ${allPass ? "PASS (100% criteria verified with live headless Chrome)" : "FAIL"}`);
-    log("====================================================================");
+    if (!NO_SERVER && !isSingleFixture) {
+      mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
+      writeFileSync(EVIDENCE_PATH, outputLines.join("\n") + "\n", "utf8");
+    }
 
     if (!allPass) {
       process.exitCode = 1;
     }
   } finally {
-    log("\nCleaning up Next.js server process...");
-    try {
-      process.kill(-serverProc.pid, "SIGTERM");
-    } catch {
-      try {
-        serverProc.kill("SIGTERM");
-      } catch {}
+    if (serverProc) {
+      try { process.kill(-serverProc.pid, "SIGTERM"); } catch {}
+      await sleep(300);
     }
-    await sleep(500);
   }
-
-  // Write evidence file
-  mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
-  writeFileSync(EVIDENCE_PATH, outputLines.join("\n") + "\n", "utf8");
-  console.log(`\nEvidence file successfully written to: ${EVIDENCE_PATH}`);
 }
 
 main().catch((err) => {

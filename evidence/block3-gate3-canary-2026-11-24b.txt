@@ -1,0 +1,47 @@
+=== Block 3.3 Gate 3 Fixture Canaries (2026-11-26) ===
+--- Bad Fixture (expect exit 1) ---
+====================================================================
+    PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
+====================================================================
+Generated At:    2026-11-26T03:56:59.516Z
+Base URL:        http://127.0.0.1:4123/gate3-bad.html
+Server Mode:     External (--no-server)
+--------------------------------------------------------------------
+
+Launched Playwright Chromium 159.0.8154.6
+
+Route              | Status | CLS      | Crit | Ser | LH A11y | LH Perf
+-------------------|--------|----------|------|-----|---------|--------
+http://127.0.0.1:4123/gate3-bad.html |    200 | 0.015626 |    1 |   1 |      61 |     100
+  Critical violations on http://127.0.0.1:4123/gate3-bad.html: image-alt
+  Serious violations on http://127.0.0.1:4123/gate3-bad.html:  color-contrast
+
+--------------------------------------------------------------------
+[ASSERTION 1] Axe Critical=0 & Serious=0:  FAIL (critical=1, serious=1)
+[ASSERTION 2] Lighthouse A11y >= 0.90:     FAIL
+[ASSERTION 3] Route Load CLS <= 0.10:      PASS
+
+GATE 3 VERDICT: FAIL
+BAD_FIXTURE_EXIT=1
+--- Good Fixture (expect exit 0) ---
+====================================================================
+    PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
+====================================================================
+Generated At:    2026-11-26T03:57:16.941Z
+Base URL:        http://127.0.0.1:4123/gate3-good.html
+Server Mode:     External (--no-server)
+--------------------------------------------------------------------
+
+Launched Playwright Chromium 159.0.8154.6
+
+Route              | Status | CLS      | Crit | Ser | LH A11y | LH Perf
+-------------------|--------|----------|------|-----|---------|--------
+http://127.0.0.1:4123/gate3-good.html |    200 | 0.000000 |    0 |   0 |     100 |     100
+
+--------------------------------------------------------------------
+[ASSERTION 1] Axe Critical=0 & Serious=0:  PASS
+[ASSERTION 2] Lighthouse A11y >= 0.90:     PASS
+[ASSERTION 3] Route Load CLS <= 0.10:      PASS
+
+GATE 3 VERDICT: PASS
+GOOD_FIXTURE_EXIT=0

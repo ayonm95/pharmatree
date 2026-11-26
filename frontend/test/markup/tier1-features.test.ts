@@ -985,7 +985,7 @@ describe("Tier 1: Comprehensive Feature Coverage (Features 1 - 25, 125 Tests)", 
 
     it("TEST_F21_T1_04: Step Precedes ci-gate Dependency", () => {
       const text = fs.readFileSync(ciPath, "utf-8");
-      expect(text).toContain("needs: [security-gitleaks, security-semgrep, security-slither, test-contracts, test-frontend, test-postgres]");
+      expect(text).toContain("needs: [security-gitleaks, security-semgrep, security-slither, test-contracts, test-frontend, test-postgres, gate3]");
     });
 
     it("TEST_F21_T1_05: Fail-Closed Gate Execution", () => {

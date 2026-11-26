@@ -128,7 +128,7 @@ export function AudioAlertBanner({
         borderRadius: "var(--radius-control)",
         marginBottom: "var(--space-4)",
         fontSize: "var(--text-sm)",
-        color: "var(--color-primary-fg)",
+        color: "var(--color-text-main)",
         gap: "var(--space-3)",
       }}
     >
@@ -1112,7 +1112,7 @@ function VerifyContent() {
           <button
             type="button"
             onClick={() => setSoundEnabled(!soundEnabled)}
-            aria-label={soundEnabled ? "Mute audio cues" : "Unmute audio cues"}
+            aria-label={soundEnabled ? "Audio ON - Mute audio cues" : "Audio OFF - Unmute audio cues"}
             style={{
               display: "inline-flex",
               alignItems: "center",
