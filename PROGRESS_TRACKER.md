@@ -1,4 +1,4 @@
-<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree Project Progress Tracker & Verification Master
 
 > **Protocol Notice**: This document tracks the implementation, CI testing, deployment, and live on-chain verification state for the PharmaTree platform across both public repositories (`ayonm95/Pharma` and `ayonm95/pharmatree`). It strictly adheres to the 5-Gate Hardening Architecture and 4-column verification rubric.
@@ -138,7 +138,7 @@ To ensure complete transparency and eliminate claims drift between repository so
     - Documented alert issue lifecycle: Pharma Issues #19 (closed), #20 (closed), #21 (open) and pharmatree Issue #18 (open), recording fail-closed POS alerts during transient database connection drops. Captured in `evidence/b1-health-history-2026-11-24.txt`.
   - **Block A: Truthful Test Classification & Anti-Drift Audit (Completed Nov 24, 2026)**:
     - Executed Vitest test suite audit via `scripts/audit-tests.mjs`, classifying all 687 Vitest tests across 37 files into 404 genuine behavioural tests and 283 loop-generated repetitive markup checks (41.2% in `frontend/test/markup/`).
-    - Standardized truthful headline: *"404 behavioural Vitest tests + 283 markup checks"* and marker `<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->`.
+    - Standardized truthful headline: *"404 behavioural Vitest tests + 283 markup checks"* and marker `<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->`.
     - Enforced CI anti-drift check via `node scripts/check-doc-counts.mjs` and capped markup share at 45% in CI workflow. Captured in `evidence/a-audit-tests-2026-11-24.txt`.
   - **Block C: Stepper Safety & Dispense Machine State Machine (Completed Nov 24, 2026)**:
     - Conducted comprehensive audit of all `setTimeout` and `setInterval` calls in `frontend/src/app/pos/page.tsx` and `TransactionProgressModal.tsx`.
@@ -171,7 +171,7 @@ To ensure complete transparency and eliminate claims drift between repository so
     - Created unit & scenario test suites `frontend/test/a11yAndSafetyUx.test.ts` and `frontend/test/loadingAndLatencyUx.test.ts`.
   - **Documentation Reconciliation & CI Anti-Drift Gate (Milestone M5)**:
     - Implemented `scripts/check-doc-counts.mjs` verifying documentation test-count markers against Vitest JSON execution reports.
-    - Embedded `<!-- test-counts: total=843 pr=780 vitest=687 hardhat=93 oracle=63 markup=283 -->` across all 4 markdown documents (`README.md`, `PROJECT_DOCUMENTATION.md`, `PROGRESS_TRACKER.md`, `PROGRESS.md`).
+    - Embedded `<!-- test-counts: total=862 pr=799 vitest=706 hardhat=93 oracle=63 markup=283 -->` across all 4 markdown documents (`README.md`, `PROJECT_DOCUMENTATION.md`, `PROGRESS_TRACKER.md`, `PROGRESS.md`).
     - Wired anti-drift verification into `.github/workflows/ci.yml` `test-frontend` job.
   - **Dual-Remote Parity & Ancestry Reconciliation (Milestone M4 / Governance)**:
     - Validated remote branch protection on both `ayonm95/Pharma` and `ayonm95/pharmatree` (`enforce_admins: true`, `"CI Security & Test Gate"` check required).
