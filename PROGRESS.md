@@ -5,10 +5,11 @@
 
 ## Overall Project Status & Milestone Timeline
 - **Project**: PharmaTree Monorepo (Pharmaceutical Supply Chain Provenance & Verification)
-- **Status**: State as of 2026-11-24 (Application logic verified at `ad5fd62` and upgraded to Next.js 16.4.6 at `f73efc5`; CI 7/7 Green on both remotes; Deployed on Vercel; Neon DB Migration 003 Applied with Zero Data Loss across 14 units)
+- **Status**: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`; CI 8/8 Green on both remotes (including `gate3`); Deployed on Vercel; Neon DB Migration 003 Applied with Zero Data Loss across 14 units
 - **Active Smart Contract (Sepolia Testnet)**: `0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc` (Contract v2 Hardened, Administered by Gnosis Safe 2-of-3 Multisig `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`)
 - **Live Production URL**: `https://pharmatree.vercel.app` (Sepolia testnet prototype)
-- **Production Deployment Status**: Application logic verified at `ad5fd62` and upgraded to Next.js 16.4.6 at `f73efc5` (Verified via `X-Deployment-Sha` and `/api/ready`)
+- **Production Deployment Status**: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
+- **Author Identity**: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship)
 - **Total Automated Tests**: **903 total automated tests** = **620 behavioural tests** (464 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (899 passing | 4 skipped without local DB; 903 passing in CI with `postgres:16`)
   - **Hardhat Smart Contract & Invariant Tests**: 93 passing across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes)
   - **Vitest Frontend PR Deterministic Tests**: 747 tests across 39 test files (464 behavioural tests + 283 markup checks in `frontend/test/markup/`; 743 passing | 4 skipped without live DB; all 747 passing in CI with `postgres:16` container)
@@ -73,16 +74,10 @@
 
 ---
 
-## Current In-Progress Work ([-])
-- [-] **Dual Remote Synchronization & Post-Push Memory Indexing**:
-  - Author: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship).
-  - Remotes: `origin main` and `public-repo main`.
-  - Codebase Memory Indexing (`index_repository`) & Claude Memory Persistence (`save_memory`).
-
----
-
 ## Upcoming Tasks & Pending Backlog ([ ])
-- [x] Gate 3 Real Browser CLS, Axe Accessibility & Lighthouse Verification *(Completed Nov 24, 2026 via `npm run test:gate3`)*
+- [x] Gate 3 Reproducible Browser CLS, Axe Accessibility & Lighthouse Verification *(CI-gated via `gate3` job and `npm run test:gate3`)*
+- [ ] Deploy Cloudflare Worker external uptime probe (`scripts/monitor-worker.mjs`, 11/11 tests passing) + Healthchecks.io ping in Cloudflare Dashboard (GitHub cron `uptime-monitor.yml` demoted to daily/manual smoke).
+- [ ] Run authenticated live Sepolia sale on production with sandbox tenant key (Block 1.4 local/auth & Block 1.5 Playwright failure injection 7/7 completed).
 - [ ] Contract v3 On-Chain Deployment on Sepolia (when on-chain administrative reassignment timelock updates are deployed).
 - [ ] Safe multisig signer #1 hardware key migration prior to mainnet production cutover.
 
@@ -100,8 +95,8 @@
 ---
 
 ## Active Blockers & Operational Notes
-1. *Production Deployment Status*: Application logic verified at `ad5fd62` and upgraded to Next.js 16.4.6 at `f73efc5`.
-2. *Production Database Status*: Migration 003 (`003_drop_serial_column_safe.sql`) applied on live Neon DB with zero data loss across 14 units; database probe reports ok (verified in `evidence/neon-units-schema.txt`).
+1. *Production Deployment Status*: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`.
+2. *Production Database Status*: Migration 003 (`003_drop_serial_column_safe.sql`) applied on live Neon DB with zero data loss across 14 units; `connectionTimeoutMillis` raised to 8000ms and negative readiness caching removed in `/api/ready` (`evidence/block4-monitor-and-db-2026-11-24b.txt`).
 3. *Vercel KV / Upstash Redis Status*: Fully operational on live Vercel production. `/api/ready` reports `ready: true` and `redis: "ok"`. Strict 5/5 production smoke checks pass and 35-request rate-limiting burst empirically verified (HTTP 429 triggered after 31 requests, saved in `evidence/rate-limit-burst-raw.json`).
 4. *Safe Signers*: All three signers (`0x6537...1537`, `0xe88a...540B`, `0x1589...93A3`) are developer-operated Sepolia testnet prototype accounts for on-chain 2-of-3 multisig verification.
 5. *Safe Rollback Playbook*: Detail Neon Point-in-Time Restore (PITR) or a fresh pre-migration branch snapshot taken immediately prior to migration 003 to protect sales and security nonces.
