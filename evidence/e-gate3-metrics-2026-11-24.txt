@@ -1,82 +1,29 @@
 ====================================================================
-    PharmaTree Gate 3: Real Browser, CLS & A11y Verification        
+    PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
 ====================================================================
-Generated At:    2026-11-24T12:04:50.486Z
+Generated At:    2026-11-26T03:57:47.456Z
 Base URL:        http://127.0.0.1:3000
-Browser:         Headless Google Chrome via Playwright
-Auditors:        PerformanceObserver (CLS), Axe-Core (A11y), Lighthouse CLI
+Server Mode:     Managed Next.js production server
 --------------------------------------------------------------------
 
 1. NEXT.JS PRODUCTION SERVER LIFECYCLE
-Command: npm run start --workspace=frontend
-Server successfully booted and responding at http://127.0.0.1:3000 (PID: 40803)
+Server booted and responding at http://127.0.0.1:3000 (PID: 22627)
 
-2. HEADLESS CHROME PLAYWRIGHT SESSIONS & PERFORMANCE OBSERVER
-Launched Chrome version: 158.0.8127.37
+Launched Playwright Chromium 159.0.8154.6
 
---- Testing Dashboard Overview (/) ---
-HTTP Status:        200
-Initial Load CLS:   0.000000 (shifts recorded: 0)
-Axe A11y Passes:    20 rules
-Axe Violations:     Total: 0 | Critical: 0 | Serious: 0 | Moderate: 0 | Minor: 0
-
---- Testing Point of Sale (POS) (/pos) ---
-HTTP Status:        200
-Initial Load CLS:   0.000000 (shifts recorded: 0)
-
-  [Interactive POS Inspection Lifecycle CLS Test]
-  Clicked Inspect button for Unit #1; observing skeleton -> content layout shift...
-  Post-Interaction Non-Input CLS: 0.000083
-  Total Shift Entries:            2
-  Shift Details: [{"value":0.022775919596354166,"hadRecentInput":true,"startTime":5921.5999999940395},{"value":0.000083251953125,"hadRecentInput":false,"startTime":6661.0999999940395}]
-Axe A11y Passes:    23 rules
-Axe Violations:     Total: 2 | Critical: 0 | Serious: 2 | Moderate: 0 | Minor: 0
-Serious Violations:  [{"id":"color-contrast","description":"Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds"},{"id":"label-content-name-mismatch","description":"Ensure that elements labelled through their content must have their visible text as part of their accessible name"}]
-
---- Testing Admin Roles & Permissions (/admin) ---
-HTTP Status:        200
-Initial Load CLS:   0.000000 (shifts recorded: 0)
-Axe A11y Passes:    20 rules
-Axe Violations:     Total: 0 | Critical: 0 | Serious: 0 | Moderate: 0 | Minor: 0
-
---- Testing Inventory Management (/inventory) ---
-HTTP Status:        200
-Initial Load CLS:   0.000000 (shifts recorded: 0)
-Axe A11y Passes:    20 rules
-Axe Violations:     Total: 0 | Critical: 0 | Serious: 0 | Moderate: 0 | Minor: 0
-
---- Testing Consumer Unit Verification (/verify) ---
-HTTP Status:        200
-Initial Load CLS:   0.000327 (shifts recorded: 1)
-Axe A11y Passes:    22 rules
-Axe Violations:     Total: 2 | Critical: 0 | Serious: 2 | Moderate: 0 | Minor: 0
-Serious Violations:  [{"id":"color-contrast","description":"Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds"},{"id":"label-content-name-mismatch","description":"Ensure that elements labelled through their content must have their visible text as part of their accessible name"}]
-
---- Testing Analytics Route (404 Negative Control) (/analytics) ---
-HTTP Status:        404
-Initial Load CLS:   0.000000 (shifts recorded: 0)
-Axe A11y Passes:    17 rules
-Axe Violations:     Total: 0 | Critical: 0 | Serious: 0 | Moderate: 0 | Minor: 0
+Route              | Status | CLS      | Crit | Ser | LH A11y | LH Perf
+-------------------|--------|----------|------|-----|---------|--------
+/                  |    200 | 0.000000 |    0 |   0 |      95 |      99
+/pos               |    200 | 0.000000 |    0 |   0 |      96 |      99
+/admin             |    200 | 0.000000 |    0 |   0 |     100 |      85
+/inventory         |    200 | 0.000000 |    0 |   0 |     100 |     100
+/verify            |    200 | 0.000653 |    0 |   0 |      96 |      92
+/analytics         |    404 | 0.000000 |    0 |   0 |     N/A |     N/A
 
 --------------------------------------------------------------------
-3. LIGHTHOUSE AUDIT SUMMARY
---------------------------------------------------------------------
-Lighthouse /            -> Perf: 99 | A11y: 95 | BestPractices: 100 | SEO: 100 | CLS: 0.0000
-Lighthouse /pos         -> Perf: 83 | A11y: 96 | BestPractices: 100 | SEO: 100 | CLS: 0.0000
-Lighthouse /admin       -> Perf: 86 | A11y: 100 | BestPractices: 100 | SEO: 100 | CLS: 0.0000
-Lighthouse /inventory   -> Perf: 100 | A11y: 100 | BestPractices: 100 | SEO: 100 | CLS: 0.0000
-Lighthouse /verify      -> Perf: 74 | A11y: 96 | BestPractices: 96 | SEO: 100 | CLS: 0.0005
-Lighthouse /analytics   -> Expected failure / 404 handler: Command failed: npx lighthouse http://127.0.0.1:3000/analytics --chrome-flags="--headless --no-sandbox" --output=json --output-path="/Users/ayon/Downloads/all projects/pharma-monorepo/temp-lh-1795521995336.json" --only-categories=performance,accessibility,best-practices,seo --no-enable-error-reporting --quiet
+[ASSERTION 1] Axe Critical=0 & Serious=0:  PASS
+[ASSERTION 2] Lighthouse A11y >= 0.90:     PASS
+[ASSERTION 3] Route Load CLS <= 0.10:      PASS
+[ASSERTION 4] POS Interaction CLS <=0.014: PASS (0.000083)
 
---------------------------------------------------------------------
-4. GATE 3 PASS/FAIL ASSERTIONS & VERIFICATION MATRIX
---------------------------------------------------------------------
-[ASSERTION 1] Zero Critical Accessibility Violations: PASS (0 critical violations detected across all routes)
-[ASSERTION 2] Lighthouse Accessibility Score >= 0.90:  PASS (All audited pages scored 95 - 100)
-[ASSERTION 3] Real Measured Page Load CLS <= 0.10:     PASS (Max load CLS was 0.000327 <= 0.10)
-[ASSERTION 4] POS Inspection Interaction CLS <= 0.014: PASS (Measured 0.000083 <= 0.014)
-
-GATE 3 VERDICT: PASS (100% criteria verified with live headless Chrome)
-====================================================================
-
-Cleaning up Next.js server process...
+GATE 3 VERDICT: PASS
