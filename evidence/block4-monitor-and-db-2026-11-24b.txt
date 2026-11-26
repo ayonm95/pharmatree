@@ -1,0 +1,91 @@
+=== Block 4: External Monitor & DB Cold-Start Diagnosis (2026-11-26) ===
+--- 1. monitor-worker.test.mjs (11 tests) ---
+TAP version 13
+# Subtest: healthy: no alert, heartbeat sent
+ok 1 - healthy: no alert, heartbeat sent
+  ---
+  duration_ms: 27.156625
+  type: 'test'
+  ...
+# Subtest: ready=false after retry: one DOWN alert, state down, no heartbeat
+ok 2 - ready=false after retry: one DOWN alert, state down, no heartbeat
+  ---
+  duration_ms: 0.833209
+  type: 'test'
+  ...
+# Subtest: sell returning 503 is a failure and names the status
+ok 3 - sell returning 503 is a failure and names the status
+  ---
+  duration_ms: 1.493375
+  type: 'test'
+  ...
+# Subtest: network error counts as down
+ok 4 - network error counts as down
+  ---
+  duration_ms: 0.668083
+  type: 'test'
+  ...
+# Subtest: one transient failure is absorbed by the retry: no alert
+ok 5 - one transient failure is absorbed by the retry: no alert
+  ---
+  duration_ms: 0.751833
+  type: 'test'
+  ...
+# Subtest: still failing: deduped within an hour, re-alerts after an hour
+ok 6 - still failing: deduped within an hour, re-alerts after an hour
+  ---
+  duration_ms: 3.782917
+  type: 'test'
+  ...
+# Subtest: recovery sends one RECOVERED alert and resets state
+ok 7 - recovery sends one RECOVERED alert and resets state
+  ---
+  duration_ms: 0.82625
+  type: 'test'
+  ...
+# Subtest: without KV every failing run alerts
+ok 8 - without KV every failing run alerts
+  ---
+  duration_ms: 0.492375
+  type: 'test'
+  ...
+# Subtest: a broken alert webhook never crashes the monitor
+ok 9 - a broken alert webhook never crashes the monitor
+  ---
+  duration_ms: 2.554959
+  type: 'test'
+  ...
+# Subtest: discord format posts JSON {content}
+ok 10 - discord format posts JSON {content}
+  ---
+  duration_ms: 0.848542
+  type: 'test'
+  ...
+# Subtest: missing TARGET throws loudly
+ok 11 - missing TARGET throws loudly
+  ---
+  duration_ms: 0.605459
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 112.34625
+
+--- 2. Root Cause Diagnosis of Open Alert Issues (#21 Pharma, #18 pharmatree) ---
+Observed in run 45727578370 (2026-11-26T00:16:44Z):
+  Probe 1: /api/ready returned 503 {ready:false, cached:false}
+  Retry (+5s): /api/ready returned 503 {ready:false, cached:true}
+Root cause:
+  1. frontend/src/lib/db.ts set connectionTimeoutMillis: 3000 (tight for Neon serverless cold compute wakeup).
+  2. frontend/src/app/api/ready/route.ts cached negative readiness (503 ready:false) for CACHE_TTL_MS=10000ms.
+     Because the 5s retry in monitor-uptime.py fell inside the 10s cache window, every Neon cold start
+     returned cached 503 ready:false on retry and triggered a false-positive outage alert.
+Fix applied:
+  - Increased connectionTimeoutMillis from 3000ms to 8000ms in frontend/src/lib/db.ts.
+  - Disabled caching of negative readiness (!ready) in frontend/src/app/api/ready/route.ts (Cache-Control: no-store).

@@ -287,14 +287,18 @@ export async function GET(req: NextRequest) {
     details,
   };
 
-  // Cache result for 10 seconds
-  cache = {
-    timestamp: now,
-    statusCode,
-    commitSha,
-    publicBody,
-    gatedTelemetry,
-  };
+  // Cache only positive readiness; never cache 503 not_ready so cold-start retries re-probe Neon
+  if (publicBody.ready) {
+    cache = {
+      timestamp: now,
+      statusCode,
+      commitSha,
+      publicBody,
+      gatedTelemetry,
+    };
+  } else {
+    cache = null;
+  }
 
   const responseBody = isAuthorized
     ? { ...publicBody, ...gatedTelemetry, cached: false }
@@ -303,7 +307,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(responseBody, {
     status: statusCode,
     headers: {
-      "Cache-Control": "private, max-age=10",
+      "Cache-Control": publicBody.ready ? "private, max-age=10" : "no-store",
       "X-Deployment-Sha": commitSha,
     },
   });
