@@ -1,0 +1,8 @@
+=== Block 1.4 Live /api/pos/sell Checks (https://pharmatree.vercel.app) ===
+Timestamp: 2026-11-26T03:42:31Z
+--- 1. Missing tenant key ---
+{"success":false,"error":"MISSING_TENANT_KEY","outcome":"not_executed","message":"An X-Tenant-Key or Authorization Bearer header is required."}
+HTTP_STATUS:401
+--- 2. Invalid tenant key ---
+{"success":false,"error":"INVALID_TENANT_KEY","outcome":"not_executed","message":"The provided X-Tenant-Key is unrecognized or invalid."}
+HTTP_STATUS:401

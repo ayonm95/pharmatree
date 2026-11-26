@@ -183,16 +183,15 @@ jobs:
         working-directory: ./frontend
         run: npm run lint
 
-      - name: Run POS Stepper Safety Tests (Block C)
-        working-directory: ./frontend
-        run: npm run test:stepper
-
       - name: Run Vitest API security tests
         working-directory: ./frontend
         run: npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
 
+      - name: Guard POS Stepper Safety Suite in Default Vitest Report
+        run: jq -e '.testResults[] | select(.name | endswith("dispenseMachine.test.ts"))' frontend/vitest-report.json > /dev/null
+
       - name: Audit Vitest Tests & Markup Share Gate
-        run: node scripts/audit-tests.mjs --report frontend/vitest-report.json --max-markup-share 0.45
+        run: node scripts/audit-tests.mjs --report frontend/vitest-report.json --max-markup-share 0.39
 
       - name: Verify Documentation Test Count Anti-Drift
         run: node scripts/check-doc-counts.mjs --vitest-json frontend/vitest-report.json README.md PROJECT_DOCUMENTATION.md PROGRESS_TRACKER.md PROGRESS.md
