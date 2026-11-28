@@ -1,8 +1,18 @@
-=== Block 1.4 Live /api/pos/sell Checks (https://pharmatree.vercel.app) ===
-Timestamp: 2026-11-26T03:42:31Z
---- 1. Missing tenant key ---
+=== Block 1.4 Live /api/pos/sell Checks (https://pharmatree.vercel.app @ b13adb374644ffd2688de8aae8f4f4096c475026) ===
+Timestamp: 2026-11-28T04:30:05Z
+
+--- 1. Missing tenant key (POST /api/pos/sell) ---
+HTTP/2 401
 {"success":false,"error":"MISSING_TENANT_KEY","outcome":"not_executed","message":"An X-Tenant-Key or Authorization Bearer header is required."}
-HTTP_STATUS:401
---- 2. Invalid tenant key ---
+
+--- 2. Invalid tenant key (POST /api/pos/sell with X-Tenant-Key: invalid-probe-key-000) ---
+HTTP/2 401
 {"success":false,"error":"INVALID_TENANT_KEY","outcome":"not_executed","message":"The provided X-Tenant-Key is unrecognized or invalid."}
-HTTP_STATUS:401
+
+--- 3. Authenticated Credential Gate Status (Honest Reporting) ---
+POS_TENANT_KEY: UNSET locally
+READY_TOKEN:    UNSET locally
+
+Because production POS_TENANT_KEY and READY_TOKEN are unset in the local environment,
+an authenticated live Sepolia sale (POST /api/pos/verify -> POST /api/pos/sell 200 + 409 replay)
+and Stage B authenticated /api/ready diagnostics check remain pending operator credentials.

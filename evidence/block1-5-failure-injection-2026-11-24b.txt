@@ -1,8 +1,25 @@
-=== Block 1.5 Live Failure Injection on https://pharmatree.vercel.app/pos (2026-11-26T03:41:39.048Z) ===
-[PASS] HTTP 401 (not_executed) | requests=1 | Shows failure, never Confirmed
-[PASS] HTTP 429 (rate limit, retryable) | requests=1 | Dismiss visible=true, retryEnabled=true, never Confirmed
-[PASS] HTTP 503 with outcome=not_executed | requests=1 | Shows definite failure (NOT unknown), retryEnabled=true
-[PASS] Bare HTTP 503 (no hint -> unknown) | requests=1 | unknown shown, sellDisabled=true
-[PASS] HTTP 500 (unknown) | requests=1 | unknown shown, sellDisabled=true
-[PASS] Network Abort / Offline (unknown) | requests=1 | unknown shown, sellDisabled=true
-[PASS] HTTP 200 with txHash (Confirmed) | requests=1 | Shows Transaction Confirmed
+=== Block 1.5 Live Failure-Injection & Full-Pack Matrix on https://pharmatree.vercel.app/pos (2026-11-28T05:10:43.055Z) ===
+Live GET /pos HTTP Status: 200
+[PASS] #01 HTTP 401 (MISSING_TENANT_KEY, not_executed) | requests=1, title="Transaction Failed", Dismiss=visible
+[PASS] #02 HTTP 403 (FORBIDDEN_VENDOR, not_executed) | requests=1, title="Transaction Failed", Dismiss=visible
+[PASS] #03 HTTP 409 (UNIT_SALE_IN_PROGRESS, outcome=not_executed) | requests=4, title="Transaction Failed", Dismiss=visible
+[PASS] #04 Ambiguous HTTP 409 -> unknown (no outcome) | requests=4, title="Transaction Status Unknown", confirmDisabled=true
+[PASS] #05 HTTP 429 (RATE_LIMITED, retryable -> Dismiss -> 200) | requests=2, Dismiss->re-enabled->Confirmed
+[PASS] #06 HTTP 503 with outcome=not_executed (retryable -> Dismiss -> 200) | requests=2, title="Transaction Failed" (not unknown)->Confirmed
+[PASS] #07 Bare HTTP 500 (no outcome -> unknown) | title="Transaction Status Unknown", Dismiss=absent
+[PASS] #08 Bare HTTP 503 (no outcome -> unknown) | title="Transaction Status Unknown", Dismiss=absent
+[PASS] #09 HTTP 504 JSON (GATEWAY_TIMEOUT -> unknown) | title="Transaction Status Unknown"
+[PASS] #10 HTTP 504 HTML (SyntaxError on res.json() -> unknown) | title="Transaction Status Unknown" (HTML parse catch)
+[PASS] #11 Network Abort / Offline (internetdisconnected -> unknown) | title="Transaction Status Unknown"
+[PASS] #12 >30s AbortController timeout (Reason: TIMEOUT -> unknown) | elapsedMs=30486, Reason=TIMEOUT, title="Transaction Status Unknown"
+[PASS] #13 Escape & re-scan lockout in unknown | EscapeKeptModal=true, InspectDisabled=true, verifyCallsAfterLockout=0
+[PASS] #14 handleResolveStatus HTTP 404 (stays unknown + payload check) | notice="HTTP 404", staysUnknown=true, body={serial:"SN8",audience:"pos"}
+[PASS] #15 handleResolveStatus HTTP 500 (stays unknown) | notice="HTTP 500", staysUnknown=true
+[PASS] #16 handleResolveStatus status:0 unchanged (stays unknown) | notice="Active on-chain (qty 10) ... re-dispensing remains locked", staysUnknown=true
+[PASS] #17 handleResolveStatus status:2 -> Confirmed + full-pack receipt visible | resolved=Confirmed, receipt=visible, PatientQR=#8, counterfeitBanner=hidden
+[PASS] #18 handleResolveStatus fractional (qty 3: mismatch 8 locked, exact 7 Confirmed) | mismatchQty=8(locked), exactQty=7(Confirmed, Dispensed=3, Remaining=7)
+[PASS] #19 GS1 metadata reset on subsequent non-GS1 scan | scan1={gtin,lot,serial:"SN456"}, scan2={gtin:undef,lot:undef,serial:"SN8"}
+[PASS] #20 Double-click & Ctrl+Enter concurrency guard | requests=1 (double-click + Ctrl+Enter deduplicated)
+[PASS] #21 Full-pack 200 receipt + Negative control re-scan (CRITICAL: DO NOT DISPENSE) | fullPackReceipt=visible(Etherscan+QR), reScan=CRITICAL_DO_NOT_DISPENSE(receiptHidden)
+--------------------------------------------------------------------
+Summary: 21/21 passed, 0 failed

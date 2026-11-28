@@ -1,0 +1,164 @@
+# M-Fix1 Forensic Audit Report (`teamwork_auditor_fix1`)
+
+**Type:** Hard Handoff  
+**Work Product:** Milestone M-Fix1 (`fix/pos-fullpack-ready-coldstart-and-docs`, commit range `486a3aef04ce20d31a60dd38321db39eb827a9f5..0043cb5d6932eebdb5b01032e70af770edb172f4` / `main..HEAD`)  
+**Profile:** General Project (Development Mode inferred from `ORIGINAL_REQUEST.md` + explicit user constraints: sole author `ayonm95`, zero AI attribution, zero `<host-home-prefix>` host-path leaks, honest docs, genuine `not_executed` & `/api/ready` cold-start logic, `check-doc-counts.mjs` v3 prose alignment)  
+**`<audit_paths>` (Intermediate Milestone Sub-Scope — 19 changed/added files + referenced test/checker/source files):**
+`AGENTS.md`, `PROGRESS.md`, `PROGRESS_TRACKER.md`, `PROJECT_DOCUMENTATION.md`, `README.md`, `evidence/INDEX-2026-11-24.txt`, `evidence/INDEX-2026-11-24b.txt`, `evidence/c-stepper-safety-2026-11-24.txt`, `evidence/sale-flow-audit-2026-11-24b.txt`, `frontend/src/app/api/ready/route.ts`, `frontend/src/app/pos/page.tsx`, `frontend/src/components/ui/TransactionProgressModal.tsx`, `frontend/src/lib/db.ts`, `frontend/src/lib/pos/posDisplayState.ts`, `frontend/test/driverSelection.test.ts`, `frontend/test/markup/tier2-boundaries.test.ts`, `frontend/test/posFullPackAndModal.test.ts`, `frontend/test/readinessGate.test.ts`, `wrangler.toml` (plus referenced `frontend/src/lib/pos/dispenseMachine.ts`, `scripts/audit-tests.mjs`, `scripts/check-doc-counts.mjs`, `scripts/monitor-worker.mjs`, `scripts/monitor-worker.test.mjs`, `scripts/check-remote-parity.sh`).
+
+**Verdict:** **CLEAN**
+
+---
+
+## Forensic Audit Report
+
+**Work Product**: Milestone M-Fix1 (`fix/pos-fullpack-ready-coldstart-and-docs`, `main..HEAD` `486a3aef..0043cb5d`)  
+**Profile**: General Project (Development Mode + `ORIGINAL_REQUEST.md` Constraints)  
+**Verdict**: **CLEAN**
+
+### Phase Results
+- **Check 1 — Git State, Authorship & Scope Integrity**: **PASS** — Branch is `fix/pos-fullpack-ready-coldstart-and-docs`, `HEAD` is `0043cb5d6932eebdb5b01032e70af770edb172f4`, `merge-base main HEAD` is `486a3aef04ce20d31a60dd38321db39eb827a9f5`, `git diff --name-only main..HEAD` lists exactly the 19 expected M-Fix1 files (zero `.env`/secret files; `docs/` remains untracked `?? docs/`). Sole author & committer is `ayonm95 <102528520+ayonm95@users.noreply.github.com>` with zero `Co-Authored-By:` or AI attribution trailers.
+- **Check 2 — Authentic Implementation vs Hardcoding / Facades**: **PASS** — `posDisplayState.ts`, `pos/page.tsx`, `TransactionProgressModal.tsx`, `ready/route.ts`, `db.ts`, and `wrangler.toml` implement genuine logic without facades, hardcoded test outputs, or security/readiness bypasses. `ready/route.ts` retains fail-closed `503` uncached (`cache = null`, `Cache-Control: no-store`) behavior on missing `schema_migrations` / `seal_secrets` / DB errors while raising `timeoutMs` to `10_000`, clearing `timeoutHandle` in `finally`, and replacing `initDbSchema()` DDL with `SELECT 1;`. `db.ts:38-42` attaches `pool.on("error", ...)`. `posFullPackAndModal.test.ts` contains 6 literal `it(...)` tests (`1.0x` expansion, zero loops). `tier2-boundaries.test.ts:869` was legitimately updated to `"across 40 test files"`. `audit-tests.mjs` and `check-doc-counts.mjs` are unmodified.
+- **Check 3 — Pre-Populated Artifacts, Host-Path Redaction, Evidence Integrity & Honest Docs**: **PASS** — Pre-populated artifact `find` scan exited `0` with zero matches. `git grep -n '<host-home-prefix>'` matches only the 2 pre-existing synthetic sanitizer unit tests (`adversarialStressChallenger1.test.ts`, `unitNotFoundFix.test.ts`). `shasum -a 256` and `wc -l -c` on `evidence/c-stepper-safety-2026-11-24.txt` and `evidence/sale-flow-audit-2026-11-24b.txt` (and all 10 files in `INDEX-2026-11-24b.txt`) match `INDEX-2026-11-24.txt` and `INDEX-2026-11-24b.txt` byte-for-byte. Documentation honestly reports Cloudflare Worker as pending operator deployment, `uptime-monitor.yml` remaining on `*/5 * * * *`, and authenticated live Sepolia production sale pending `POS_TENANT_KEY`.
+- **Check 4 — Target-Scoped Execution Verification**: **PASS** — Target-scoped Vitest (`8` files, `368/368`), regenerated full Vitest JSON report (`40/40` files, `753 passed | 4 skipped` with `CI=true`), `audit-tests.mjs --max-markup-share 0.39` (`37.4%` markup share, `474` behavioural), `check-doc-counts.mjs` (`doc counts: OK (4 files)`), `monitor-worker.test.mjs` (`11/11`), `tsc --noEmit` (exit `0`), and `npm run lint --workspace=frontend` (exit `0`) all passed cleanly.
+
+---
+
+## 1. Observation
+
+### Check 1 — Git State, Authorship & Scope Integrity
+```text
+$ git rev-parse --abbrev-ref HEAD && git rev-parse HEAD && git merge-base main HEAD && git status -sb
+fix/pos-fullpack-ready-coldstart-and-docs
+0043cb5d6932eebdb5b01032e70af770edb172f4
+486a3aef04ce20d31a60dd38321db39eb827a9f5
+## fix/pos-fullpack-ready-coldstart-and-docs
+?? docs/
+
+$ git diff --name-only main..HEAD
+AGENTS.md
+PROGRESS.md
+PROGRESS_TRACKER.md
+PROJECT_DOCUMENTATION.md
+README.md
+evidence/INDEX-2026-11-24.txt
+evidence/INDEX-2026-11-24b.txt
+evidence/c-stepper-safety-2026-11-24.txt
+evidence/sale-flow-audit-2026-11-24b.txt
+frontend/src/app/api/ready/route.ts
+frontend/src/app/pos/page.tsx
+frontend/src/components/ui/TransactionProgressModal.tsx
+frontend/src/lib/db.ts
+frontend/src/lib/pos/posDisplayState.ts
+frontend/test/driverSelection.test.ts
+frontend/test/markup/tier2-boundaries.test.ts
+frontend/test/posFullPackAndModal.test.ts
+frontend/test/readinessGate.test.ts
+wrangler.toml
+
+$ git log --format="COMMIT:%H%nAUTHOR:%an <%ae>%nCOMMITTER:%cn <%ce>%nSUBJECT:%s%nBODY:%b---END---" main..HEAD
+COMMIT:0043cb5d6932eebdb5b01032e70af770edb172f4
+AUTHOR:ayonm95 <102528520+ayonm95@users.noreply.github.com>
+COMMITTER:ayonm95 <102528520+ayonm95@users.noreply.github.com>
+SUBJECT:fix: preserve full-pack POS receipt, harden /api/ready cold starts, add wrangler.toml, and reconcile docs
+BODY:---END---
+```
+
+### Check 2 — Source Inspection
+- `frontend/src/lib/pos/posDisplayState.ts:42-86`: `derivePosDisplayState(currentVerification, dispenseResult)` computes `isInTransit`, `isQuarantined`, `isCounterfeitOrBad` (prefixed by `!dispenseResult &&`), `canDispense`, `showDispenseReceipt = Boolean(dispenseResult && currentVerification?.unit)`, and `showLockedNotice = Boolean(!dispenseResult && !canDispense && currentVerification?.unit)`.
+- `frontend/src/app/pos/page.tsx:486,1250-1257,2501-2582`: Clears `setDispenseResult(null)` on fresh scan (`:486`), destructures `derivePosDisplayState` (`:1250-1257`), closes `{canDispense && currentVerification.unit && (...)}` after `<Button data-testid="pos-confirm-button">` (`:2502`), hoists `{showDispenseReceipt && dispenseResult && (...)}` (`:2505-2578`) outside `{canDispense && ...}`, and guards locked notices with `{showLockedNotice && currentVerification.unit && (` (`:2581`).
+- `frontend/src/components/ui/TransactionProgressModal.tsx:227`: `"Outcome uncertain — request timed out, connection dropped, or server returned an ambiguous status (409/5xx)"`.
+- `frontend/src/app/api/ready/route.ts:101-105,161-197,263-272,298-319`: Sets `timeoutMs = 10_000`, stores `timeoutHandle`, removes `initDbSchema` DDL, executes `SELECT 1;`, `SELECT name FROM schema_migrations;`, and `SELECT 1 FROM seal_secrets LIMIT 1;`, clears `timeoutHandle` in `try ... finally`, keeps `503` uncached (`cache = null`, `"Cache-Control": "no-store"`), and fail-closes on missing `REQUIRED_MIGRATIONS` or DB errors.
+- `frontend/src/lib/db.ts:24-44`: Attaches `pool.on("error", ...)` listener on constructed `NeonPool` or `PgPool`.
+- `wrangler.toml:1-21`: Targets `scripts/monitor-worker.mjs`, `crons = ["*/5 * * * *"]`, `TARGET = "https://pharmatree.vercel.app"`, with commented `STATE` KV & secret instructions.
+- `frontend/test/posFullPackAndModal.test.ts:1-200`: 6 literal `it(...)` test cases (`1.0x` expansion), zero loops, covering full-pack `200`, `handleResolveStatus` `status: 2`, partial-pack `200`, negative control re-scan (`dispenseResult === null`), in-transit/quarantined units, and `TransactionProgressModal` `unknown` `renderToString` check.
+- `frontend/test/markup/tier2-boundaries.test.ts:869`: Updated `"across 37 test files"` -> `"across 40 test files"`, matching `AGENTS.md:11`.
+
+### Check 3 — Pre-Populated Artifacts, Host Paths, Evidence Checksums & Doc Claims
+```text
+$ find -H '.' -maxdepth 1 \( -type f -o -type l \) \( -name '*.log' -o -name '*result*' -o -name '*output*' \) -print && \
+  find -H './frontend/src/lib/pos' './frontend/src/app/pos' './frontend/src/components/ui' './frontend/src/app/api/ready' './frontend/src/lib' './frontend/test' './frontend/test/markup' './evidence' './scripts' \( -name .git -o -name .venv -o -name venv -o -name node_modules -o -name __pycache__ -o -name .pytest_cache \) -prune -o \( -type f -o -type l \) \( -name '*.log' -o -name '*result*' -o -name '*output*' \) -print
+(exit 0, no output)
+
+$ git grep -n '<host-home-prefix>'
+frontend/test/adversarialStressChallenger1.test.ts:605: ...
+frontend/test/adversarialStressChallenger1.test.ts:613:      expect(sanitizedProd).not.toContain("<host-home-prefix>");
+frontend/test/unitNotFoundFix.test.ts:897: ...
+frontend/test/unitNotFoundFix.test.ts:942: ...
+frontend/test/unitNotFoundFix.test.ts:943: ...
+
+$ shasum -a 256 evidence/c-stepper-safety-2026-11-24.txt evidence/sale-flow-audit-2026-11-24b.txt
+0575b83df7a53c13bd5fb57e7d90bf54a43296ca7075ce547a1cd02a36d04f8d  evidence/c-stepper-safety-2026-11-24.txt
+05512eb0499fa6c4c960f5dc96239754f31c67c769e0642104ca9fd939f4a886  evidence/sale-flow-audit-2026-11-24b.txt
+
+$ wc -l -c evidence/c-stepper-safety-2026-11-24.txt evidence/sale-flow-audit-2026-11-24b.txt
+     125    7454 evidence/c-stepper-safety-2026-11-24.txt
+     163   11274 evidence/sale-flow-audit-2026-11-24b.txt
+```
+- `evidence/INDEX-2026-11-24.txt:41-43,82`: `125` lines, `7454` bytes, `0575b83df7a53c13bd5fb57e7d90bf54a43296ca7075ce547a1cd02a36d04f8d` — exact match.
+- `evidence/INDEX-2026-11-24b.txt:12,24,26`: `163` lines, `11274` bytes, `05512eb0499fa6c4c960f5dc96239754f31c67c769e0642104ca9fd939f4a886`, 10-file sum `544` lines / `27778` bytes — exact match across all 10 files verified via `shasum -a 256` and `wc -l -c`.
+- Doc honesty grep (`PROGRESS.md:78,85-86`, `PROGRESS_TRACKER.md:137`, `PROJECT_DOCUMENTATION.md:610`, `README.md:135`): explicitly marks Cloudflare Worker as pending operator deployment, retains `uptime-monitor.yml` on `*/5 * * * *`, and records authenticated live Sepolia production sale as pending `POS_TENANT_KEY`.
+- Stale phrase grep (`0.000327|all 6|35/35|Google Chrome|every 5 minutes|45%|37 test files`): only 3 historical entries (`PROGRESS.md:63` with `<!-- history -->`, `PROGRESS_TRACKER.md:215` Nov 18 historical log, `PROGRESS_TRACKER.md:257` Nov 16 resume PDF note).
+
+### Check 4 — Execution Verification
+```text
+$ cd frontend && CI=true npx vitest run test/posFullPackAndModal.test.ts test/readinessGate.test.ts test/driverSelection.test.ts test/dispenseMachine.test.ts test/markup/tier1-features.test.ts test/markup/tier2-boundaries.test.ts test/markup/tier3-interactions.test.ts test/envReadiness.test.ts
+ Test Files  8 passed (8)
+      Tests  368 passed (368)
+
+$ cd frontend && CI=true npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
+ Test Files  40 passed (40)
+      Tests  753 passed | 4 skipped (757)
+
+$ node scripts/audit-tests.mjs --report frontend/vitest-report.json --top 40 --max-markup-share 0.39
+Files with any flag: 7 of 40
+Total tests:          757 (passed 753, skipped 4, failed 0)
+Loop-generated markup: 283 (37.4%)
+Behavioural estimate:  474
+(exit 0)
+
+$ node scripts/check-doc-counts.mjs --vitest-json frontend/vitest-report.json README.md PROJECT_DOCUMENTATION.md PROGRESS_TRACKER.md PROGRESS.md
+doc counts: OK (4 files)
+(exit 0)
+
+$ node --test scripts/monitor-worker.test.mjs
+ℹ tests 11 / pass 11 / fail 0 (exit 0)
+
+$ cd frontend && npx tsc --noEmit
+(exit 0)
+
+$ npm run lint --workspace=frontend
+(exit 0)
+```
+
+---
+
+## 2. Logic Chain
+1. Phase 1 observations across all 4 checks established exact git branch/commit/diff parity (`19` files, sole author `ayonm95`, zero AI attribution trailers), zero pre-populated result artifacts, zero `<host-home-prefix>` leaks outside the 2 existing sanitizer unit tests, exact SHA256/byte/line matches across `INDEX-2026-11-24.txt` and `INDEX-2026-11-24b.txt`, genuine implementations in `posDisplayState.ts`, `pos/page.tsx`, `TransactionProgressModal.tsx`, `ready/route.ts`, `db.ts`, and `wrangler.toml`, and truthful documentation.
+2. Phase 2 evaluation against `ORIGINAL_REQUEST.md` (Development Mode + explicit constraints) maps zero observations to a violation.
+3. Empirical test execution independently confirmed target-scoped Vitest (`368/368`), regenerated full Vitest JSON (`753 passed | 4 skipped`, `40/40` files), `audit-tests.mjs` (`37.4% <= 0.39`), `check-doc-counts.mjs` (`OK (4 files)`), `monitor-worker.test.mjs` (`11/11`), `tsc --noEmit`, and `eslint` all pass with zero working-tree modifications (`git status -sb` unchanged).
+
+---
+
+## 3. Caveats
+- **Intermediate sub-scope audit**: Per dispatch, Checks 1–4 were scoped to the 19 M-Fix1 files on `main..HEAD` plus referenced checkers/tests; full-project Hardhat (`93`) and Next.js Turbopack `next build` (`fonts.googleapis.com` blocked in offline sandbox) and live Playwright E2E were not re-run in this audit.
+- **`CI=true` on Vitest**: Required locally because `TEST_F15_T1_01` (`scripts/check-remote-parity.sh`) falls back to local tree comparison under `CI=true` when outbound HTTPS `git fetch` is unavailable in the sandbox.
+- **4 DB-gated tests skipped**: `postgresConcurrency.test.ts` skips 4 live-Postgres tests locally without `DATABASE_URL` (executed in CI with `postgres:16`).
+
+---
+
+## 4. Conclusion
+**Verdict: CLEAN.** Milestone M-Fix1 (`fix/pos-fullpack-ready-coldstart-and-docs` @ `0043cb5d6932eebdb5b01032e70af770edb172f4`) satisfies all forensic integrity checks and `ORIGINAL_REQUEST.md` constraints with zero integrity violations detected.
+
+---
+
+## 5. Verification Method
+From `<repo>` on `fix/pos-fullpack-ready-coldstart-and-docs`:
+1. `git rev-parse --abbrev-ref HEAD && git rev-parse HEAD && git merge-base main HEAD && git diff --name-only main..HEAD && git log main..HEAD`
+2. `git grep -n '<host-home-prefix>'` and `shasum -a 256` / `wc -l -c` against `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`
+3. `cd frontend && CI=true npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json`
+4. `node scripts/audit-tests.mjs --report frontend/vitest-report.json --max-markup-share 0.39`
+5. `node scripts/check-doc-counts.mjs --vitest-json frontend/vitest-report.json README.md PROJECT_DOCUMENTATION.md PROGRESS_TRACKER.md PROGRESS.md`
+6. `node --test scripts/monitor-worker.test.mjs && (cd frontend && npx tsc --noEmit) && npm run lint --workspace=frontend`
+
+**Invalidation conditions:** Any new commits on `fix/pos-fullpack-ready-coldstart-and-docs` or `main` after `0043cb5d6932eebdb5b01032e70af770edb172f4`, or any failure of `next build` / `ci-gate` in GitHub Actions CI.

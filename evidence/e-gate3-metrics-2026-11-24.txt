@@ -1,23 +1,23 @@
 ====================================================================
     PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
 ====================================================================
-Generated At:    2026-11-26T03:57:47.456Z
+Generated At:    2026-11-28T05:11:39.067Z
 Base URL:        http://127.0.0.1:3000
 Server Mode:     Managed Next.js production server
 --------------------------------------------------------------------
 
 1. NEXT.JS PRODUCTION SERVER LIFECYCLE
-Server booted and responding at http://127.0.0.1:3000 (PID: 22627)
+Server booted and responding at http://127.0.0.1:3000 (PID: 14067)
 
 Launched Playwright Chromium 159.0.8154.6
 
 Route              | Status | CLS      | Crit | Ser | LH A11y | LH Perf
 -------------------|--------|----------|------|-----|---------|--------
-/                  |    200 | 0.000000 |    0 |   0 |      95 |      99
-/pos               |    200 | 0.000000 |    0 |   0 |      96 |      99
-/admin             |    200 | 0.000000 |    0 |   0 |     100 |      85
+/                  |    200 | 0.000000 |    0 |   0 |      95 |      98
+/pos               |    200 | 0.000000 |    0 |   0 |      96 |     100
+/admin             |    200 | 0.000000 |    0 |   0 |     100 |      86
 /inventory         |    200 | 0.000000 |    0 |   0 |     100 |     100
-/verify            |    200 | 0.000653 |    0 |   0 |      96 |      92
+/verify            |    200 | 0.000653 |    0 |   0 |      96 |      88
 /analytics         |    404 | 0.000000 |    0 |   0 |     N/A |     N/A
 
 --------------------------------------------------------------------

@@ -5,10 +5,10 @@
 
 ## Overall Project Status & Milestone Timeline
 - **Project**: PharmaTree Monorepo (Pharmaceutical Supply Chain Provenance & Verification)
-- **Status**: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`; CI 8/8 Green on both remotes (including `gate3`); Deployed on Vercel; Neon DB Migration 003 Applied with Zero Data Loss across 14 units
+- **Status**: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt`; CI 8/8 Green on both remotes (including `gate3`); Deployed on Vercel; Neon DB Migration 003 Applied with Zero Data Loss across 14 units
 - **Active Smart Contract (Sepolia Testnet)**: `0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc` (Contract v2 Hardened, Administered by Gnosis Safe 2-of-3 Multisig `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`)
 - **Live Production URL**: `https://pharmatree.vercel.app` (Sepolia testnet prototype)
-- **Production Deployment Status**: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
+- **Production Deployment Status**: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
 - **Author Identity**: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship)
 - **Total Automated Tests**: **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (909 passing | 4 skipped without local DB; 913 passing in CI with `postgres:16`)
   - **Hardhat Smart Contract & Invariant Tests**: 93 passing across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes)
@@ -31,7 +31,7 @@
   - [x] Upgraded `next` and `eslint-config-next` to `16.4.6` across `frontend/package.json`, `frontend/package-lock.json`, and root `package-lock.json`.
   - [x] Audited codebase for November Next.js CVE exposure: 0 matches for `use cache`, `cacheComponents`, `runtime = "edge"`, middleware, or `next/image`.
   - [x] Locked `vite: 8.3.5` and `vitest: 5.0.5` peer dependencies resolving CI runner module resolution.
-  - [x] Verified Turbopack build cleanly generating 17 static targets across 19 routes without `SecurityFatalError`.
+  - [x] Verified Turbopack build cleanly generating 16/16 static pages (20 routes) without `SecurityFatalError`.
   - [x] Opened PR #16 (`ayonm95/Pharma`) and PR #15 (`ayonm95/pharmatree`), passing 7/7 CI checks (`CI Security & Test Gate`), merged at `f73efc5`.
 
 - [x] **Milestone M3: GitHub Branch Protection Hardening** *(Completed Nov 17, 2026)*
@@ -78,12 +78,17 @@
   - [x] Added root `wrangler.toml` for `scripts/monitor-worker.mjs` (`crons = ["*/5 * * * *"]`), keeping `.github/workflows/uptime-monitor.yml` at `*/5 * * * *` until operator Cloudflare deployment is verified.
   - [x] Redacted leaked host-local home paths (`<repo>`, `<upstream-files>`) from `evidence/c-stepper-safety-2026-11-24.txt` & `evidence/sale-flow-audit-2026-11-24b.txt`, updated `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`, and reconciled all doc counts & metrics (`913` total / `850` PR / `757` Vitest across `40` files / `283` markup = `37.4%`).
 
+- [x] **Milestone M-Fix2: Post-Deploy Live Proof, Gate 3 Refresh, Governance Audit & Dual Evidence Index Sync** *(Completed Nov 28, 2026)*
+  - [x] Verified live `https://pharmatree.vercel.app` @ `b13adb37`: `/api/ready` cold-start `HTTP/2 200` (`4.52s`), `smoke-prod.sh` (`5/5`), sanitized `npm ls next sharp`, `scan-client-bundle.sh` (`0` leaks across 7 routes / 22 chunks), and 21/21 live Playwright `/pos` failure-injection & full-pack receipt checks.
+  - [x] Refreshed Gate 3 bad/good fixture canaries (`exit 1` / `exit 0`), Next.js `16.4.6` Turbopack `16/16` static pages (20 routes) build, `npm run test:gate3` (`allPass: true`, max CLS `0.000653`, POS CLS `0.000083`), and standardized `16/16 static pages (20 routes)` phrasing across active docs.
+  - [x] Audited local credential gates (`POS_TENANT_KEY`/`READY_TOKEN`/`CLOUDFLARE_*`/`VERCEL_TOKEN` unset), documented `scripts/vercel-ignore.sh` dashboard inactivity (`8076541806`), committed sanitized `evidence/auditor-report-2026-11-24b.txt`, and regenerated `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`.
+
 ---
 
 ## Upcoming Tasks & Pending Backlog ([ ])
 - [x] Gate 3 Reproducible Browser CLS, Axe Accessibility & Lighthouse Verification *(CI-gated via `gate3` job and `npm run test:gate3`)*
 - [ ] Deploy Cloudflare Worker external uptime probe (`scripts/monitor-worker.mjs`, 11/11 tests passing, + root `wrangler.toml` committed in-repo) and configure `STATE` KV / `ALERT_WEBHOOK` / `HEARTBEAT_URL` secrets in Cloudflare Dashboard (`.github/workflows/uptime-monitor.yml` remains on `*/5 * * * *` cron until Cloudflare deployment is verified live).
-- [ ] Run authenticated live Sepolia sale on production with sandbox tenant key `POS_TENANT_KEY` (Block 1.4 unauthenticated 401 rejections & Block 1.5 mocked Playwright failure injection 7/7 completed; authenticated live Sepolia `verify -> sell -> verify` + `409` replay pending production `POS_TENANT_KEY`).
+- [ ] Run authenticated live Sepolia sale on production with sandbox tenant key `POS_TENANT_KEY` (Block 1.4 unauthenticated 401 rejections & Block 1.5 mocked Playwright failure injection 21/21 completed against live `https://pharmatree.vercel.app/pos` at `b13adb37`; authenticated live Sepolia `verify -> sell -> verify` + `409` replay pending production `POS_TENANT_KEY`).
 - [ ] Contract v3 On-Chain Deployment on Sepolia (when on-chain administrative reassignment timelock updates are deployed).
 - [ ] Safe multisig signer #1 hardware key migration prior to mainnet production cutover.
 
@@ -94,14 +99,14 @@
   - Hardhat Smart Contract Suites: 93 / 93
   - Vitest Frontend PR Deterministic Suites: 757 tests across 40 test files (474 behavioural + 283 markup checks; 753 passing / 4 skipped without DATABASE_URL; all 757 passing in CI test-postgres)
   - Nightly Sepolia Oracle Suite: 63 / 63
-- **Turbopack Production Build**: 17 static page worker targets (19 application routes) compiled cleanly with 0 errors.
+- **Turbopack Production Build**: 16/16 static pages (20 routes: 19 application routes + `/_not-found`) compiled cleanly with 0 errors.
 - **ESLint**: 0 errors, 0 warnings across monorepo workspaces.
 - **Security Scanners & Gate**: Slither (PASS, 7 triaged with 64-char hex IDs), Gitleaks (PASS, canary verified, 0 leaks), Semgrep (PASS, 0 untriaged), `ci-gate` (PASS, aggregating all 7 upstream jobs; 8 total CI jobs including `ci-gate`).
 
 ---
 
 ## Active Blockers & Operational Notes
-1. *Production Deployment Status*: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`.
+1. *Production Deployment Status*: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt`.
 2. *Production Database Status*: Migration 003 (`003_drop_serial_column_safe.sql`) applied on live Neon DB with zero data loss across 14 units; `connectionTimeoutMillis` raised to 8000ms, `/api/ready` cold-start deadline raised to `10,000ms`, `initDbSchema()` DDL decoupled from `/api/ready` hot path, negative `503` caching removed (`Cache-Control: no-store`), and `pool.on("error", ...)` listener attached in `db.ts`.
 3. *Vercel KV / Upstash Redis Status*: Fully operational on live Vercel production. `/api/ready` reports `ready: true` and `redis: "ok"`. Strict 5/5 production smoke checks pass and 35-request rate-limiting burst empirically verified (HTTP 429 triggered after 31 requests, saved in `evidence/rate-limit-burst-raw.json`).
 4. *Safe Signers*: All three signers (`0x6537...1537`, `0xe88a...540B`, `0x1589...93A3`) are developer-operated Sepolia testnet prototype accounts for on-chain 2-of-3 multisig verification.
