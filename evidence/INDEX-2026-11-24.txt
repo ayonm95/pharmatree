@@ -63,16 +63,17 @@ FILE INVENTORY & CHECKSUMS
              anti-drift enforcement in .github/workflows/ci.yml.
 
 5. evidence/e-gate3-metrics-2026-11-24.txt
-   Lines:    82
-   Bytes:    5017
-   SHA256:   a506d11276300c75e11af0e4be85bf2f949e2da0e3267db67a6f0a8e01c5b34a
-   Summary:  Gate 3 real headless Chrome browser audit via Playwright,
-             PerformanceObserver, Axe-Core, and Lighthouse CLI against local
-             production build (http://127.0.0.1:3000). Verifies all four Gate 3
-             assertions: 0 critical Axe violations across all routes, Lighthouse
-             accessibility scores of 95 - 100, maximum page load CLS of
-             0.000327 (<= 0.10 threshold), and interactive POS inspection
-             skeleton-to-content layout shift CLS of 0.000083 (<= 0.014 threshold).
+   Lines:    29
+   Bytes:    1430
+   SHA256:   61ddf5c704af29bdebdbaec557f0b449ff18ebb8bb4416dc55552cf8f4af40a9
+   Summary:  Gate 3 real headless Playwright Chromium (159.0.8154.6) browser audit
+             via PerformanceObserver, Axe-Core, and Lighthouse CLI against local
+             production build (http://127.0.0.1:3000), refreshed in M-Fix2. Verifies
+             all four Gate 3 assertions: 0 critical & 0 serious Axe violations
+             across all routes, Lighthouse accessibility scores of 95 - 100,
+             maximum page load CLS of 0.000653 (<= 0.10 threshold, on /verify),
+             and interactive POS inspection skeleton-to-content layout shift CLS
+             of 0.000083 (<= 0.014 threshold).
 
 ====================================================================
 VERIFICATION HASH TABLE
@@ -81,5 +82,5 @@ VERIFICATION HASH TABLE
 c6e819bfc47b1235e1a9d8cb7123d6aca6f2539c5e4e80b4c45519ecc00d5584  evidence/a-audit-tests-2026-11-24.txt
 0575b83df7a53c13bd5fb57e7d90bf54a43296ca7075ce547a1cd02a36d04f8d  evidence/c-stepper-safety-2026-11-24.txt
 e72b6881101e431284d3f707615a3901a94b8062e3baa343aaeb153da7c560cb  evidence/d-governance-proofs-2026-11-24.txt
-a506d11276300c75e11af0e4be85bf2f949e2da0e3267db67a6f0a8e01c5b34a  evidence/e-gate3-metrics-2026-11-24.txt
+61ddf5c704af29bdebdbaec557f0b449ff18ebb8bb4416dc55552cf8f4af40a9  evidence/e-gate3-metrics-2026-11-24.txt
 ====================================================================

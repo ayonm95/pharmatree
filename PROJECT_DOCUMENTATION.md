@@ -588,7 +588,7 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
    - Push verified commit to remote repository (`origin` `ayonm95/Pharma` and `public-repo` `ayonm95/pharmatree`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository.
    - Vercel builds Next.js application and deploys to production edge network.
 3. **Stage 3: Automated Live Smoke Verification**:
-   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "<LIVE_SHA>"` (Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`)
+   - Run `./scripts/smoke-prod.sh https://pharmatree.vercel.app "$READY_TOKEN" "<LIVE_SHA>"` (Last live verification: 2026-11-28 at `b13adb37`, see `evidence/smoke-2026-11-24b.txt`)
    - Assert `X-Deployment-Sha` and `commitSha` match `EXPECTED_SHA`, and report `pendingMigrations`.
    - Assert all 5 endpoint security checks return `PASS`. Upstash Redis rate limiting is active and operational in live production.
 4. **Stage 4: Apply Migration 003 to Production Neon**:
@@ -636,7 +636,7 @@ npm run test:gate3
 # Run linter and type-checking
 npm run lint
 
-# Run production Next.js 16.4.6 Turbopack build (17/17 static pages)
+# Run production Next.js 16.4.6 Turbopack build (16/16 static pages, 20 routes)
 npm run build
 ```
 

@@ -1,26 +1,30 @@
 === PharmaTree Evidence Index (PLAN_2026-11-24b) ===
-Generated: 2026-11-28T03:50:00Z
+Generated: 2026-11-28T05:16:00Z
 
-092daa973c70ba7670ace1f9d574a5476a1f9a91c4252bb99b8bce81c1b8dbcf  evidence/block1-4-live-sell-2026-11-24b.txt
-b3eae2d99bd0852cde8c3485c1db0fb7c08381ddca6ac137aba6f11f81f5cb5a  evidence/block1-5-failure-injection-2026-11-24b.txt
+722fcdb0c19e1a725c1dd702bebd5333a55e23f5cbb04e6c44cff638606b63fe  evidence/auditor-report-2026-11-24b.txt
+72b66281f633923d2138498c8461efd1c18cd79fc18de5c717fbf28930113069  evidence/block1-4-live-sell-2026-11-24b.txt
+08d727ec32a73c9a099d0e5c2a1c6341015ad6dfe471ba3f476eac22ae4feaac  evidence/block1-5-failure-injection-2026-11-24b.txt
 53ad9aaaf94af76279819fc7c64c60863123fc731028bd5c7a7bd882c1f2c628  evidence/block2-counts-and-ci-2026-11-24b.txt
-23f1dd8f757c746115488e225b08943b3777e3916fc72411c6dbe9289cdc3bde  evidence/block3-gate3-canary-2026-11-24b.txt
-1435b67bfea92201bae340f3e04adb28c51bb8f2363cfcfbf05dfaaf98d16ad5  evidence/block4-monitor-and-db-2026-11-24b.txt
-b17c703ddfe7fe71a5e2634c0ef8ec46a8a61e44048fc394f329fd7be362aa4f  evidence/block5-governance-and-email-2026-11-24b.txt
+fbb9a692fd598b2fa785dc7e10af711a527f8def5cd9374dbdad76c2291ef9fa  evidence/block3-gate3-canary-2026-11-24b.txt
+ac17accd62c315f80dc408f41462f4dc27009db2d8abdac9969e16357a6571a8  evidence/block4-monitor-and-db-2026-11-24b.txt
+3c039338cd35fda2a027de80464ee4079e1ed6f802f6b224925bdd7ad1b800a9  evidence/block5-governance-and-email-2026-11-24b.txt
 cdaf00bd827904d3160932d0b548180fa429882ecaf95d6e85b4fdd1bf0cabd8  evidence/client-bundle-scan-2026-11-24b.txt
-f242ff3089d22ca342b6c504a7dc87c73f1b21ab0ce8b396cfba77d5549726c8  evidence/gate3-report-2026-11-24b.json
+61ddf5c704af29bdebdbaec557f0b449ff18ebb8bb4416dc55552cf8f4af40a9  evidence/e-gate3-metrics-2026-11-24.txt
+5b8af4f829ac4f63a7b3313445b7277d91696513a35a17e9f5232ab4b4c1c0c3  evidence/gate3-report-2026-11-24b.json
 05512eb0499fa6c4c960f5dc96239754f31c67c769e0642104ca9fd939f4a886  evidence/sale-flow-audit-2026-11-24b.txt
-a7b075124b69563d6e5e1b14e2d6e1c3355884f6db07d18d3646921ca1849bef  evidence/smoke-2026-11-24b.txt
+0d093ad390be2b8d52401b65c30096d41bfd41855e3972dbbd3e7d366f24c471  evidence/smoke-2026-11-24b.txt
 
 Line & Byte Counts:
-       8     482 evidence/block1-4-live-sell-2026-11-24b.txt
-       8     743 evidence/block1-5-failure-injection-2026-11-24b.txt
+     164   15168 evidence/auditor-report-2026-11-24b.txt
+      18    1004 evidence/block1-4-live-sell-2026-11-24b.txt
+      25    2894 evidence/block1-5-failure-injection-2026-11-24b.txt
       62    3350 evidence/block2-counts-and-ci-2026-11-24b.txt
       47    2196 evidence/block3-gate3-canary-2026-11-24b.txt
-      91    2919 evidence/block4-monitor-and-db-2026-11-24b.txt
-      55    3074 evidence/block5-governance-and-email-2026-11-24b.txt
+      76    3780 evidence/block4-monitor-and-db-2026-11-24b.txt
+      62    3891 evidence/block5-governance-and-email-2026-11-24b.txt
        5     283 evidence/client-bundle-scan-2026-11-24b.txt
-      78    1578 evidence/gate3-report-2026-11-24b.json
+      29    1430 evidence/e-gate3-metrics-2026-11-24.txt
+      78    1575 evidence/gate3-report-2026-11-24b.json
      163   11274 evidence/sale-flow-audit-2026-11-24b.txt
-      27    1879 evidence/smoke-2026-11-24b.txt
-     544   27778 total
+      34    1821 evidence/smoke-2026-11-24b.txt
+     763   48666 total

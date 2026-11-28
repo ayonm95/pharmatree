@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T03:59:35.354Z",
+  "generatedAt": "2026-11-28T05:13:31.685Z",
   "allPass": true,
   "posInteractionCls": 0.000083251953125,
   "routes": [
@@ -12,7 +12,7 @@
       "criticalIds": [],
       "seriousIds": [],
       "lhA11y": 0.95,
-      "lhPerf": 0.99,
+      "lhPerf": 0.98,
       "lhCls": 0
     },
     {
@@ -24,7 +24,7 @@
       "criticalIds": [],
       "seriousIds": [],
       "lhA11y": 0.96,
-      "lhPerf": 0.99,
+      "lhPerf": 1,
       "lhCls": 0
     },
     {
@@ -36,7 +36,7 @@
       "criticalIds": [],
       "seriousIds": [],
       "lhA11y": 1,
-      "lhPerf": 0.85,
+      "lhPerf": 0.86,
       "lhCls": 0
     },
     {
@@ -60,7 +60,7 @@
       "criticalIds": [],
       "seriousIds": [],
       "lhA11y": 0.96,
-      "lhPerf": 0.92,
+      "lhPerf": 0.88,
       "lhCls": 0.0004919380146061155
     },
     {

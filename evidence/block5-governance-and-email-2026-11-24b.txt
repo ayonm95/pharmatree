@@ -10,30 +10,13 @@ remote: - Required status check "CI Security & Test Gate" is expected.
 To https://github.com/ayonm95/Pharma.git
  ! [remote rejected] HEAD -> main (protected branch hook declined)
 error: failed to push some refs to 'https://github.com/ayonm95/Pharma.git'
-To https://github.com/ayonm95/pharmatree.git
- ! [rejected]        HEAD -> main (non-fast-forward)
-error: failed to push some refs to 'https://github.com/ayonm95/pharmatree.git'
-hint: Updates were rejected because a pushed branch tip is behind its remote
-hint: counterpart. Check out this branch and integrate the remote changes
-hint: (e.g. 'git pull ...') before pushing again.
-hint: See the 'Note about fast-forwards' in 'git push --help' for details.
 ORIGIN_PUSH_EXIT=1
 --- Push to public-repo main (expect rejected) ---
 To https://github.com/ayonm95/pharmatree.git
  ! [rejected]        HEAD -> main (non-fast-forward)
 error: failed to push some refs to 'https://github.com/ayonm95/pharmatree.git'
-hint: Updates were rejected because a pushed branch tip is behind its remote
-hint: counterpart. Check out this branch and integrate the remote changes
-hint: (e.g. 'git pull ...') before pushing again.
-hint: See the 'Note about fast-forwards' in 'git push --help' for details.
 PUBLIC_PUSH_EXIT=1
-Your branch is up to date with 'public-repo/fix/block4-monitor-and-db-coldstart'.
 Deleted branch tmp/push-test (was 15d8ce1).
-
-=== Block 5.4 Email Privacy Audit ===
-git config user.email: 102528520+ayonm95@users.noreply.github.com
- 216 102528520+ayonm95@users.noreply.github.com
-   1 ayonm95@gmail.com
 
 --- Push to public-repo main from public-repo/main (expect GH006 protected branch) ---
 branch 'tmp/push-test-pub' set up to track 'public-repo/main'.
@@ -47,9 +30,33 @@ To https://github.com/ayonm95/pharmatree.git
  ! [remote rejected] HEAD -> main (protected branch hook declined)
 error: failed to push some refs to 'https://github.com/ayonm95/pharmatree.git'
 PUBLIC_GH006_EXIT=1
-Your branch is up to date with 'public-repo/fix/block4-monitor-and-db-coldstart'.
 Deleted branch tmp/push-test-pub (was 5472816).
 
 === Block 5.1 Live Alert & Recovery Dispatch ===
 Negative control (bad target_url): https://github.com/ayonm95/Pharma/actions/runs/45753890061 (conclusion=failure, opened Issue #27)
 Recovery dispatch (default target): https://github.com/ayonm95/Pharma/actions/runs/45755069249 (conclusion=success, auto-closed Issue #27)
+
+=== Block 5.3 Vercel Ignored Build Step Governance Audit (2026-11-28) ===
+Script: scripts/vercel-ignore.sh
+Watched paths: frontend database package.json package-lock.json
+1. Local diff test on docs/evidence-only PR #24 (b55ff314..81f6d07b):
+   Changed files: PROGRESS.md, PROGRESS_TRACKER.md, PROJECT_DOCUMENTATION.md,
+                  evidence/INDEX-2026-11-24b.txt, evidence/block5-governance-and-email-2026-11-24b.txt
+   git diff b55ff314..81f6d07b --quiet -- frontend database package.json package-lock.json -> DOCS_ONLY_EXIT=0 (skip)
+2. Local diff test on app-file PR #25 (81f6d07b..b13adb37):
+   git diff 81f6d07b..b13adb37 --quiet -- frontend database package.json package-lock.json -> APP_DIFF_EXIT=1 (build)
+3. Empirical Vercel Deployment Check on ayonm95/pharmatree PR #24 (81f6d07bcdd3060a5ba124e9872c73b3cb34848b):
+   $ gh api repos/ayonm95/pharmatree/deployments/8076541806
+   id=8076541806, environment="Production", sha="81f6d07bcdd3060a5ba124e9872c73b3cb34848b", created_at="2026-11-26T04:30:57Z"
+   $ gh api repos/ayonm95/pharmatree/deployments/8076541806/statuses
+   state="success", description="Deployment has completed", environment_url="https://pharmatree-kk5nfyaow-ayonm95.vercel.app"
+Finding: scripts/vercel-ignore.sh logic works locally (exit 0 on docs-only, exit 1 on app changes),
+but Vercel still built Production deployment 8076541806 for docs-only PR #24 -> Ignored Build Step is
+INACTIVE in the Vercel Project Settings dashboard (vercel CLI / VERCEL_TOKEN unset locally; pending operator dashboard setup).
+
+=== Block 5.4 Email Privacy Audit (Refreshed 2026-11-28) ===
+git config user.email: 102528520+ayonm95@users.noreply.github.com
+$ git log --format="%ae" | sort | uniq -c
+ 221 102528520+ayonm95@users.noreply.github.com
+   1 ayonm95@gmail.com
+(Only the single initial historical commit retains gmail; all 221 subsequent commits use GitHub noreply.)

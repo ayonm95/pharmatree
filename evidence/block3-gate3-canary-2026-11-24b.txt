@@ -1,9 +1,9 @@
-=== Block 3.3 Gate 3 Fixture Canaries (2026-11-26) ===
+=== Block 3.3 Gate 3 Fixture Canaries (2026-11-28) ===
 --- Bad Fixture (expect exit 1) ---
 ====================================================================
     PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
 ====================================================================
-Generated At:    2026-11-26T03:56:59.516Z
+Generated At:    2026-11-28T05:11:06.037Z
 Base URL:        http://127.0.0.1:4123/gate3-bad.html
 Server Mode:     External (--no-server)
 --------------------------------------------------------------------
@@ -27,7 +27,7 @@ BAD_FIXTURE_EXIT=1
 ====================================================================
     PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
 ====================================================================
-Generated At:    2026-11-26T03:57:16.941Z
+Generated At:    2026-11-28T05:11:21.089Z
 Base URL:        http://127.0.0.1:4123/gate3-good.html
 Server Mode:     External (--no-server)
 --------------------------------------------------------------------
