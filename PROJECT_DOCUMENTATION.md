@@ -1,4 +1,4 @@
-<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=913 pr=850 vitest=757 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree Project Documentation
 ### Enterprise Technical Specification, Threat Model, Invariant Theorems & API Reference
 
@@ -314,7 +314,7 @@ To defend against exterior packaging photocopies, PharmaTree binds the digital b
   - Secondary indexes: `idx_seals_chain_contract_unit` and `idx_seals_chain_contract_serial`.
 - **Dual Execution Architecture**:
   1. **Standalone SQL**: Direct execution script for `psql` or Neon Console database migrations.
-  2. **Runtime Bootstrap Runner**: Mirrored in `frontend/src/lib/db.ts:initDbSchema()`, executing the DDL idempotently on every serverless container initialization and health probe.
+  2. **Runtime Bootstrap Runner**: Mirrored in `frontend/src/lib/db.ts:initDbSchema()`, executing the DDL idempotently on write/maintenance paths; `/api/ready` readiness probes intentionally bypass `initDbSchema()` DDL on the hot path and execute lightweight read-only checks (`SELECT 1;`, `SELECT name FROM schema_migrations;`, `SELECT 1 FROM seal_secrets LIMIT 1;`) within a `10,000 ms` probe budget (above `db.ts`'s `8,000 ms` `connectionTimeoutMillis`, with `pool.on("error", ...)` idle disconnect handling).
 - **Live Production Verification**: Verified operational on production Neon PostgreSQL via live health check probe `SELECT 1 FROM seal_secrets LIMIT 1;` (`sealStore: reachable`, 222ms baseline latency on `https://pharmatree.vercel.app/api/health`).
 - **Conflict Handling**: Enforced in `upsertSealRecord()` via `ON CONFLICT (chain_id, contract_address, unit_id) DO UPDATE SET ... WHERE seal_secrets.state <> 'active' OR EXCLUDED.state = 'VERIFIED'`.
 
@@ -603,28 +603,28 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **903 total automated tests** = **620 behavioural tests** (464 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
-- **PR Deterministic Suite**: **840 tests** (93 Hardhat smart contract & invariant tests + 747 Vitest [464 behavioural tests + 283 markup checks] across 39 test files; 743 passing + 4 skipped without local DB, 747 in CI with `postgres:16`).
+The monorepo features **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
+- **PR Deterministic Suite**: **850 tests** (93 Hardhat smart contract & invariant tests + 757 Vitest [474 behavioural tests + 283 markup checks] across 40 test files; 753 passing + 4 skipped without local DB, 757 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
-- **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`).
+- **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`). Because GitHub Actions cron experienced a 98.8% drop rate over 6 days (21 observed runs vs. ~1,728 expected), `scripts/monitor-worker.mjs` (`11/11` `node --test` cases passing) and root `wrangler.toml` (`crons = ["*/5 * * * *"]`) are committed in-repo and pending operator deployment to Cloudflare Workers (`uptime-monitor.yml` remains at `*/5 * * * *` until Cloudflare deployment is verified live).
 - **Vercel Cloud Deployment Configuration**: Vercel operates using native zero-config Next.js framework detection (proven green in `801ae8d`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository. Build filtering can be optionally configured directly via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config. An optional reference script is provided in `scripts/vercel-ignore.sh`.
-- **Full Automated Suite**: **903 tests** = 620 behavioural tests + 283 markup checks (100% green).
+- **Full Automated Suite**: **913 tests** = 630 behavioural tests + 283 markup checks (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (747 tests across 39 test files; 464 behavioural + 283 markup checks in frontend/test/markup/)
+# Run frontend deterministic PR test suite (757 tests across 40 test files; 474 behavioural + 283 markup checks in frontend/test/markup/)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (840 tests = 93 Hardhat + 747 Vitest; 100% green in CI)
+# Run full PR deterministic test suite across both packages (850 tests = 93 Hardhat + 757 Vitest; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests; 903 total automated tests = 620 behavioural + 283 markup)
+# Run nightly Sepolia oracle suite (63 tests; 913 total automated tests = 630 behavioural + 283 markup)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run external uptime monitor probe against live production
@@ -704,9 +704,9 @@ File                      |  % Stmts | % Branch |  % Funcs |  % Lines |Uncovered
 
 ### 15.3 Gate 3 Real Browser CLS, Axe & Lighthouse Verification Runner (`npm run test:gate3`)
 
-To guarantee genuine production-grade UI performance and zero-drift accessibility compliance, the repository includes an automated live headless Google Chrome verification runner (`scripts/verify-gate3-browser.mjs`):
+To guarantee genuine production-grade UI performance and zero-drift accessibility compliance, the repository includes an automated live Playwright Chromium (`159.0.8154.6`) verification runner (`scripts/verify-gate3-browser.mjs`):
 1. **Production Server Lifecycle**: Automatically boots the local Next.js production build (`http://127.0.0.1:3000`) and polls health readiness before initiating audits.
-2. **Headless Chrome Automation via Playwright**: Launches headless Google Chrome and navigates across all core routes:
+2. **Playwright Chromium Automation**: Launches Playwright Chromium (`159.0.8154.6`) and navigates across all core routes:
    - Dashboard Overview (`/`)
    - Point of Sale Kiosk (`/pos`)
    - Admin Roles & Permissions (`/admin`)
@@ -714,11 +714,11 @@ To guarantee genuine production-grade UI performance and zero-drift accessibilit
    - Consumer Unit Verification (`/verify`)
    - Negative Control Route (`/analytics` 404 handler)
 3. **Real Cumulative Layout Shift (CLS)**: Evaluates layout stability via real in-page `PerformanceObserver`:
-   - Initial Load CLS: Monitored on page load across all routes. Maximum recorded load CLS is **0.000327**, well below the strict **0.10** threshold.
+   - Initial Load CLS: Monitored on page load across all routes. Maximum recorded load CLS is **0.000653** (measured on `/verify`), well below the strict **0.10** threshold.
    - Interactive POS Inspection CLS: Simulates pharmacist workflow by clicking the "Inspect" button on Unit #1, observing skeleton-to-content layout transitions. Verified post-interaction non-input CLS is **0.000083**, well within the strict **0.014** threshold.
-4. **Axe-Core Accessibility Audit**: Injects and evaluates `axe-core` across every route. Verified: **0 critical Axe accessibility violations** across the entire application.
+4. **Axe-Core Accessibility Audit**: Injects and evaluates `axe-core` across every route. Verified: **0 critical and 0 serious Axe accessibility violations** across the entire application.
 5. **Lighthouse CLI Audits**: Executes Lighthouse CLI capturing Core Web Vitals, Performance, Accessibility, Best Practices, and SEO. Verified: Accessibility scores between **95 and 100** across all valid routes.
-6. **Verbatim Evidence Output**: Full test run transcripts, shift detail arrays, violation breakdowns, and Lighthouse metrics are emitted to `evidence/e-gate3-metrics-2026-11-24.txt`.
+6. **Verbatim Evidence Output**: Full test run transcripts, shift detail arrays, violation breakdowns, and Lighthouse metrics are emitted to `evidence/e-gate3-metrics-2026-11-24.txt` and `evidence/gate3-report-2026-11-24b.json`.
 
 ### 15.4 Automated CI Security Scanners & Triage Gatekeepers
 
@@ -739,7 +739,7 @@ To ensure rigorous defense-in-depth and prevent silent security regressions, the
 
 4. **Fail-Closed CI Aggregator Gate (`ci-gate`)**:
    - Status check aggregator job running `if: always()` in GitHub Actions.
-   - Explicitly checks results of all 6 jobs: `security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`.
+   - Explicitly checks results of all 7 upstream jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`, `gate3`; `8` total CI jobs including `ci-gate`).
    - Fails closed if any job failed or was skipped/cancelled, guaranteeing no code reaches `main` without 100% green security verification.
 
 5. **Plaintext Serial Elimination & Cutoff Hardening**:
@@ -763,7 +763,7 @@ To ensure rigorous defense-in-depth and prevent silent security regressions, the
 | **Contaminated Stock Reclamation** | Medium | Sender un-rejects recalled or rejected shipment | **QA Quarantine Gate**: Sender cannot self-reclaim. Only authorized `QA_ROLE` can call `clearRejected(id, evidenceHash)` with immutable event trail. |
 | **Phishing / Lookalike Domains**| Medium | Counterfeiter prints QR pointing to fake verify domain | **Direct POS App Ingestion & DNSSEC**: POS scanners bypass QR hostnames to query pre-configured APIs. Web portal secured via DNSSEC and TLS. |
 | **Gasless Relayer DoS** | Medium | Malicious client exhausts relayer native gas | **Tiered Daily Quotas**: Strict per-tenant and per-IP sub-limits, Upstash sliding-window rate limit, IPv6 /64 bucketing, and 0.001 ETH balance circuit breaker. |
-| **Silent Scanner Green Bypass (`THREAT-SCANNER-BYPASS`)** | Medium | CI security scanners misconfigured or silently exit 0 when rules are disabled or path-filtered, hiding active secrets or vulnerabilities | **Canary Positive Control & AST Hash Triage**: Gitleaks canary test plants synthetic secrets and verifies non-zero exit before scanning; Slither enforces exact 64-char hex SHA-256 AST fingerprints; fail-closed `ci-gate` aggregator enforces all 6 jobs succeed. |
+| **Silent Scanner Green Bypass (`THREAT-SCANNER-BYPASS`)** | Medium | CI security scanners misconfigured or silently exit 0 when rules are disabled or path-filtered, hiding active secrets or vulnerabilities | **Canary Positive Control & AST Hash Triage**: Gitleaks canary test plants synthetic secrets and verifies non-zero exit before scanning; Slither enforces exact 64-char hex SHA-256 AST fingerprints; fail-closed `ci-gate` aggregator enforces all 7 upstream jobs succeed. |
 | **Lockout Reset Signature Replay** | Low | Replay of manufacturer unlock signature in 10m window | **Atomic Single-Use Nonces**: Challenges bind `(unitId, RESET_SEAL, nonce, timestamp)`. Nonces consumed in `used_reset_nonces`. |
 | **Physical Pill Substitution** | Inherent | Counterfeiter opens authentic box, swaps pills, reseals | **Scratch-Off Tamper Seals**: Concealed 12-char Crockford secret destroyed upon initial unboxing; cannot be reconstructed once scratched. |
 

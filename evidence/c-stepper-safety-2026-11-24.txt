@@ -35,7 +35,7 @@ Key Invariant Enforced:
 --------------------------------------------------------------------
 Command: cd frontend && npx vitest run test/dispenseMachine.test.ts
 
- RUN  v5.0.5 /Users/ayon/Downloads/all projects/pharma-monorepo/frontend
+ RUN  v5.0.5 <repo>/frontend
 
  ✓ test/dispenseMachine.test.ts (35 tests) 77ms
    ✓ classifyError (2)

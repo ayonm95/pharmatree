@@ -1,0 +1,21 @@
+name = "pharmatree-uptime-monitor"
+main = "scripts/monitor-worker.mjs"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+TARGET = "https://pharmatree.vercel.app"
+# Optional: "ntfy" (default plain text) or "discord" (JSON { content })
+# ALERT_FORMAT = "ntfy"
+
+# Optional KV namespace for alert deduplication (1h cooldown) & RECOVERED notifications.
+# Provision with: npx wrangler kv namespace create STATE
+# [[kv_namespaces]]
+# binding = "STATE"
+# id = "<KV_NAMESPACE_ID>"
+
+# Required / optional Worker secrets (configure via `npx wrangler secret put <NAME>`):
+#   ALERT_WEBHOOK  - ntfy topic URL or Discord webhook URL
+#   HEARTBEAT_URL  - optional dead-man's-switch ping URL (e.g. Healthchecks.io)

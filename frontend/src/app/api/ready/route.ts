@@ -98,10 +98,11 @@ export async function GET(req: NextRequest) {
   };
   let pendingMigrations: string[] = [];
 
-  const timeoutMs = 2_000;
-  const deadlinePromise = new Promise<{ timeout: true }>((resolve) =>
-    setTimeout(() => resolve({ timeout: true }), timeoutMs)
-  );
+  const timeoutMs = 10_000;
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  const deadlinePromise = new Promise<{ timeout: true }>((resolve) => {
+    timeoutHandle = setTimeout(() => resolve({ timeout: true }), timeoutMs);
+  });
 
   const provider = getReadonlyProvider();
   const configuredChainId = Number(process.env.SEPOLIA_CHAIN_ID || 11155111);
@@ -157,7 +158,7 @@ export async function GET(req: NextRequest) {
   const dbProbe = (async () => {
     try {
       const t0 = Date.now();
-      const { neonPool, initDbSchema } = await import("@/lib/db");
+      const { neonPool } = await import("@/lib/db");
       if (!neonPool) {
         const env = getAppEnv();
         if (env === "production" || env === "staging") {
@@ -168,7 +169,7 @@ export async function GET(req: NextRequest) {
         return;
       }
 
-      await initDbSchema();
+      await neonPool.query("SELECT 1;");
 
       const migrationRes = await neonPool.query("SELECT name FROM schema_migrations;");
       const appliedMigrations = (migrationRes.rows || []).map((r: any) => String(r.name));
@@ -259,10 +260,16 @@ export async function GET(req: NextRequest) {
   })();
 
   // Execute all probes concurrently bounded by timeout
-  await Promise.race([
-    Promise.allSettled([rpcProbe, dbProbe, redisProbe, relayerProbe]),
-    deadlinePromise,
-  ]);
+  try {
+    await Promise.race([
+      Promise.allSettled([rpcProbe, dbProbe, redisProbe, relayerProbe]),
+      deadlinePromise,
+    ]);
+  } finally {
+    if (timeoutHandle !== undefined) {
+      clearTimeout(timeoutHandle);
+    }
+  }
 
   const allPassed =
     (checks.rpc === "ok" || checks.rpc === "warn") &&

@@ -489,4 +489,83 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     expect(json.pendingMigrations).toBeDefined();
     expect(json.details).toBeDefined();
   });
+
+  it("17. Cold-Start Tolerance: survives 3,000 ms Neon cold-start delay without 503 and never invokes initDbSchema()", async () => {
+    const t17 = Date.now() + 20_000;
+    vi.useFakeTimers();
+    vi.setSystemTime(t17);
+
+    try {
+      mockQuery.mockImplementation((sql: string) => {
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            if (sql.includes("schema_migrations")) {
+              resolve({
+                rows: [
+                  { name: "001_initial_schema.sql" },
+                  { name: "002_composite_key_seal_secrets.sql" },
+                  { name: "003_drop_serial_column_safe.sql" },
+                ],
+                rowCount: 3,
+              });
+            } else {
+              resolve({ rows: [{ "?column?": 1 }], rowCount: 1 });
+            }
+          }, 1_100);
+        });
+      });
+
+      const { GET } = await import("@/app/api/ready/route");
+      const req = new NextRequest("http://localhost:3000/api/ready", {
+        headers: { "x-ready-token": "test-secret-token-12345" },
+      });
+      const pendingRes = GET(req);
+      await vi.advanceTimersByTimeAsync(3_500);
+
+      const res = await pendingRes;
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.ready).toBe(true);
+      expect(json.checks.database).toBe("ok");
+      expect(mockInitDbSchema).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.setSystemTime(t17 + 20_000);
+    }
+  });
+
+  it("18. Lightweight Hot Path & Uncached 503: runs SELECT 1 + schema_migrations + seal_secrets without DDL and never caches 503", async () => {
+    vi.setSystemTime(Date.now() + 20_000);
+    const { GET } = await import("@/app/api/ready/route");
+
+    // 1. Verify lightweight read-only probe queries (zero DDL)
+    const okRes = await GET(
+      new NextRequest("http://localhost:3000/api/ready", {
+        headers: { "x-ready-token": "test-secret-token-12345" },
+      })
+    );
+    expect(okRes.status).toBe(200);
+    expect(mockInitDbSchema).not.toHaveBeenCalled();
+
+    const executedSql = mockQuery.mock.calls.map((c) => String(c[0]));
+    expect(executedSql).toContain("SELECT 1;");
+    expect(executedSql).toContain("SELECT name FROM schema_migrations;");
+    expect(executedSql).toContain("SELECT 1 FROM seal_secrets LIMIT 1;");
+    for (const sql of executedSql) {
+      expect(sql).not.toMatch(/CREATE\s+TABLE|ALTER\s+TABLE/i);
+    }
+
+    // 2. Verify 503 is uncached (Cache-Control: no-store) and next probe recovers immediately
+    vi.setSystemTime(Date.now() + 20_000);
+    mockQuery.mockRejectedValueOnce(new Error("Neon compute waking up"));
+    const failRes = await GET(new NextRequest("http://localhost:3000/api/ready"));
+    expect(failRes.status).toBe(503);
+    expect(failRes.headers.get("cache-control")).toBe("no-store");
+
+    const recoverRes = await GET(new NextRequest("http://localhost:3000/api/ready"));
+    expect(recoverRes.status).toBe(200);
+    const recoverJson = await recoverRes.json();
+    expect(recoverJson.ready).toBe(true);
+    expect(recoverJson.cached).toBe(false);
+  });
 });
