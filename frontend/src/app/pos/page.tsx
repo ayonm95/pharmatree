@@ -16,6 +16,7 @@ import {
   canStart,
   type DispenseEvent,
 } from "@/lib/pos/dispenseMachine";
+import { derivePosDisplayState } from "@/lib/pos/posDisplayState";
 import {
   playBeepSuccess,
   playSirenAlarm,
@@ -1246,33 +1247,14 @@ export default function VendorPosPage() {
     }
   }
 
-  const isInTransit =
-    Boolean(currentVerification?.unit) &&
-    (currentVerification?.blockReason === "IN_TRANSIT_PENDING_ACCEPTANCE" ||
-      currentVerification?.unit?.status === 1);
-
-  const isQuarantined =
-    Boolean(currentVerification?.unit) &&
-    (currentVerification?.blockReason === "REJECTED_QUARANTINE" ||
-      currentVerification?.reason === "REJECTED_TRANSIT" ||
-      currentVerification?.unit?.status === 3);
-
-  const isCounterfeitOrBad =
-    Boolean(currentVerification) &&
-    !currentVerification?.error &&
-    !isInTransit &&
-    !isQuarantined &&
-    (!currentVerification?.authentic ||
-      !currentVerification?.tiers?.tier2_unsold ||
-      currentVerification?.diversionDetected ||
-      currentVerification?.tiers?.tier4_integrity === false);
-
-  const canDispense =
-    Boolean(currentVerification?.canDispense ?? currentVerification?.dispensable) &&
-    !isCounterfeitOrBad &&
-    !isInTransit &&
-    !isQuarantined &&
-    Number(currentVerification?.unit?.status ?? 0) === 0;
+  const {
+    isInTransit,
+    isQuarantined,
+    isCounterfeitOrBad,
+    canDispense,
+    showDispenseReceipt,
+    showLockedNotice,
+  } = derivePosDisplayState(currentVerification, dispenseResult);
 
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
 
@@ -2516,86 +2498,87 @@ export default function VendorPosPage() {
                               ? "Verifying Dispense Safety (400ms delay)..."
                               : `Confirm & Mark ${dispenseQty} Unit(s) as Sold (Gasless)`}
                           </Button>
+                        </div>
+                      )}
 
-                          {/* Receipt */}
-                          {dispenseResult && (
-                            <div
-                              style={{
-                                marginTop: "var(--space-4)",
-                                backgroundColor: "var(--color-success-bg)",
-                                border: "1px solid var(--color-success-border)",
-                                borderRadius: "var(--radius-control)",
-                                padding: "var(--space-3)",
-                              }}
-                            >
-                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-success)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
-                                <CheckCircle2 size={16} /> Dispensing Confirmed On-Chain!
-                              </div>
-                              <p style={{ margin: "4px 0 8px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                                {dispenseResult.isFractional ? (
-                                  <>
-                                    Dispensed portion: <strong>{dispenseResult.dispensedQty}</strong> unit(s) (Child Unit #{dispenseResult.soldUnitId || "Created"}). Remaining parent stock: <strong>{dispenseResult.remainingQty}</strong> units.
-                                  </>
-                                ) : (
-                                  <>
-                                    Successfully sold {dispenseResult.dispensedQty} unit(s). Remaining stock: <strong>{dispenseResult.remainingQty}</strong>.
-                                  </>
-                                )}
-                              </p>
-                              <div style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap", marginTop: "var(--space-2)" }}>
-                                {dispenseResult.txHash && (
-                                  <a
-                                    href={`https://sepolia.etherscan.io/tx/${dispenseResult.txHash}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    style={{
-                                      color: "var(--color-primary)",
-                                      fontSize: "var(--text-xs)",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "4px",
-                                      textDecoration: "none",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    View Sepolia Etherscan Receipt <ExternalLink size={12} />
-                                  </a>
-                                )}
+                      {/* Receipt */}
+                      {showDispenseReceipt && dispenseResult && (
+                        <div
+                          data-testid="pos-dispense-receipt"
+                          style={{
+                            marginTop: "var(--space-4)",
+                            backgroundColor: "var(--color-success-bg)",
+                            border: "1px solid var(--color-success-border)",
+                            borderRadius: "var(--radius-control)",
+                            padding: "var(--space-3)",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-success)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                            <CheckCircle2 size={16} /> Dispensing Confirmed On-Chain!
+                          </div>
+                          <p style={{ margin: "4px 0 8px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                            {dispenseResult.isFractional ? (
+                              <>
+                                Dispensed portion: <strong>{dispenseResult.dispensedQty}</strong> unit(s) (Child Unit #{dispenseResult.soldUnitId || "Created"}). Remaining parent stock: <strong>{dispenseResult.remainingQty}</strong> units.
+                              </>
+                            ) : (
+                              <>
+                                Successfully sold {dispenseResult.dispensedQty} unit(s). Remaining stock: <strong>{dispenseResult.remainingQty}</strong>.
+                              </>
+                            )}
+                          </p>
+                          <div style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap", marginTop: "var(--space-2)" }}>
+                            {dispenseResult.txHash && (
+                              <a
+                                href={`https://sepolia.etherscan.io/tx/${dispenseResult.txHash}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  color: "var(--color-primary)",
+                                  fontSize: "var(--text-xs)",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  textDecoration: "none",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                View Sepolia Etherscan Receipt <ExternalLink size={12} />
+                              </a>
+                            )}
 
-                                {dispenseResult.soldUnitId && dispenseResult.isMined && (
-                                  <Link
-                                    href={
-                                      scannedGtin && scannedLot && dispenseResult.childSerial
-                                        ? buildGs1DigitalLink({
-                                            gtin: scannedGtin,
-                                            lot: scannedLot,
-                                            serial: dispenseResult.childSerial,
-                                            baseUrl: typeof window !== "undefined" ? window.location.origin : undefined,
-                                          })
-                                        : `/verify?unitId=${dispenseResult.soldUnitId}${dispenseResult.childSerial ? `&serial=${encodeURIComponent(dispenseResult.childSerial)}` : ""}`
-                                    }
-                                    target="_blank"
-                                    style={{
-                                      color: "var(--color-primary)",
-                                      fontSize: "var(--text-xs)",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "4px",
-                                      textDecoration: "none",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    View Patient QR Label (#{dispenseResult.soldUnitId}) <ExternalLink size={12} />
-                                  </Link>
-                                )}
-                              </div>
-                            </div>
-                          )}
+                            {dispenseResult.soldUnitId && dispenseResult.isMined && (
+                              <Link
+                                href={
+                                  scannedGtin && scannedLot && dispenseResult.childSerial
+                                    ? buildGs1DigitalLink({
+                                        gtin: scannedGtin,
+                                        lot: scannedLot,
+                                        serial: dispenseResult.childSerial,
+                                        baseUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+                                      })
+                                    : `/verify?unitId=${dispenseResult.soldUnitId}${dispenseResult.childSerial ? `&serial=${encodeURIComponent(dispenseResult.childSerial)}` : ""}`
+                                }
+                                target="_blank"
+                                style={{
+                                  color: "var(--color-primary)",
+                                  fontSize: "var(--text-xs)",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  textDecoration: "none",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                View Patient QR Label (#{dispenseResult.soldUnitId}) <ExternalLink size={12} />
+                              </Link>
+                            )}
+                          </div>
                         </div>
                       )}
 
                       {/* LOCKED DISPENSING NOTICES */}
-                      {!canDispense && currentVerification.unit && (
+                      {showLockedNotice && currentVerification.unit && (
                         <div style={{ marginTop: "var(--space-4)" }}>
                           {isInTransit ? (
                             <div

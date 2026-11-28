@@ -1,4 +1,4 @@
-<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=913 pr=850 vitest=757 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree ✚
 ### Pharmaceutical Supply Chain Provenance & Verification Engine
 
@@ -131,8 +131,8 @@ flowchart TD
 ### 🩺 Production Telemetry, External Monitoring & Build Optimization
 
 The production application provides real-time telemetry, automated external uptime probes, and build filtering across all tiers:
-- **Readiness Gate (`/api/ready`)**: Aggregates 5 core subsystems (`rpc`, `database`, `redis`, `relayer`, `env`) with 10s in-memory caching to prevent pool exhaustion. Unauthenticated requests receive clean boolean JSON `{ ready, status, commitSha }` with zero diagnostic leakage. Deep diagnostics (`checks`, `pendingMigrations`, `missingEnv`, `details`) are strictly gated behind `READY_TOKEN` (or `Authorization: Bearer <token>`).
-- **External Uptime Monitoring (`scripts/monitor-uptime.py` & `.github/workflows/uptime-monitor.yml`)**: Standalone dual-probe runner executed every 5 minutes:
+- **Readiness Gate (`/api/ready`)**: Aggregates 5 core subsystems (`rpc`, `database`, `redis`, `relayer`, `env`) using a `10,000 ms` probe deadline (above `db.ts`'s `8,000 ms` `connectionTimeoutMillis`), lightweight read-only DB checks (`SELECT 1;`, `schema_migrations`, `seal_secrets` — `initDbSchema()` DDL decoupled from the readiness hot path), `pool.on("error", ...)` idle listener in `db.ts`, and 10s in-memory caching for positive `200 ready` responses (`503 not_ready` responses are never cached and return `Cache-Control: no-store`). Unauthenticated requests receive clean boolean JSON `{ ready, status, commitSha }` with zero diagnostic leakage; deep diagnostics (`checks`, `pendingMigrations`, `missingEnv`, `details`) are strictly gated behind `READY_TOKEN` (or `Authorization: Bearer <token>`).
+- **External Uptime Monitoring (`scripts/monitor-uptime.py`, `.github/workflows/uptime-monitor.yml`, & `scripts/monitor-worker.mjs`)**: `.github/workflows/uptime-monitor.yml` runs on a `*/5 * * * *` cron schedule (though GitHub Actions cron experienced a 98.8% drop rate over 6 days, 21 runs vs. ~1,728 expected). `scripts/monitor-worker.mjs` (`11/11` `node --test` cases passing) and `wrangler.toml` (`crons = ["*/5 * * * *"]`) are committed in-repo and pending operator deployment to Cloudflare Workers with `STATE` KV, `ALERT_WEBHOOK`, and `HEARTBEAT_URL`; GitHub cron remains at `*/5 * * * *` until Cloudflare deployment is verified live. Dual probes cover:
   1. *Probe 1*: `GET /api/ready` asserting HTTP 200 and `"ready": true`, with an automatic 1-retry 5-second backoff to absorb transient Neon serverless cold starts.
   2. *Probe 2*: `POST /api/pos/sell` with empty body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`), instantly alerting on HTTP 503 (`SPONSORED_SALES_DISABLED` / `RATE_LIMIT_SERVICE_UNAVAILABLE`) or HTTP 500.
 - **Vercel Cloud Deployment Pipeline**: Operates using native zero-config Next.js framework detection. Build filtering can optionally be configured via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo configuration, using the reference script `scripts/vercel-ignore.sh` to test application paths (`frontend/`, `database/`, `package.json`, `package-lock.json`).
@@ -238,22 +238,22 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (747 tests across 39 test files; 743 passing + 4 skipped when no DB)
+# Run fast standard frontend test suite (757 tests across 40 test files; 753 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (840 tests: 93 Hardhat + 747 Vitest across 39 test files; 100% green in CI)
+# Run full monorepo PR deterministic test suite (850 tests: 93 Hardhat + 757 Vitest across 40 test files; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 903 total monorepo automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 913 total monorepo automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)
 cd backend && npx ts-node scripts/challenger2-sepolia-oracle.ts
 
-# Run Gate 3 real headless Chrome browser CLS, Axe & Lighthouse verification
+# Run Gate 3 Playwright Chromium browser CLS, Axe & Lighthouse verification
 npm run test:gate3
 
 # Run linter and type-checking
@@ -265,19 +265,19 @@ npm run build
 
 ### 🎨 Gate 3 Real Browser CLS, Axe & Lighthouse Verification (`npm run test:gate3`)
 
-The repository features an automated live headless Google Chrome verification runner (`scripts/verify-gate3-browser.mjs`) that boots the production Next.js server (`http://127.0.0.1:3000`), launches Playwright Chromium, and executes comprehensive UI and accessibility audits:
+The repository features an automated live Playwright Chromium (`159.0.8154.6`) verification runner (`scripts/verify-gate3-browser.mjs`) that boots the production Next.js server (`http://127.0.0.1:3000`), launches Playwright Chromium, and executes comprehensive UI and accessibility audits:
 - **Real Cumulative Layout Shift (CLS)**: Measured via real `PerformanceObserver` across initial page load on all routes and during interactive POS inspection (observing skeleton-to-content layout transitions). Verified results:
-  - Maximum Initial Load CLS: **0.000327** ($\le 0.10$ threshold).
+  - Maximum Initial Load CLS: **0.000653** ($\le 0.10$ threshold, measured on `/verify`).
   - POS Inspection Non-Input CLS: **0.000083** ($\le 0.014$ threshold).
-- **Axe Accessibility Audit**: Automated scan via `axe-core` across all audited routes (`/`, `/pos`, `/admin`, `/inventory`, `/verify`, and `/analytics` 404 handler). Verified: **0 critical Axe accessibility violations**.
+- **Axe Accessibility Audit**: Automated scan via `axe-core` across all audited routes (`/`, `/pos`, `/admin`, `/inventory`, `/verify`, and `/analytics` 404 handler). Verified: **0 critical and 0 serious Axe accessibility violations**.
 - **Lighthouse CLI Audits**: Evaluates Core Web Vitals, Performance, Accessibility, Best Practices, and SEO. Verified: Accessibility scores between **95 and 100** across all valid routes.
-- **Evidence Artifact**: Verbatim headless Chrome logs and metrics recorded in `evidence/e-gate3-metrics-2026-11-24.txt`.
+- **Evidence Artifact**: Verbatim Playwright Chromium logs and metrics recorded in `evidence/e-gate3-metrics-2026-11-24.txt` and `evidence/gate3-report-2026-11-24b.json`.
 
 ### 🔒 CI Security Gates & Automated Triage Gatekeepers
 
 - **Slither Static Analysis & AST Fingerprint Triage**: Analyzes Solidity smart contracts with Slither v0.11.6 across 102 vulnerability detectors. All 7 Medium findings are triaged using exact 64-character lowercase hex SHA-256 AST fingerprints in `backend/slither-triage.json` and validated by `scripts/check-slither-triage.py`. Any AST alteration or regression immediately fails CI.
 - **Gitleaks CI Secret Scanning & Canary Positive Control**: Runs Gitleaks in CI with a dedicated canary test step in `.github/workflows/ci.yml` that plants synthetic credentials, asserts non-zero exit code as an active positive control, restores pristine git state, and performs a full-history scan across all 267+ commits with zero leaks detected.
-- **Fail-Closed CI Aggregator Gate (`ci-gate`) & Branch Protection**: Status check aggregator job requiring all 6 security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`) to pass before permitting branch merge. Both remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`) enforce strict branch protection on `main` with `enforce_admins: true` and required status check `"CI Security & Test Gate"`. Direct pushes to `main` are strictly blocked, requiring Pull Requests for all changes.
+- **Fail-Closed CI Aggregator Gate (`ci-gate`) & Branch Protection**: Status check aggregator job requiring all 7 upstream security and test jobs (`security-gitleaks`, `security-semgrep`, `security-slither`, `test-contracts`, `test-frontend`, `test-postgres`, `gate3`; `8` total CI jobs including `ci-gate`) to pass before permitting branch merge. Both remotes (`ayonm95/Pharma` and `ayonm95/pharmatree`) enforce strict branch protection on `main` with `enforce_admins: true` and required status check `"CI Security & Test Gate"`. Direct pushes to `main` are strictly blocked, requiring Pull Requests for all changes.
 - **Plaintext Serial Elimination**: Zero unhashed cleartext packaging serials stored in the database schema (serial column removal managed via versioned migration `database/migrations/003_drop_serial_column_safe.sql` executed by `npm run db:migrate`; destructive runtime DDL eliminated from `initDbSchema()`); demo test fixtures relocated to `frontend/test/fixtures/demo-fixtures.json` outside the Next.js runtime bundle; and plaintext serials masked in `GET /api/units` (`[PROTECTED]`).
 - **Server-Only Cutoff Hardening**: Dynamic legacy cutoff configuration (`legacyBareHashMaxUnitId: 14` in `backend/deployments/sepolia.json` and `frontend/src/lib/server/cutoffConfig.ts`) with hard runtime boot assertion `<= 14`, ensuring bare UTF-8 hash fallback is strictly prohibited for units > 14.
 
