@@ -866,7 +866,7 @@ describe("Tier 2: Boundary & Corner Cases (Features 1 - 25, 125 Tests)", () => {
 
     it("TEST_F20_T2_05: Vitest Test File Count Invariant", () => {
       const text = fs.readFileSync(path.join(REPO_ROOT, "AGENTS.md"), "utf-8");
-      expect(text).toContain("across 37 test files");
+      expect(text).toContain("across 40 test files");
     });
   });
 

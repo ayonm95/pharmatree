@@ -21,21 +21,27 @@ export function initializeDatabasePool(url?: string): AnyPgPool | null {
     return null;
   }
   try {
-    if (connStr.includes("neon.tech")) {
-      return new NeonPool({
-        connectionString: connStr,
-        max: 2,
-        connectionTimeoutMillis: 8000,
-        idleTimeoutMillis: 10000,
-      });
-    } else {
-      return new PgPool({
-        connectionString: connStr,
-        max: 10,
-        connectionTimeoutMillis: 8000,
-        idleTimeoutMillis: 10000,
+    const pool = connStr.includes("neon.tech")
+      ? new NeonPool({
+          connectionString: connStr,
+          max: 2,
+          connectionTimeoutMillis: 8000,
+          idleTimeoutMillis: 10000,
+        })
+      : new PgPool({
+          connectionString: connStr,
+          max: 10,
+          connectionTimeoutMillis: 8000,
+          idleTimeoutMillis: 10000,
+        });
+
+    if (typeof pool.on === "function") {
+      pool.on("error", (err: unknown) => {
+        console.error("[Database] Idle pool client error:", err);
       });
     }
+
+    return pool;
   } catch (err) {
     console.warn("[Database] Database driver initialization failed:", err);
     if (process.env.NODE_ENV === "production") {

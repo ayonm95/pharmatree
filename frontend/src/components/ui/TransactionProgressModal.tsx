@@ -224,7 +224,7 @@ export function TransactionProgressModal({
                 }}
               >
                 {isUnknown
-                  ? "Outcome uncertain — connection was interrupted or server responded with 5xx"
+                  ? "Outcome uncertain — request timed out, connection dropped, or server returned an ambiguous status (409/5xx)"
                   : isError
                   ? "Blockchain settlement or inventory lock failed"
                   : isComplete

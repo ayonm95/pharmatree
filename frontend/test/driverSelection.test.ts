@@ -55,4 +55,26 @@ describe("Milestone M2: Database Driver Selection (initializeDatabasePool)", () 
       if (origPostgres !== undefined) process.env.POSTGRES_URL = origPostgres;
     }
   });
+
+  it("attaches an idle error listener to NeonPool and handles error events safely", () => {
+    const neonUrl = "postgresql://user:pass@ep-cool-123456.us-east-2.aws.neon.tech/neondb?sslmode=require";
+    const pool = initializeDatabasePool(neonUrl);
+
+    expect(pool).not.toBeNull();
+    poolsToClose.push(pool);
+
+    expect(pool.listenerCount("error")).toBeGreaterThanOrEqual(1);
+    expect(() => pool.emit("error", new Error("Simulated idle Neon disconnect"))).not.toThrow();
+  });
+
+  it("attaches an idle error listener to PgPool and handles error events safely", () => {
+    const localUrl = "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test";
+    const pool = initializeDatabasePool(localUrl);
+
+    expect(pool).not.toBeNull();
+    poolsToClose.push(pool);
+
+    expect(pool.listenerCount("error")).toBeGreaterThanOrEqual(1);
+    expect(() => pool.emit("error", new Error("Simulated idle PgPool disconnect"))).not.toThrow();
+  });
 });

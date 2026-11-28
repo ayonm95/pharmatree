@@ -1,4 +1,4 @@
-<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=913 pr=850 vitest=757 hardhat=93 oracle=63 markup=283 -->
 # Progress Tracker — PharmaTree Monorepo
 
 > **Canonical Verification Master**: For exhaustive 5-gate hardening matrices, 4-column verification logs, and chronological audits, see **[PROGRESS_TRACKER.md](PROGRESS_TRACKER.md)**.
@@ -10,10 +10,10 @@
 - **Live Production URL**: `https://pharmatree.vercel.app` (Sepolia testnet prototype)
 - **Production Deployment Status**: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
 - **Author Identity**: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship)
-- **Total Automated Tests**: **903 total automated tests** = **620 behavioural tests** (464 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (899 passing | 4 skipped without local DB; 903 passing in CI with `postgres:16`)
+- **Total Automated Tests**: **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (909 passing | 4 skipped without local DB; 913 passing in CI with `postgres:16`)
   - **Hardhat Smart Contract & Invariant Tests**: 93 passing across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes)
-  - **Vitest Frontend PR Deterministic Tests**: 747 tests across 39 test files (464 behavioural tests + 283 markup checks in `frontend/test/markup/`; 743 passing | 4 skipped without live DB; all 747 passing in CI with `postgres:16` container)
-  - **Monorepo PR Deterministic Suite Total**: 840 passing (93 Hardhat + 747 Vitest in CI; 100% green)
+  - **Vitest Frontend PR Deterministic Tests**: 757 tests across 40 test files (474 behavioural tests + 283 markup checks in `frontend/test/markup/`; 753 passing | 4 skipped without live DB; all 757 passing in CI with `postgres:16` container)
+  - **Monorepo PR Deterministic Suite Total**: 850 passing (93 Hardhat + 757 Vitest in CI; 100% green)
   - **Nightly Sepolia Oracle Suite**: 63 passing (live Sepolia on-chain assertions in `adversarialSepoliaOracleChallenger2.test.ts`)
 
 ---
@@ -49,8 +49,8 @@
 
 - [x] **Milestone M5: Documentation Reconciliation & CI Anti-Drift Gate** *(Completed Nov 18, 2026)*
   - [x] Implemented `scripts/check-doc-counts.mjs` validating HTML test-counts markers across README, PROJECT_DOCUMENTATION, PROGRESS_TRACKER, and PROGRESS against Vitest JSON report.
-  - [x] Embedded `<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->` into all 4 documentation files.
-  - [x] Reconciled all test counts to 843 total tests = 560 behavioural tests (404 Vitest + 93 Hardhat + 63 Sepolia Oracle) + 283 markup checks in `frontend/test/markup/`.
+  - [x] Embedded canonical `test-counts` marker into all 4 documentation files (initially `total=843`, updated to `total=913`). <!-- history -->
+  - [x] Reconciled all test counts to 843 total tests = 560 behavioural tests (404 Vitest + 93 Hardhat + 63 Sepolia Oracle) + 283 markup checks in `frontend/test/markup/`. <!-- history -->
   - [x] Wired `check-doc-counts.mjs` into `.github/workflows/ci.yml` `test-frontend` job with anti-drift gate.
 
 - [x] **Milestone M6: Safety-Critical UI, A11y Audio Alerts, Lockout Timer & UX Transitions** *(Completed Nov 18, 2026)*
@@ -66,37 +66,43 @@
 
 - [x] **Milestone M6 Hardening & Verification: Blocks B1, A, C, D, E, and F** *(Completed Nov 24, 2026)*
   - [x] **Block B1: Six-Day Health History & Cadence Review** *(Completed Nov 24, 2026)*: Audited 6-day execution history (Nov 18 - Nov 24, 2026) of `uptime-monitor.yml` and `oracle-nightly.yml` across `ayonm95/Pharma` and `ayonm95/pharmatree`. Documented GitHub Actions cron scheduler degradation (21 observed runs vs. 1,728 nominal, average interval gap 7.1h, 98.78% drop rate) and 100% pass rate (6/6) on nightly Sepolia oracle suite. Documented alert issue lifecycle: Pharma Issues #19 (closed), #20 (closed), #21 (open) and pharmatree Issue #18 (open), recording fail-closed POS alerts during transient database connection drops (`evidence/b1-health-history-2026-11-24.txt`).
-  - [x] **Block A: Truthful Test Classification & Anti-Drift Audit** *(Completed Nov 24, 2026)*: Executed Vitest test suite audit via `scripts/audit-tests.mjs`, classifying all 687 Vitest tests across 37 files into 404 genuine behavioural tests and 283 loop-generated repetitive markup checks (41.2% in `frontend/test/markup/`). Standardized truthful headline: *"404 behavioural Vitest tests + 283 markup checks"* and marker `<!-- test-counts: total=903 pr=840 vitest=747 hardhat=93 oracle=63 markup=283 -->`. Enforced CI anti-drift check via `node scripts/check-doc-counts.mjs` and capped markup share at 45% in CI workflow (`evidence/a-audit-tests-2026-11-24.txt`).
-  - [x] **Block C: Stepper Safety & Dispense Machine State Machine** *(Completed Nov 24, 2026)*: Conducted comprehensive audit of all `setTimeout` and `setInterval` calls in `frontend/src/app/pos/page.tsx` and `TransactionProgressModal.tsx`. Proved that cosmetic timers only advance steps 1 -> 2 -> 3 and NEVER reach step 4 or confirm sales. Implemented formal deterministic `dispenseMachine` in `frontend/src/lib/pos/dispenseMachine.ts` and 35/35 passing Vitest tests in `frontend/test/dispenseMachine.test.ts`. Proved that only authoritative `SERVER_OK` confirms sales, and any 5xx or client timeout fails closed to `unknown` state, locking out re-dispense to prevent double sales (`evidence/c-stepper-safety-2026-11-24.txt`).
+  - [x] **Block A: Truthful Test Classification & Anti-Drift Audit** *(Completed Nov 24, 2026)*: Executed Vitest test suite audit via `scripts/audit-tests.mjs`, classifying the Nov 24 baseline of 687 Vitest tests across 37 files into 404 genuine behavioural tests and 283 loop-generated repetitive markup checks (41.2% in `frontend/test/markup/`), subsequently expanded to 757 Vitest tests (40 files) with CI markup share ratchet `--max-markup-share 0.39` (39%). Standardized truthful headline and canonical `test-counts` marker, enforced via `node scripts/check-doc-counts.mjs` (`evidence/a-audit-tests-2026-11-24.txt`). <!-- history -->
+  - [x] **Block C: Stepper Safety & Dispense Machine State Machine** *(Completed Nov 24, 2026; expanded Nov 26, 2026)*: Conducted comprehensive audit of all `setTimeout` and `setInterval` calls in `frontend/src/app/pos/page.tsx` and `TransactionProgressModal.tsx`. Proved that cosmetic timers only advance steps 1 -> 2 -> 3 and NEVER reach step 4 or confirm sales. Implemented formal deterministic `dispenseMachine` in `frontend/src/lib/pos/dispenseMachine.ts` (41/41 passing Vitest tests in `frontend/test/dispenseMachine.test.ts` including `outcome: "not_executed"`). Proved that only authoritative `SERVER_OK` confirms sales, and any 5xx, ambiguous `409`, or client timeout fails closed to `unknown` state, locking out re-dispense to prevent double sales (`evidence/c-stepper-safety-2026-11-24.txt`).
   - [x] **Block D: Alert & Governance Proofs Verification** *(Completed Nov 24, 2026)*: Verified `scripts/monitor-uptime.py` with negative controls against simulated HTTP 500 outage and unreachable port (verifying exit code 1 and fail-closed POS alert). Audited GitHub Actions uptime alert issues (#21 on Pharma, #18 on pharmatree) and branch protection rulesets on both remotes (`evidence/d-governance-proofs-2026-11-24.txt`).
-  - [x] **Block E: Gate 3 Real Headless Chrome Browser, CLS & Axe Verification** *(Completed Nov 24, 2026)*: Created `scripts/verify-gate3-browser.mjs` and added `"test:gate3"` script in `package.json`. Executed live headless Google Chrome audit against production Next.js build: verified 0 critical Axe violations across all routes, Lighthouse accessibility scores 95-100, maximum initial load CLS of 0.000327 (<= 0.10 threshold), and interactive POS inspection skeleton-to-content layout shift of 0.000083 (<= 0.014 threshold) (`evidence/e-gate3-metrics-2026-11-24.txt`).
+  - [x] **Block E: Gate 3 Real Playwright Browser, CLS & Axe Verification** *(Completed Nov 24, 2026; CI-gated Nov 26, 2026)*: Created `scripts/verify-gate3-browser.mjs` and added `"test:gate3"` script in `package.json` + `gate3` CI job. Executed live Playwright Chromium `159.0.8154.6` audit against production Next.js build: verified 0 critical and 0 serious Axe violations across all routes, Lighthouse accessibility scores 95-100, maximum initial load CLS of 0.000653 (<= 0.10 threshold, on `/verify`), and interactive POS inspection skeleton-to-content layout shift of 0.000083 (<= 0.014 threshold) (`evidence/e-gate3-metrics-2026-11-24.txt`, `evidence/gate3-report-2026-11-24b.json`).
   - [x] **Block F: Final Documentation, Evidence Index & Dual-Remote Parity** *(Completed Nov 24, 2026)*: Compiled `evidence/INDEX-2026-11-24.txt` indexing all 5 evidence files with SHA256 checksums, line counts, and summaries. Updated master documentation (`README.md`, `PROJECT_DOCUMENTATION.md`, `PROGRESS_TRACKER.md`, `PROGRESS.md`) with zero doc-count drift. Verified dual-remote fast-forward parity between `origin` and `public-repo`.
+
+- [x] **Milestone M-Fix1: POS Full-Pack Receipt UI, `/api/ready` Cold-Start Fix, `wrangler.toml` & Docs Reconciliation** *(Completed Nov 28, 2026)*
+  - [x] Extracted `derivePosDisplayState` (`frontend/src/lib/pos/posDisplayState.ts`), hoisted `{showDispenseReceipt && dispenseResult && ...}` outside `{canDispense && ...}` in `pos/page.tsx`, guarded `isCounterfeitOrBad` and `LOCKED DISPENSING NOTICES` with `!dispenseResult`, and generalized `TransactionProgressModal.tsx:227` unknown-state subtitle (`409/5xx` & timeout) with 6 regression tests in `frontend/test/posFullPackAndModal.test.ts`.
+  - [x] Raised `/api/ready` probe deadline from `2_000 ms` to `10_000 ms` (above `db.ts`'s `8_000 ms` `connectionTimeoutMillis`) with `finally` timer cleanup, decoupled `initDbSchema()` DDL from the readiness hot path (`SELECT 1;` + `schema_migrations` + `seal_secrets`), and attached `pool.on("error", ...)` in `frontend/src/lib/db.ts` (covered by new tests in `readinessGate.test.ts` and `driverSelection.test.ts`).
+  - [x] Added root `wrangler.toml` for `scripts/monitor-worker.mjs` (`crons = ["*/5 * * * *"]`), keeping `.github/workflows/uptime-monitor.yml` at `*/5 * * * *` until operator Cloudflare deployment is verified.
+  - [x] Redacted leaked host-local home paths (`<repo>`, `<upstream-files>`) from `evidence/c-stepper-safety-2026-11-24.txt` & `evidence/sale-flow-audit-2026-11-24b.txt`, updated `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`, and reconciled all doc counts & metrics (`913` total / `850` PR / `757` Vitest across `40` files / `283` markup = `37.4%`).
 
 ---
 
 ## Upcoming Tasks & Pending Backlog ([ ])
 - [x] Gate 3 Reproducible Browser CLS, Axe Accessibility & Lighthouse Verification *(CI-gated via `gate3` job and `npm run test:gate3`)*
-- [ ] Deploy Cloudflare Worker external uptime probe (`scripts/monitor-worker.mjs`, 11/11 tests passing) + Healthchecks.io ping in Cloudflare Dashboard (GitHub cron `uptime-monitor.yml` demoted to daily/manual smoke).
-- [ ] Run authenticated live Sepolia sale on production with sandbox tenant key (Block 1.4 local/auth & Block 1.5 Playwright failure injection 7/7 completed).
+- [ ] Deploy Cloudflare Worker external uptime probe (`scripts/monitor-worker.mjs`, 11/11 tests passing, + root `wrangler.toml` committed in-repo) and configure `STATE` KV / `ALERT_WEBHOOK` / `HEARTBEAT_URL` secrets in Cloudflare Dashboard (`.github/workflows/uptime-monitor.yml` remains on `*/5 * * * *` cron until Cloudflare deployment is verified live).
+- [ ] Run authenticated live Sepolia sale on production with sandbox tenant key `POS_TENANT_KEY` (Block 1.4 unauthenticated 401 rejections & Block 1.5 mocked Playwright failure injection 7/7 completed; authenticated live Sepolia `verify -> sell -> verify` + `409` replay pending production `POS_TENANT_KEY`).
 - [ ] Contract v3 On-Chain Deployment on Sepolia (when on-chain administrative reassignment timelock updates are deployed).
 - [ ] Safe multisig signer #1 hardware key migration prior to mainnet production cutover.
 
 ---
 
 ## Verified Test Matrix & Quality Gates
-- **Total Tests Passing**: **903 total automated tests** = **620 behavioural tests** (464 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (899 passing | 4 skipped without local DB; 903 passing in CI with `postgres:16`)
+- **Total Tests Passing**: **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (909 passing | 4 skipped without local DB; 913 passing in CI with `postgres:16`)
   - Hardhat Smart Contract Suites: 93 / 93
-  - Vitest Frontend PR Deterministic Suites: 747 tests across 39 test files (464 behavioural + 283 markup checks; 743 passing / 4 skipped without DATABASE_URL; all 747 passing in CI test-postgres)
+  - Vitest Frontend PR Deterministic Suites: 757 tests across 40 test files (474 behavioural + 283 markup checks; 753 passing / 4 skipped without DATABASE_URL; all 757 passing in CI test-postgres)
   - Nightly Sepolia Oracle Suite: 63 / 63
 - **Turbopack Production Build**: 17 static page worker targets (19 application routes) compiled cleanly with 0 errors.
 - **ESLint**: 0 errors, 0 warnings across monorepo workspaces.
-- **Security Scanners & Gate**: Slither (PASS, 7 triaged with 64-char hex IDs), Gitleaks (PASS, canary verified, 0 leaks), Semgrep (PASS, 0 untriaged), `ci-gate` (PASS, aggregating all 6 upstream jobs).
+- **Security Scanners & Gate**: Slither (PASS, 7 triaged with 64-char hex IDs), Gitleaks (PASS, canary verified, 0 leaks), Semgrep (PASS, 0 untriaged), `ci-gate` (PASS, aggregating all 7 upstream jobs; 8 total CI jobs including `ci-gate`).
 
 ---
 
 ## Active Blockers & Operational Notes
 1. *Production Deployment Status*: Last live verification: 2026-11-26, see `evidence/smoke-2026-11-24b.txt`.
-2. *Production Database Status*: Migration 003 (`003_drop_serial_column_safe.sql`) applied on live Neon DB with zero data loss across 14 units; `connectionTimeoutMillis` raised to 8000ms and negative readiness caching removed in `/api/ready` (`evidence/block4-monitor-and-db-2026-11-24b.txt`).
+2. *Production Database Status*: Migration 003 (`003_drop_serial_column_safe.sql`) applied on live Neon DB with zero data loss across 14 units; `connectionTimeoutMillis` raised to 8000ms, `/api/ready` cold-start deadline raised to `10,000ms`, `initDbSchema()` DDL decoupled from `/api/ready` hot path, negative `503` caching removed (`Cache-Control: no-store`), and `pool.on("error", ...)` listener attached in `db.ts`.
 3. *Vercel KV / Upstash Redis Status*: Fully operational on live Vercel production. `/api/ready` reports `ready: true` and `redis: "ok"`. Strict 5/5 production smoke checks pass and 35-request rate-limiting burst empirically verified (HTTP 429 triggered after 31 requests, saved in `evidence/rate-limit-burst-raw.json`).
 4. *Safe Signers*: All three signers (`0x6537...1537`, `0xe88a...540B`, `0x1589...93A3`) are developer-operated Sepolia testnet prototype accounts for on-chain 2-of-3 multisig verification.
 5. *Safe Rollback Playbook*: Detail Neon Point-in-Time Restore (PITR) or a fresh pre-migration branch snapshot taken immediately prior to migration 003 to protect sales and security nonces.
