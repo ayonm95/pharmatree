@@ -259,7 +259,7 @@ npm run test:gate3
 # Run linter and type-checking
 npm run lint
 
-# Run production Next.js 16.4.6 Turbopack build (19 routes: 17 static page worker targets)
+# Run production Next.js 16.4.6 Turbopack build (16/16 static pages, 20 routes)
 npm run build
 ```
 
