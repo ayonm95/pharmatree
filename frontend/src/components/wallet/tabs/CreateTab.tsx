@@ -11,7 +11,13 @@ interface CreateTabProps {
   role: { manufacturer: boolean; handler: boolean };
   isAdmin: boolean;
   loading: boolean;
-  onCreateMedicine: (name: string, quantity: string) => Promise<void>;
+  onCreateMedicine: (
+    name: string,
+    quantity: string,
+    gtin?: string,
+    lot?: string,
+    verificationPolicy?: "standard" | "high_risk"
+  ) => Promise<void>;
   onConnectWallet: () => void;
 }
 
@@ -32,13 +38,14 @@ export function CreateTab({
 }: CreateTabProps) {
   const [name, setName] = useState("Paracetamol");
   const [quantity, setQuantity] = useState("100");
+  const [verificationPolicy, setVerificationPolicy] = useState<"standard" | "high_risk">("standard");
 
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreate || loading) return;
-    void onCreateMedicine(name, quantity);
+    void onCreateMedicine(name, quantity, undefined, undefined, verificationPolicy);
   };
 
   if (!account) {
@@ -157,6 +164,53 @@ export function CreateTab({
                   fontVariantNumeric: "tabular-nums",
                 }}
               />
+            </div>
+          </div>
+
+          {/* Verification policy selector before selling */}
+          <div>
+            <span style={{ display: "block", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-main)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "var(--space-2)" }}>
+              POS Verification Policy Before Selling
+            </span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--space-2)" }}>
+              <button
+                type="button"
+                onClick={() => setVerificationPolicy("standard")}
+                style={{
+                  textAlign: "left",
+                  padding: "var(--space-3)",
+                  borderRadius: "var(--radius-control)",
+                  border: verificationPolicy === "standard" ? "2px solid var(--color-primary)" : "1px solid var(--color-border-default)",
+                  backgroundColor: verificationPolicy === "standard" ? "var(--color-primary-subtle)" : "var(--color-bg-surface)",
+                  cursor: "pointer",
+                }}
+              >
+                <div style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: verificationPolicy === "standard" ? "var(--color-primary)" : "var(--color-text-main)" }}>
+                  Standard (Serial Optional)
+                </div>
+                <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px" }}>
+                  Custodian can dispense via on-chain custody without mandatory serial scan.
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVerificationPolicy("high_risk")}
+                style={{
+                  textAlign: "left",
+                  padding: "var(--space-3)",
+                  borderRadius: "var(--radius-control)",
+                  border: verificationPolicy === "high_risk" ? "2px solid var(--color-primary)" : "1px solid var(--color-border-default)",
+                  backgroundColor: verificationPolicy === "high_risk" ? "var(--color-primary-subtle)" : "var(--color-bg-surface)",
+                  cursor: "pointer",
+                }}
+              >
+                <div style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: verificationPolicy === "high_risk" ? "var(--color-primary)" : "var(--color-text-main)" }}>
+                  High-Risk (Strict Barcode / Serial)
+                </div>
+                <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px" }}>
+                  Enforces physical GS1 barcode &amp; PT1 serial verification before POS sale.
+                </div>
+              </button>
             </div>
           </div>
 

@@ -18,7 +18,7 @@ import { CopyableHash } from "@/components/ui/CopyableHash";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatAddress, formatDate } from "@/lib/format";
 import { playBeepSuccess, playSirenAlarm } from "@/lib/audio-alerts";
-import { getKnownSerial, saveKnownSerial } from "@/lib/clientUnits";
+import { getKnownSerial, getKnownUnitData, getAllKnownSerials, saveKnownSerial } from "@/lib/clientUnits";
 import {
   AlertTriangle,
   XCircle,
@@ -388,12 +388,23 @@ function VerifyContent() {
       setInputUnitId(id);
       setActiveUnitId(id);
     } else if (serial) {
+      const normalized = normalizeSerial(serial);
+      const localMatch =
+        typeof window !== "undefined"
+          ? Object.values(getAllKnownSerials()).find((entry) => normalizeSerial(entry.serial) === normalized)
+          : undefined;
+      if (localMatch && (!gtin || !lot)) {
+        setInputUnitId(String(localMatch.unitId));
+        setActiveUnitId(String(localMatch.unitId));
+        return;
+      }
+
       const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, readonlyProvider);
       let sHash: string;
       if (gtin && lot) {
         sHash = computeSerialHash(gtin, lot, serial);
       } else {
-        sHash = ethers.keccak256(ethers.toUtf8Bytes(normalizeSerial(serial)));
+        sHash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
       }
       contract.unitBySerialHash(sHash)
         .then((uId: bigint) => {
@@ -460,8 +471,11 @@ function VerifyContent() {
         const onChainSerialHash = detail[9] ? String(detail[9]) : undefined;
         const onChainExpiry = detail[10] ? Number(detail[10]) : 0;
         const serialParam = searchParams.get("serial");
-        const localSerial = typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null;
+        const knownData = typeof window !== "undefined" ? getKnownUnitData(activeUnitId) : null;
+        const localSerial = knownData?.serial || (typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null);
         const effectiveSerial = serialParam !== null ? serialParam : (localSerial || "");
+        const effectiveGtin = searchParams.get("gtin") || knownData?.gtin || "";
+        const effectiveLot = searchParams.get("lot") || knownData?.lot || "";
 
         // Uniform anti-enumeration defense & inspection mode:
         let packagingSerialVerified = false;
@@ -474,9 +488,7 @@ function VerifyContent() {
         ) {
           const rawSerial = typeof effectiveSerial === "string" ? effectiveSerial.trim() : "";
           const normalized = normalizeSerial(rawSerial);
-          const gtinParam = searchParams.get("gtin") || "";
-          const lotParam = searchParams.get("lot") || "";
-          const domainHash = gtinParam && lotParam ? computeSerialHash(gtinParam, lotParam, rawSerial) : null;
+          const domainHash = effectiveGtin && effectiveLot ? computeSerialHash(effectiveGtin, effectiveLot, rawSerial) : null;
           const bareHash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
           const bareRawHash = ethers.keccak256(ethers.toUtf8Bytes(rawSerial));
 
@@ -576,6 +588,8 @@ function VerifyContent() {
             body: JSON.stringify({
               unitId: Number(activeUnitId),
               serial: effectiveSerial,
+              gtin: effectiveGtin || undefined,
+              lot: effectiveLot || undefined,
               audience: "consumer",
             }),
           });
@@ -818,7 +832,15 @@ function VerifyContent() {
     if (cleanId && !isNaN(Number(cleanId))) {
       const cleanSerial = inputSerial.trim();
       if (cleanSerial && typeof window !== "undefined") {
-        saveKnownSerial(Number(cleanId), cleanSerial);
+        const existing = getKnownUnitData(cleanId);
+        saveKnownSerial(
+          Number(cleanId),
+          cleanSerial,
+          existing?.name,
+          existing?.serialHash,
+          existing?.gtin,
+          existing?.lot
+        );
       }
       try {
         const url = new URL(window.location.href);
@@ -840,8 +862,11 @@ function VerifyContent() {
     setSealVerifying(true);
     setSealMessage(null);
     try {
-      const localSerial = typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null;
+      const knownData = typeof window !== "undefined" ? getKnownUnitData(activeUnitId) : null;
+      const localSerial = knownData?.serial || (typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null);
       const serialParam = searchParams.get("serial") || localSerial || unit?.serial || undefined;
+      const gtinParam = searchParams.get("gtin") || knownData?.gtin || undefined;
+      const lotParam = searchParams.get("lot") || knownData?.lot || undefined;
       const res = await fetch("/api/pos/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -849,6 +874,8 @@ function VerifyContent() {
           unitId: Number(activeUnitId),
           scratchSecret: scratchInput.trim(),
           serial: serialParam,
+          gtin: gtinParam,
+          lot: lotParam,
           audience: "consumer",
         }),
       });

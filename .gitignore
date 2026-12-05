@@ -69,6 +69,14 @@ backend/.data/
 frontend/.data/
 .turbo/
 .playwright-mcp/
+playwright-report/
+frontend/playwright-report/
+test-results/
+frontend/test-results/
+blob-report/
+frontend/blob-report/
+playwright/.cache/
+frontend/playwright/.cache/
 report/
 backend/deployments/*-units.json
 deployments/*-units.json

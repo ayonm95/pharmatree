@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { Pool as NeonPool } from "@neondatabase/serverless";
@@ -154,9 +155,10 @@ function getWritableDataDir(): string {
   if (
     process.env.VERCEL ||
     process.env.AWS_LAMBDA_FUNCTION_NAME ||
-    process.cwd().startsWith("/var/task")
+    process.cwd().startsWith("/var/task") ||
+    process.env.NODE_ENV === "development"
   ) {
-    return path.join("/tmp", ".pharmatree-data");
+    return path.join(os.tmpdir(), ".pharmatree-data");
   }
   return path.join(process.cwd(), ".data");
 }

@@ -155,6 +155,69 @@ pre {
   animation: fadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes tabStageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes panelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drawerBackdropEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.tab-stage-enter {
+  animation: tabStageEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.panel-reveal {
+  animation: panelReveal 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.stagger-item {
+  animation: tabStageEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-index, 0) * 45ms);
+}
+
+.drawer-backdrop-enter {
+  animation: drawerBackdropEnter 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.drawer-panel-enter {
+  animation: drawerPanelEnter 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
 .skeleton-pulse {
   background: linear-gradient(
     90deg,

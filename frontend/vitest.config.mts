@@ -16,6 +16,7 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "**/dist/**",
+      "**/e2e/**",
       ...(!isOracle ? ["**/adversarialSepoliaOracleChallenger2.test.ts"] : []),
     ],
   },
