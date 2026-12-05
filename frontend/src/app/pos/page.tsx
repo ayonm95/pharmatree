@@ -6,10 +6,13 @@ import { ethers } from "ethers";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
+  PHARMA_TREE_FORWARDER_ABI,
+  PHARMA_TREE_FORWARDER_CONTRACT,
+  PHARMA_TREE_CHAIN_ID,
 } from "@/lib/pharmaTree";
 import { parseGs1DigitalLink, parseGs1ElementString, buildGs1DigitalLink } from "@/lib/gs1";
-import { generateClientSerial } from "@/lib/serial";
-import { getKnownSerial } from "@/lib/clientUnits";
+import { computeSerialHash, generateClientSerial, normalizeSerial } from "@/lib/serial";
+import { getKnownSerial, getKnownUnitData, getAllKnownSerials, saveKnownSerial } from "@/lib/clientUnits";
 import {
   dispenseReducer,
   initialDispenseState,
@@ -282,6 +285,78 @@ type ScanActivityItem = {
   txHash?: string;
 };
 
+function createIdempotencyKey(unitId: number | string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `pos-${unitId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function signForwardRequestForSale(params: {
+  unitId: number;
+  ownerAddress: string;
+  dispenseQty: number;
+  totalAvail: number;
+  childSerialHash: string;
+}): Promise<Record<string, unknown> | undefined> {
+  const { unitId, ownerAddress, dispenseQty, totalAvail, childSerialHash } = params;
+  const provider = new ethers.BrowserProvider((window as any).ethereum);
+  const signer = await provider.getSigner();
+  const signerAddr = await signer.getAddress();
+  if (signerAddr.toLowerCase() !== ownerAddress.toLowerCase()) {
+    return undefined;
+  }
+
+  const forwarder = new ethers.Contract(
+    PHARMA_TREE_FORWARDER_CONTRACT,
+    PHARMA_TREE_FORWARDER_ABI,
+    provider
+  );
+  const iface = new ethers.Interface(PHARMA_TREE_ABI);
+  const calldata =
+    dispenseQty >= totalAvail
+      ? iface.encodeFunctionData("markAsSold", [unitId])
+      : iface.encodeFunctionData("sellQuantityWithSerialHash", [unitId, dispenseQty, childSerialHash]);
+  const forwardNonce = await forwarder.nonces(signerAddr);
+  const deadline = Math.floor(Date.now() / 1000) + 3600;
+  const forwardDomain = {
+    name: "PharmaTreeForwarder",
+    version: "1",
+    chainId: Number(PHARMA_TREE_CHAIN_ID),
+    verifyingContract: PHARMA_TREE_FORWARDER_CONTRACT,
+  };
+  const forwardTypes = {
+    ForwardRequest: [
+      { name: "from", type: "address" },
+      { name: "to", type: "address" },
+      { name: "value", type: "uint256" },
+      { name: "gas", type: "uint256" },
+      { name: "nonce", type: "uint256" },
+      { name: "deadline", type: "uint48" },
+      { name: "data", type: "bytes" },
+    ],
+  };
+  const forwardMessage = {
+    from: signerAddr,
+    to: PHARMA_TREE_CONTRACT,
+    value: BigInt(0),
+    gas: BigInt(500000),
+    nonce: forwardNonce,
+    deadline,
+    data: calldata,
+  };
+  const signature = await signer.signTypedData(forwardDomain, forwardTypes, forwardMessage);
+  return {
+    from: signerAddr,
+    to: PHARMA_TREE_CONTRACT,
+    value: 0,
+    gas: 500000,
+    deadline,
+    data: calldata,
+    signature,
+  };
+}
+
 export default function VendorPosPage() {
   const { account, connected, role, isAdmin, loading: chainLoading, connectWallet } = useChainData();
 
@@ -370,6 +445,9 @@ export default function VendorPosPage() {
   const [scannedSerial, setScannedSerial] = useState<string>("");
   const [scannedGtin, setScannedGtin] = useState<string>("");
   const [scannedLot, setScannedLot] = useState<string>("");
+  const [manualSerialInput, setManualSerialInput] = useState<string>("");
+  const [manualGtinInput, setManualGtinInput] = useState<string>("");
+  const [manualLotInput, setManualLotInput] = useState<string>("");
   const [scratchSecret, setScratchSecret] = useState("");
   const [dispenseQty, setDispenseQty] = useState<number>(1);
   const [dispenseResult, setDispenseResult] = useState<{
@@ -383,6 +461,17 @@ export default function VendorPosPage() {
   } | null>(null);
   const [incidentLoggedId, setIncidentLoggedId] = useState<string | null>(null);
   const [tenantInfo, setTenantInfo] = useState<{ id: string; tier: string; quotaRemaining?: number } | null>(null);
+  const [showTenantPrompt, setShowTenantPrompt] = useState(false);
+  const [tenantKeyInput, setTenantKeyInput] = useState("");
+  const [hasTenantKey, setHasTenantKey] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const existing = sessionStorage.getItem("pharma_tenant_key") || "";
+      setTenantKeyInput(existing);
+      setHasTenantKey(Boolean(existing.trim()));
+    }
+  }, []);
 
   // Step 1.10: POS pre-sale card & 400ms activation delay bound to unit render
   const [confirmEnabled, setConfirmEnabled] = useState(false);
@@ -422,17 +511,23 @@ export default function VendorPosPage() {
       let cleanId = rawCode.trim();
       let extractedSerial: string | undefined = undefined;
       let extractedSecret: string | undefined = undefined;
+      let extractedGtin = "";
+      let extractedLot = "";
 
-      // Check if URL with query parameters (e.g. /verify?id=10&serial=...&secret=...)
+      // Check if URL with query parameters (e.g. /verify?id=10&serial=...&gtin=...&lot=...&secret=...)
       if (cleanId.includes("?") || cleanId.includes("&")) {
         try {
           const urlObj = new URL(cleanId, "https://pharmatree.local");
           const qId = urlObj.searchParams.get("id") || urlObj.searchParams.get("unitId");
           const qSerial = urlObj.searchParams.get("serial");
           const qSecret = urlObj.searchParams.get("secret");
+          const qGtin = urlObj.searchParams.get("gtin");
+          const qLot = urlObj.searchParams.get("lot");
           if (qId) cleanId = qId;
           if (qSerial) extractedSerial = qSerial;
           if (qSecret) extractedSecret = qSecret;
+          if (qGtin) extractedGtin = qGtin;
+          if (qLot) extractedLot = qLot;
         } catch {}
       } else if (cleanId.includes(":") || cleanId.includes(",")) {
         const parts = cleanId.split(/[:,\s]+/).map((s) => s.trim()).filter(Boolean);
@@ -448,9 +543,6 @@ export default function VendorPosPage() {
       const gs1Elem = !gs1Link ? parseGs1ElementString(cleanId) : null;
       const gs1 = gs1Link || gs1Elem;
 
-      let extractedGtin = "";
-      let extractedLot = "";
-
       if (gs1) {
         if (gs1.serial) extractedSerial = gs1.serial;
         if (gs1.gtin) extractedGtin = gs1.gtin;
@@ -465,6 +557,22 @@ export default function VendorPosPage() {
         if (!isNaN(Number(lastPart))) cleanId = lastPart;
       }
 
+      // If raw input looks like a bare packaging serial, check locally known units first
+      if ((isNaN(Number(cleanId)) || Number(cleanId) <= 0) && !extractedSerial && !extractedGtin && typeof window !== "undefined") {
+        const normalizedInput = normalizeSerial(cleanId);
+        const localMatch = Object.values(getAllKnownSerials()).find(
+          (entry) => normalizeSerial(entry.serial) === normalizedInput
+        );
+        if (localMatch) {
+          cleanId = String(localMatch.unitId);
+          extractedSerial = localMatch.serial;
+          if (localMatch.gtin) extractedGtin = localMatch.gtin;
+          if (localMatch.lot) extractedLot = localMatch.lot;
+        } else if (normalizedInput.length >= 6) {
+          extractedSerial = normalizedInput;
+        }
+      }
+
       const numId = Number(cleanId);
       const isNumValid = !isNaN(numId) && numId > 0;
       if (!isNumValid && !extractedSerial && !extractedGtin) {
@@ -472,8 +580,11 @@ export default function VendorPosPage() {
         return;
       }
 
+      const knownData = isNumValid && typeof window !== "undefined" ? getKnownUnitData(numId) : null;
       const knownSerial = isNumValid && typeof window !== "undefined" ? getKnownSerial(numId) : null;
-      const activeSerial = extractedSerial || knownSerial || "";
+      const activeSerial = extractedSerial || knownData?.serial || knownSerial || "";
+      const activeGtin = extractedGtin || knownData?.gtin || "";
+      const activeLot = extractedLot || knownData?.lot || "";
       const activeSecret = extractedSecret || "";
 
       if (isNumValid) {
@@ -481,8 +592,11 @@ export default function VendorPosPage() {
         setManualInput(String(numId));
       }
       setScannedSerial(activeSerial);
-      setScannedGtin(extractedGtin);
-      setScannedLot(extractedLot);
+      setScannedGtin(activeGtin);
+      setScannedLot(activeLot);
+      setManualSerialInput(activeSerial);
+      setManualGtinInput(activeGtin);
+      setManualLotInput(activeLot);
       setDispenseResult(null);
       setIncidentLoggedId(null);
       setScratchSecret(activeSecret);
@@ -500,8 +614,8 @@ export default function VendorPosPage() {
           body: JSON.stringify({
             unitId: isNumValid ? numId : undefined,
             serial: activeSerial || undefined,
-            gtin: extractedGtin || undefined,
-            lot: extractedLot || undefined,
+            gtin: activeGtin || undefined,
+            lot: activeLot || undefined,
             scratchSecret: activeSecret || undefined,
             vendorAddress: activeVendorAddress,
             audience: effectiveAudience,
@@ -733,11 +847,15 @@ export default function VendorPosPage() {
       const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
       if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
 
+      const knownData = typeof window !== "undefined" ? getKnownUnitData(Number(unitId)) : null;
       const serialToSend =
         scannedSerial ||
         (currentVerification?.unit as any)?.serial ||
+        knownData?.serial ||
         (typeof window !== "undefined" ? getKnownSerial(Number(unitId)) : undefined) ||
         undefined;
+      const gtinToSend = scannedGtin || knownData?.gtin || undefined;
+      const lotToSend = scannedLot || knownData?.lot || undefined;
 
       const res = await fetch("/api/pos/verify", {
         method: "POST",
@@ -745,8 +863,8 @@ export default function VendorPosPage() {
         body: JSON.stringify({
           unitId,
           serial: serialToSend,
-          gtin: scannedGtin || undefined,
-          lot: scannedLot || undefined,
+          gtin: gtinToSend,
+          lot: lotToSend,
           vendorAddress: activeVendorAddress,
           audience: "pos",
         }),
@@ -910,9 +1028,7 @@ export default function VendorPosPage() {
     try {
       const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
       const clientChildSerial = generateClientSerial(20);
-      const idempotencyKey = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `pos-${unitId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const idempotencyKey = createIdempotencyKey(unitId);
 
       const reqHeaders: Record<string, string> = {
         "Content-Type": "application/json",
@@ -926,11 +1042,46 @@ export default function VendorPosPage() {
       let attempt = 0;
       const delays = [1000, 2000, 4000];
 
+      const knownData = typeof window !== "undefined" ? getKnownUnitData(unitId) : null;
       const serialToSend =
         scannedSerial ||
         (currentVerification?.unit as any)?.serial ||
+        knownData?.serial ||
         (typeof window !== "undefined" ? getKnownSerial(unitId) : undefined) ||
         undefined;
+      const gtinToSend = scannedGtin || knownData?.gtin || undefined;
+      const lotToSend = scannedLot || knownData?.lot || undefined;
+      const totalAvail = Number(currentVerification.unit.quantity);
+      const effectiveChildGtin = gtinToSend || "00300123456785";
+      const effectiveChildLot = lotToSend || `LOT-${String(unitId).padStart(4, "0")}`;
+      const childPt1Hash = computeSerialHash(effectiveChildGtin, effectiveChildLot, clientChildSerial);
+
+      // Build EIP-712 ForwardRequest automatically when custodian wallet is connected for third-party relayer execution
+      let forwardRequest: Record<string, unknown> | undefined = undefined;
+      const relayerAddr = (process.env.NEXT_PUBLIC_RELAYER_ADDRESS || "").toLowerCase();
+      const ownerAddr = String(currentVerification.unit.currentOwner || "").toLowerCase();
+      if (
+        tenantKey &&
+        typeof window !== "undefined" &&
+        (window as any).ethereum &&
+        account &&
+        account.toLowerCase() === ownerAddr &&
+        account.toLowerCase() !== relayerAddr
+      ) {
+        try {
+          forwardRequest = await signForwardRequestForSale({
+            unitId,
+            ownerAddress: ownerAddr,
+            dispenseQty,
+            totalAvail,
+            childSerialHash: childPt1Hash,
+          });
+        } catch (fwdErr: any) {
+          if (fwdErr?.code === 4001 || fwdErr?.code === "ACTION_REJECTED") {
+            throw new Error("MetaMask EIP-712 ForwardRequest signature was rejected.");
+          }
+        }
+      }
 
       // Cosmetic progression (caps at step 3, never confirms)
       stepTimer1Ref.current = setTimeout(() => {
@@ -951,7 +1102,10 @@ export default function VendorPosPage() {
             vendorAddress: activeVendorAddress,
             scratchSecret,
             serial: serialToSend,
+            gtin: gtinToSend,
+            lot: lotToSend,
             childSerial: clientChildSerial,
+            ...(forwardRequest ? { forwardRequest } : {}),
           }),
         });
 
@@ -1020,6 +1174,19 @@ export default function VendorPosPage() {
         const isFractional = data.isFractional || dispenseQty < totalAvail;
         const nextRemaining = data.remainingQuantity ?? Math.max(0, totalAvail - dispenseQty);
 
+        if (isFractional && soldUnitId && (data.childSerial || clientChildSerial)) {
+          const finalChildSerial = data.childSerial || clientChildSerial;
+          const medName = (currentVerification.unit?.metadata || "Medicine").split(",")[0]?.trim() || "Medicine";
+          saveKnownSerial(
+            soldUnitId,
+            finalChildSerial,
+            medName,
+            childPt1Hash,
+            effectiveChildGtin,
+            effectiveChildLot
+          );
+        }
+
         setDispenseResult({
           txHash: data.txHash || null,
           dispensedQty: data.dispensedQuantity || dispenseQty,
@@ -1060,51 +1227,15 @@ export default function VendorPosPage() {
           ...prev,
         ]);
       } else if (data.requiresClientSigning && (window as any).ethereum) {
-        dispatchDispenseSync({ type: "STEP", attemptId: currentAttempt });
-        const provider = new ethers.BrowserProvider((window as any).ethereum);
-        const signer = await provider.getSigner();
-        const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, signer);
-
-        let tx: ethers.ContractTransactionResponse;
-        const totalAvail = Number(currentVerification.unit.quantity);
-        let generatedChildSerial: string | undefined = undefined;
-
-        if (dispenseQty >= totalAvail) {
-          tx = await contract.markAsSold(unitId);
-        } else {
-          generatedChildSerial = "SN" + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
-          const childSerialHash = ethers.keccak256(ethers.toUtf8Bytes(generatedChildSerial));
-          tx = await contract.sellQuantityWithSerialHash(unitId, dispenseQty, childSerialHash);
-        }
-        dispatchDispenseSync({ type: "STEP", attemptId: currentAttempt });
-        const receipt = await tx.wait(1);
-
-        if (receipt?.status !== 1) {
-          pendingAttemptMetaRef.current = null;
-          dispatchDispenseSync({
-            type: "SERVER_ERROR",
-            attemptId: currentAttempt,
-            status: 400,
-            code: "TRANSACTION_REVERTED",
-          });
-          throw new Error("Dispense transaction reverted on-chain");
-        }
-
-        pendingAttemptMetaRef.current = null;
-        dispatchDispenseSync({
-          type: "SERVER_OK",
-          attemptId: currentAttempt,
-          txHash: tx.hash,
-        });
-        if (soundEnabled) playDispensedSuccess();
-        setDispenseResult({
-          txHash: tx.hash,
-          dispensedQty: dispenseQty,
-          remainingQty: totalAvail - dispenseQty,
-          soldUnitId: unitId,
-          childSerial: generatedChildSerial,
-          isFractional: dispenseQty < totalAvail,
-          isMined: receipt.status === 1,
+        await executeDirectWalletSale({
+          currentAttempt,
+          unitId,
+          totalAvail,
+          dispenseQty,
+          clientChildSerial,
+          childPt1Hash,
+          effectiveChildGtin,
+          effectiveChildLot,
         });
       } else {
         const errorMsg =
@@ -1152,6 +1283,183 @@ export default function VendorPosPage() {
         clearTimeout(stepTimer2Ref.current);
         stepTimer2Ref.current = null;
       }
+      dispenseInFlightRef.current = false;
+    }
+  }
+
+  /**
+   * Executes on-chain dispensing directly using the custodian's connected MetaMask wallet.
+   * Used both when the relayer requests client signing and when a pharmacy owner dispenses
+   * directly on-chain without a B2B tenant key.
+   */
+  async function executeDirectWalletSale(params: {
+    currentAttempt: number;
+    unitId: number;
+    totalAvail: number;
+    dispenseQty: number;
+    clientChildSerial: string;
+    childPt1Hash: string;
+    effectiveChildGtin: string;
+    effectiveChildLot: string;
+  }) {
+    const {
+      currentAttempt,
+      unitId,
+      totalAvail,
+      dispenseQty,
+      clientChildSerial,
+      childPt1Hash,
+      effectiveChildGtin,
+      effectiveChildLot,
+    } = params;
+
+    dispatchDispenseSync({ type: "STEP", attemptId: currentAttempt });
+    const provider = new ethers.BrowserProvider((window as any).ethereum);
+    const signer = await provider.getSigner();
+    const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, signer);
+
+    let tx: ethers.ContractTransactionResponse;
+    let generatedChildSerial: string | undefined = undefined;
+
+    if (dispenseQty >= totalAvail) {
+      tx = await contract.markAsSold(unitId);
+    } else {
+      generatedChildSerial = clientChildSerial;
+      tx = await contract.sellQuantityWithSerialHash(unitId, dispenseQty, childPt1Hash);
+    }
+    dispatchDispenseSync({ type: "STEP", attemptId: currentAttempt });
+    const receipt = await tx.wait(1);
+
+    if (receipt?.status !== 1) {
+      pendingAttemptMetaRef.current = null;
+      dispatchDispenseSync({
+        type: "SERVER_ERROR",
+        attemptId: currentAttempt,
+        status: 400,
+        code: "TRANSACTION_REVERTED",
+      });
+      throw new Error("Dispense transaction reverted on-chain");
+    }
+
+    let createdChildId: number | null = null;
+    if (generatedChildSerial && receipt?.logs) {
+      for (const log of receipt.logs) {
+        try {
+          const parsed = contract.interface.parseLog(log);
+          if (parsed && (parsed.name === "UnitCreated" || parsed.name === "RootUnitCreated")) {
+            createdChildId = Number(parsed.args.unitId ?? parsed.args.id ?? parsed.args[0]);
+            break;
+          }
+        } catch {}
+      }
+      if (createdChildId) {
+        const medName = (currentVerification?.unit?.metadata || "Medicine").split(",")[0]?.trim() || "Medicine";
+        saveKnownSerial(
+          createdChildId,
+          generatedChildSerial,
+          medName,
+          childPt1Hash,
+          effectiveChildGtin,
+          effectiveChildLot
+        );
+      }
+    }
+
+    const nextRemaining = Math.max(0, totalAvail - dispenseQty);
+    pendingAttemptMetaRef.current = null;
+    dispatchDispenseSync({
+      type: "SERVER_OK",
+      attemptId: currentAttempt,
+      txHash: tx.hash,
+    });
+    if (soundEnabled) playDispensedSuccess();
+    triggerHaptic([100, 50, 150]);
+    setDispenseResult({
+      txHash: tx.hash,
+      dispensedQty: dispenseQty,
+      remainingQty: nextRemaining,
+      soldUnitId: createdChildId || unitId,
+      childSerial: generatedChildSerial,
+      isFractional: dispenseQty < totalAvail,
+      isMined: receipt.status === 1,
+    });
+    setCurrentVerification((prev) => {
+      if (!prev?.unit) return prev;
+      return {
+        ...prev,
+        unit: {
+          ...prev.unit,
+          status: nextRemaining === 0 ? 2 : 0,
+          statusName: nextRemaining === 0 ? "Sold" : "Active",
+          quantity: String(nextRemaining),
+        },
+        tiers: {
+          ...prev.tiers!,
+          tier2_unsold: nextRemaining > 0,
+        },
+      };
+    });
+    setScanHistory((prev) => [
+      {
+        id: `${Date.now()}-${unitId}-sold`,
+        unitId,
+        type: "DISPENSED",
+        title: `Dispensed: ${dispenseQty}x ${currentVerification?.unit?.metadata}`,
+        timestamp: Date.now(),
+        details: `Wallet Tx: ${formatAddress(tx.hash)} (Rem: ${nextRemaining})`,
+        txHash: tx.hash,
+      },
+      ...prev,
+    ]);
+  }
+
+  async function handleDirectWalletDispense() {
+    if (!currentVerification?.unit || (!canDispense && !canDirectDispenseStandard)) return;
+    if (!canStart(dispenseStateRef.current) || dispenseInFlightRef.current || !confirmEnabled) return;
+    if (typeof window === "undefined" || !(window as any).ethereum) return;
+
+    attemptIdRef.current += 1;
+    const currentAttempt = attemptIdRef.current;
+    const unitId = currentVerification.unit.id;
+    const totalAvail = Number(currentVerification.unit.quantity);
+    pendingAttemptMetaRef.current = {
+      attemptId: currentAttempt,
+      unitId: Number(unitId),
+      preQuantity: totalAvail,
+      attemptedQty: dispenseQty,
+    };
+    setResolveStatusNotice(null);
+    dispenseInFlightRef.current = true;
+    dispatchDispenseSync({ type: "START", attemptId: currentAttempt });
+
+    try {
+      const knownData = getKnownUnitData(unitId);
+      const effectiveChildGtin = scannedGtin || knownData?.gtin || "00300123456785";
+      const effectiveChildLot = scannedLot || knownData?.lot || `LOT-${String(unitId).padStart(4, "0")}`;
+      const clientChildSerial = generateClientSerial(20);
+      const childPt1Hash = computeSerialHash(effectiveChildGtin, effectiveChildLot, clientChildSerial);
+
+      await executeDirectWalletSale({
+        currentAttempt,
+        unitId,
+        totalAvail,
+        dispenseQty,
+        clientChildSerial,
+        childPt1Hash,
+        effectiveChildGtin,
+        effectiveChildLot,
+      });
+    } catch (err: any) {
+      pendingAttemptMetaRef.current = null;
+      dispatchDispenseSync({
+        type: "SERVER_ERROR",
+        attemptId: currentAttempt,
+        status: 400,
+        code: err?.reason || err?.shortMessage || err?.message || "WALLET_TX_FAILED",
+      });
+      if (soundEnabled) playSirenAlarm();
+      triggerHaptic([300, 100, 300]);
+    } finally {
       dispenseInFlightRef.current = false;
     }
   }
@@ -1208,7 +1516,10 @@ export default function VendorPosPage() {
       const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
       if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
 
-      const pinSerial = scannedSerial || (currentVerification.unit as any)?.serial || undefined;
+      const pinKnown = typeof window !== "undefined" ? getKnownUnitData(currentVerification.unit.id) : null;
+      const pinSerial = scannedSerial || (currentVerification.unit as any)?.serial || pinKnown?.serial || undefined;
+      const pinGtin = scannedGtin || pinKnown?.gtin || undefined;
+      const pinLot = scannedLot || pinKnown?.lot || undefined;
       const res = await fetch("/api/pos/verify", {
         method: "POST",
         headers: reqHeaders,
@@ -1216,6 +1527,8 @@ export default function VendorPosPage() {
           unitId: currentVerification.unit.id,
           scratchSecret: scratchSecret.trim(),
           serial: pinSerial,
+          gtin: pinGtin,
+          lot: pinLot,
           vendorAddress: activeVendorAddress,
           audience: pinSerial ? "pos" : "consumer",
         }),
@@ -1256,6 +1569,19 @@ export default function VendorPosPage() {
     showLockedNotice,
   } = derivePosDisplayState(currentVerification, dispenseResult);
 
+  const isHighRiskUnit = /\[HIGH-RISK\]|\[STRICT-SERIAL\]/i.test(
+    currentVerification?.unit?.metadata || ""
+  );
+  const canDirectDispenseStandard = Boolean(
+    currentVerification?.unit &&
+      currentVerification.authentic &&
+      !isHighRiskUnit &&
+      currentVerification.blockReason === "UNVERIFIED_SERIAL" &&
+      currentVerification.unit.status === 0 &&
+      !currentVerification.diversionDetected &&
+      Number(currentVerification.unit.quantity) > 0
+  );
+
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
 
   const handleDispenseRef = useRef(handleDispense);
@@ -1268,7 +1594,11 @@ export default function VendorPosPage() {
     setConfirmEnabled(false);
     setRenderVersion((v) => v + 1);
 
-    if (!currentVerification?.unit || !canDispense || Number(currentVerification.unit.quantity) === 0) {
+    if (
+      !currentVerification?.unit ||
+      (!canDispense && !canDirectDispenseStandard) ||
+      Number(currentVerification.unit.quantity) === 0
+    ) {
       return;
     }
 
@@ -1277,7 +1607,7 @@ export default function VendorPosPage() {
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [currentVerification?.unit, canDispense]);
+  }, [currentVerification?.unit, canDispense, canDirectDispenseStandard]);
 
   // P3-03 & Step 1.10: Two-key confirmed hotkey trigger for retail checkout (Ctrl+Enter / Cmd+Enter)
   useEffect(() => {
@@ -1387,7 +1717,9 @@ export default function VendorPosPage() {
           >
             POS Scanner
           </span>
-          <span
+          <button
+            type="button"
+            onClick={() => setShowTenantPrompt((v) => !v)}
             style={{
               backgroundColor: "var(--color-bg-surface-2, rgba(255, 255, 255, 0.05))",
               color: "var(--color-text-main)",
@@ -1397,15 +1729,18 @@ export default function VendorPosPage() {
               borderRadius: "var(--radius-pill)",
               fontWeight: 600,
               letterSpacing: "0.02em",
+              cursor: "pointer",
             }}
-            title="Tenant Authentication & Daily Gas Quota"
+            title="Click to configure POS Terminal X-Tenant-Key"
           >
             {tenantInfo
               ? `Tenant: ${(tenantInfo as any).name || tenantInfo.id}${
                   tenantInfo.quotaRemaining !== undefined ? ` (${tenantInfo.quotaRemaining} tx left)` : ""
                 }`
+              : hasTenantKey
+              ? "Terminal: Key Set"
               : "Terminal: Ready"}
-          </span>
+          </button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
@@ -1435,6 +1770,74 @@ export default function VendorPosPage() {
           </Button>
         </div>
       </header>
+
+      {showTenantPrompt && (
+        <div
+          style={{
+            borderBottom: "1px solid var(--color-border-default)",
+            backgroundColor: "var(--color-bg-subtle)",
+            padding: "var(--space-3) var(--space-4)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--space-3)",
+          }}
+        >
+          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600 }}>
+            POS Terminal Auth Key (X-Tenant-Key in sessionStorage):
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flex: "1 1 320px", maxWidth: "520px" }}>
+            <input
+              type="password"
+              value={tenantKeyInput}
+              onChange={(e) => setTenantKeyInput(e.target.value)}
+              placeholder="Paste tenant API key..."
+              aria-label="POS Terminal Tenant Key"
+              style={{
+                flex: 1,
+                height: "36px",
+                padding: "0 var(--space-3)",
+                borderRadius: "var(--radius-control)",
+                border: "1px solid var(--color-border-default)",
+                backgroundColor: "var(--color-bg-surface)",
+                color: "var(--color-text-main)",
+                fontSize: "var(--text-xs)",
+              }}
+            />
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                const cleaned = tenantKeyInput.trim();
+                if (typeof window !== "undefined") {
+                  if (cleaned) sessionStorage.setItem("pharma_tenant_key", cleaned);
+                  else sessionStorage.removeItem("pharma_tenant_key");
+                }
+                setHasTenantKey(Boolean(cleaned));
+                setShowTenantPrompt(false);
+              }}
+            >
+              Save Key
+            </Button>
+            {hasTenantKey && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (typeof window !== "undefined") sessionStorage.removeItem("pharma_tenant_key");
+                  setTenantKeyInput("");
+                  setHasTenantKey(false);
+                  setTenantInfo(null);
+                  setShowTenantPrompt(false);
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Body with Unified Sidebar & POS Content */}
       <div style={{ display: "flex", flex: 1 }}>
@@ -1727,9 +2130,11 @@ export default function VendorPosPage() {
             {/* ================= RIGHT COLUMN: PRODUCT INSPECTION & AUDIT ================= */}
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
               {isVerifying ? (
-                <PosInspectionSkeleton />
+                <div className="tab-stage-enter">
+                  <PosInspectionSkeleton />
+                </div>
               ) : currentVerification ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+                <div className="panel-reveal" style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
                   {/* SYSTEM / NETWORK ISSUE NOTICE */}
                   {currentVerification.error && (
                     <div
@@ -2498,6 +2903,31 @@ export default function VendorPosPage() {
                               ? "Verifying Dispense Safety (400ms delay)..."
                               : `Confirm & Mark ${dispenseQty} Unit(s) as Sold (Gasless)`}
                           </Button>
+
+                          {connected &&
+                            account &&
+                            currentVerification.unit.currentOwner?.toLowerCase() === account.toLowerCase() && (
+                              <Button
+                                variant="secondary"
+                                size="md"
+                                disabled={
+                                  !canStart(dispenseState) ||
+                                  isDispensing ||
+                                  !canDispense ||
+                                  !confirmEnabled ||
+                                  Number(currentVerification.unit.quantity) === 0
+                                }
+                                onClick={handleDirectWalletDispense}
+                                style={{
+                                  width: "100%",
+                                  marginTop: "var(--space-2)",
+                                  minHeight: "42px",
+                                  fontSize: "13px",
+                                }}
+                              >
+                                Sign & Dispense Directly via Connected Wallet ({formatAddress(account)})
+                              </Button>
+                            )}
                         </div>
                       )}
 
@@ -2631,11 +3061,184 @@ export default function VendorPosPage() {
                               }}
                             >
                               <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-text-main)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
-                                <Lock size={16} /> Dispensing Unavailable
+                                <Lock size={16} />{" "}
+                                {currentVerification.blockReason === "UNVERIFIED_SERIAL" && !isHighRiskUnit
+                                  ? "Standard Product — Serial Verification Optional"
+                                  : isHighRiskUnit && currentVerification.blockReason === "UNVERIFIED_SERIAL"
+                                  ? "High-Risk Product — Barcode / Serial Verification Required"
+                                  : "Dispensing Unavailable"}
                               </div>
                               <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                                {currentVerification.message || "This unit cannot be dispensed at this time."}
+                                {currentVerification.blockReason === "UNVERIFIED_SERIAL" && !isHighRiskUnit
+                                  ? "On-chain custody is verified. Packaging serial verification is optional for Standard products; you can dispense now with the custodian wallet or verify the barcode below."
+                                  : currentVerification.message || "This unit cannot be dispensed at this time."}
                               </p>
+                              {canDirectDispenseStandard && currentVerification.unit && (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: "var(--space-2)",
+                                    padding: "var(--space-3)",
+                                    borderRadius: "var(--radius-control)",
+                                    border: "1px solid var(--color-primary-border)",
+                                    backgroundColor: "var(--color-primary-subtle)",
+                                    marginTop: "var(--space-1)",
+                                  }}
+                                >
+                                  <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                                    <label
+                                      htmlFor="pos-optional-qty"
+                                      style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: "var(--color-text-main)" }}
+                                    >
+                                      Dispense Qty (Max {currentVerification.unit.quantity}):
+                                    </label>
+                                    <input
+                                      id="pos-optional-qty"
+                                      type="number"
+                                      min={1}
+                                      max={Number(currentVerification.unit.quantity)}
+                                      value={dispenseQty}
+                                      onChange={(e) => {
+                                        const v = Math.max(1, Math.min(Number(currentVerification.unit!.quantity), Number(e.target.value) || 1));
+                                        setDispenseQty(v);
+                                      }}
+                                      style={{
+                                        width: "84px",
+                                        height: "36px",
+                                        padding: "0 var(--space-2)",
+                                        borderRadius: "var(--radius-control)",
+                                        border: "1px solid var(--color-border-default)",
+                                        backgroundColor: "var(--color-bg-surface)",
+                                        fontSize: "var(--text-xs)",
+                                        fontWeight: 700,
+                                        color: "var(--color-text-main)",
+                                      }}
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setDispenseQty(Number(currentVerification.unit!.quantity))}
+                                    >
+                                      Full Pack
+                                    </Button>
+                                  </div>
+                                  {connected &&
+                                  account &&
+                                  currentVerification.unit.currentOwner?.toLowerCase() === account.toLowerCase() ? (
+                                    <Button
+                                      type="button"
+                                      variant="primary"
+                                      size="md"
+                                      loading={isDispensing}
+                                      disabled={!canStart(dispenseState) || isDispensing || !confirmEnabled}
+                                      onClick={handleDirectWalletDispense}
+                                      icon={<Zap size={16} />}
+                                      style={{ width: "100%", minHeight: "44px", fontWeight: 700 }}
+                                    >
+                                      {isDispensing
+                                        ? "Broadcasting Dispensing Tx to Sepolia..."
+                                        : !confirmEnabled
+                                        ? "Verifying Dispense Safety (400ms delay)..."
+                                        : `Sign & Dispense ${dispenseQty} Unit(s) (Optional Serial)`}
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      variant="primary"
+                                      size="md"
+                                      onClick={() => void connectWallet()}
+                                      icon={<Wallet size={16} />}
+                                      style={{ width: "100%", minHeight: "42px" }}
+                                    >
+                                      {connected
+                                        ? `Switch MetaMask to Owner (${formatAddress(currentVerification.unit.currentOwner)}) to Dispense`
+                                        : "Connect Custodian Wallet to Dispense"}
+                                    </Button>
+                                  )}
+                                </div>
+                              )}
+                              {currentVerification.blockReason === "UNVERIFIED_SERIAL" && (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const ser = manualSerialInput.trim();
+                                    if (!ser || !currentVerification.unit) return;
+                                    const uId = currentVerification.unit.id;
+                                    const gtinPart = manualGtinInput.trim() ? `&gtin=${encodeURIComponent(manualGtinInput.trim())}` : "";
+                                    const lotPart = manualLotInput.trim() ? `&lot=${encodeURIComponent(manualLotInput.trim())}` : "";
+                                    void processScannedCode(`/verify?unitId=${uId}&serial=${encodeURIComponent(ser)}${gtinPart}${lotPart}`);
+                                  }}
+                                  style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)", marginTop: "var(--space-2)" }}
+                                >
+                                  <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                                    <input
+                                      type="text"
+                                      placeholder="Enter packaging serial (e.g. CD360...)"
+                                      aria-label="Manual packaging serial"
+                                      value={manualSerialInput}
+                                      onChange={(e) => setManualSerialInput(e.target.value)}
+                                      style={{
+                                        flex: "2 1 180px",
+                                        height: "38px",
+                                        padding: "0 var(--space-3)",
+                                        borderRadius: "var(--radius-control)",
+                                        border: "1px solid var(--color-border-default)",
+                                        backgroundColor: "var(--color-bg-surface)",
+                                        fontSize: "var(--text-xs)",
+                                        fontFamily: "var(--font-mono)",
+                                        color: "var(--color-text-main)",
+                                      }}
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="GTIN-14 (if PT1)"
+                                      aria-label="Optional GTIN-14"
+                                      value={manualGtinInput}
+                                      onChange={(e) => setManualGtinInput(e.target.value)}
+                                      style={{
+                                        flex: "1 1 120px",
+                                        height: "38px",
+                                        padding: "0 var(--space-3)",
+                                        borderRadius: "var(--radius-control)",
+                                        border: "1px solid var(--color-border-default)",
+                                        backgroundColor: "var(--color-bg-surface)",
+                                        fontSize: "var(--text-xs)",
+                                        fontFamily: "var(--font-mono)",
+                                        color: "var(--color-text-main)",
+                                      }}
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="Lot / Batch"
+                                      aria-label="Optional Batch Lot"
+                                      value={manualLotInput}
+                                      onChange={(e) => setManualLotInput(e.target.value)}
+                                      style={{
+                                        flex: "1 1 110px",
+                                        height: "38px",
+                                        padding: "0 var(--space-3)",
+                                        borderRadius: "var(--radius-control)",
+                                        border: "1px solid var(--color-border-default)",
+                                        backgroundColor: "var(--color-bg-surface)",
+                                        fontSize: "var(--text-xs)",
+                                        fontFamily: "var(--font-mono)",
+                                        color: "var(--color-text-main)",
+                                      }}
+                                    />
+                                  </div>
+                                  <Button
+                                    type="submit"
+                                    variant="primary"
+                                    size="sm"
+                                    loading={isVerifying}
+                                    disabled={!manualSerialInput.trim() || isVerifying}
+                                  >
+                                    Verify Packaging Serial
+                                  </Button>
+                                </form>
+                              )}
                             </div>
                           )}
                         </div>

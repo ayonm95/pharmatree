@@ -1,22 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { UnitRecord } from "@/types/pharmatree";
+import { UnitRecord, HistoryEntry } from "@/types/pharmatree";
+import { formatAddress } from "@/lib/format";
+import {
+  mergeRecipientsWithHistory,
+  saveRecipient,
+  type RecipientEntry,
+} from "@/lib/recipientBook";
 import { ArrowLeftRight, ShoppingCart, AlertCircle } from "lucide-react";
 import { ethers } from "ethers";
 
 interface TransferActionFormProps {
+  account?: string;
+  history?: HistoryEntry[];
   availableStockUnits: UnitRecord[];
   canTransact: boolean;
   loading: boolean;
-  onInitiateTransfer: (unitId: string, receiver: string, quantity: number) => Promise<void>;
+  onInitiateTransfer: (unitId: string, receiver: string, quantity: number) => Promise<boolean | void>;
   onMarkAsSold: (unitId: string, quantity: number) => Promise<void>;
 }
 
 export function TransferActionForm({
+  account,
+  history = [],
   availableStockUnits,
   canTransact,
   loading,
@@ -28,16 +38,27 @@ export function TransferActionForm({
   );
   const [receiver, setReceiver] = useState("");
   const [quantity, setQuantity] = useState("1");
+  const [recipientRevision, setRecipientRevision] = useState(0);
+  const [recipients, setRecipients] = useState<RecipientEntry[]>([]);
+
+  useEffect(() => {
+    setRecipients(mergeRecipientsWithHistory({ history, account }));
+  }, [history, account, recipientRevision]);
 
   const selectedUnit = availableStockUnits.find((u) => u.id === selectedUnitId);
 
-  const handleInitiate = (e: React.FormEvent) => {
+  const handleInitiate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canTransact || loading || !selectedUnitId) return;
     const qtyNum = Number(quantity);
     if (!Number.isInteger(qtyNum) || qtyNum <= 0) return;
-    if (!ethers.isAddress(receiver.trim())) return;
-    void onInitiateTransfer(selectedUnitId, receiver.trim(), qtyNum);
+    const cleanReceiver = receiver.trim();
+    if (!ethers.isAddress(cleanReceiver)) return;
+    const result = await onInitiateTransfer(selectedUnitId, cleanReceiver, qtyNum);
+    if (result !== false) {
+      saveRecipient(cleanReceiver);
+      setRecipientRevision((r) => r + 1);
+    }
   };
 
   const handleSell = () => {
@@ -151,6 +172,42 @@ export function TransferActionForm({
                   color: "var(--color-text-main)",
                 }}
               />
+              {recipients.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-1)", marginTop: "var(--space-1)" }}>
+                  <span style={{ fontSize: "11px", color: "var(--color-text-muted)", alignSelf: "center", marginRight: "4px" }}>
+                    Saved / Recent:
+                  </span>
+                  {recipients.slice(0, 6).map((entry) => {
+                    const isPicked = receiver.trim().toLowerCase() === entry.address.toLowerCase();
+                    return (
+                      <button
+                        key={entry.address.toLowerCase()}
+                        type="button"
+                        data-testid="recipient-chip"
+                        title={entry.address}
+                        onClick={() => setReceiver(entry.address)}
+                        style={{
+                          padding: "4px 8px",
+                          borderRadius: "var(--radius-pill)",
+                          border: isPicked ? "1px solid var(--color-primary)" : "1px solid var(--color-border-default)",
+                          backgroundColor: isPicked ? "var(--color-primary-subtle)" : "var(--color-bg-subtle)",
+                          color: isPicked ? "var(--color-primary)" : "var(--color-text-main)",
+                          fontSize: "11px",
+                          fontFamily: "var(--font-mono)",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                        }}
+                      >
+                        <span>{entry.label ? `${entry.label} (${formatAddress(entry.address)})` : formatAddress(entry.address)}</span>
+                        <span style={{ color: "var(--color-text-muted)" }}>×{entry.transferCount}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>

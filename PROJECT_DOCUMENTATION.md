@@ -1,4 +1,4 @@
-<!-- test-counts: total=913 pr=850 vitest=757 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=920 pr=857 vitest=764 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree Project Documentation
 ### Enterprise Technical Specification, Threat Model, Invariant Theorems & API Reference
 
@@ -603,28 +603,28 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
-- **PR Deterministic Suite**: **850 tests** (93 Hardhat smart contract & invariant tests + 757 Vitest [474 behavioural tests + 283 markup checks] across 40 test files; 753 passing + 4 skipped without local DB, 757 in CI with `postgres:16`).
+The monorepo features **920 total automated tests** = **637 behavioural tests** (481 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by an automated end-to-end live integration test harness and external uptime monitoring:
+- **PR Deterministic Suite**: **857 tests** (93 Hardhat smart contract & invariant tests + 764 Vitest [481 behavioural tests + 283 markup checks] across 40 test files; 760 passing + 4 skipped without local DB, 764 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts`).
 - **Real Local Integration Harness**: Automated end-to-end test runner (`npm run test:integration`) orchestrating local Hardhat node + Next.js server on port 3001, executing live on-chain minting, EIP-712 seal issuance, canonical GS1 307 redirect, and 5-tier POS verification.
 - **External Uptime Monitoring**: Standalone dual-probe monitoring script (`scripts/monitor-uptime.py`) and scheduled GitHub Action (`.github/workflows/uptime-monitor.yml`, cron `*/5 * * * *`) probing `/api/ready` (with 5s cold-start retry) and `POST /api/pos/sell` with body `{}` asserting HTTP 401 UNAUTHORIZED (`MISSING_TENANT_KEY`). Because GitHub Actions cron experienced a 98.8% drop rate over 6 days (21 observed runs vs. ~1,728 expected), `scripts/monitor-worker.mjs` (`11/11` `node --test` cases passing) and root `wrangler.toml` (`crons = ["*/5 * * * *"]`) are committed in-repo and pending operator deployment to Cloudflare Workers (`uptime-monitor.yml` remains at `*/5 * * * *` until Cloudflare deployment is verified live).
 - **Vercel Cloud Deployment Configuration**: Vercel operates using native zero-config Next.js framework detection (proven green in `801ae8d`). Vercel is connected to and deploys the public `ayonm95/pharmatree` repository. Build filtering can be optionally configured directly via the Vercel Project Settings Dashboard (Git -> Ignored Build Step) rather than in-repo config. An optional reference script is provided in `scripts/vercel-ignore.sh`.
-- **Full Automated Suite**: **913 tests** = 630 behavioural tests + 283 markup checks (100% green).
+- **Full Automated Suite**: **920 tests** = 637 behavioural tests + 283 markup checks (100% green).
 
 ```bash
 # Run all smart contract, invariant, and GS1 tests (93 tests)
 npm test
 
-# Run frontend deterministic PR test suite (757 tests across 40 test files; 474 behavioural + 283 markup checks in frontend/test/markup/)
+# Run frontend deterministic PR test suite (764 tests across 40 test files; 481 behavioural + 283 markup checks in frontend/test/markup/)
 npm run test:frontend
 
-# Run full PR deterministic test suite across both packages (850 tests = 93 Hardhat + 757 Vitest; 100% green in CI)
+# Run full PR deterministic test suite across both packages (857 tests = 93 Hardhat + 764 Vitest; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite (63 tests; 913 total automated tests = 630 behavioural + 283 markup)
+# Run nightly Sepolia oracle suite (63 tests; 920 total automated tests = 637 behavioural + 283 markup)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run external uptime monitor probe against live production

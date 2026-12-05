@@ -1,4 +1,4 @@
-<!-- test-counts: total=913 pr=850 vitest=757 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=920 pr=857 vitest=764 hardhat=93 oracle=63 markup=283 -->
 # PharmaTree ✚
 ### Pharmaceutical Supply Chain Provenance & Verification Engine
 
@@ -238,16 +238,16 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 # Run all smart contract and invariant tests (93 tests)
 npm test
 
-# Run fast standard frontend test suite (757 tests across 40 test files; 753 passing + 4 skipped when no DB)
+# Run fast standard frontend test suite (764 tests across 40 test files; 760 passing + 4 skipped when no DB)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (850 tests: 93 Hardhat + 757 Vitest across 40 test files; 100% green in CI)
+# Run full monorepo PR deterministic test suite (857 tests: 93 Hardhat + 764 Vitest across 40 test files; 100% green in CI)
 npm run test:all
 
 # Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
 npm run test:integration
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 913 total monorepo automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 920 total monorepo automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)

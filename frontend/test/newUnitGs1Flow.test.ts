@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import fs from "fs";
+import path from "path";
 import { NextRequest } from "next/server";
 import { ethers } from "ethers";
 
@@ -17,11 +19,19 @@ import {
   saveKnownSerial,
   getKnownSerial,
   getKnownUnitData,
+  getAllKnownSerials,
 } from "@/lib/clientUnits";
 import {
+  PHARMA_TREE_ABI,
   getLegacyBareHashMaxUnitId,
   LEGACY_BARE_HASH_MAX_UNIT_ID,
 } from "@/lib/pharmaTree";
+import {
+  getSavedRecipients,
+  saveRecipient,
+  removeSavedRecipient,
+  mergeRecipientsWithHistory,
+} from "@/lib/recipientBook";
 import { evaluateTiers, EvaluateTiersInput } from "@/lib/tierEvaluator";
 import { setMockNeonPool, resetInMemorySeals } from "@/lib/db";
 import {
@@ -679,5 +689,182 @@ describe("Step 2: New-Unit Verification End-to-End & GS1 Digital Link Flow", () 
     const res = evaluateTiers(evaluationInput);
     expect(res.authentic).toBe(false);
     expect(res.packagingSerialVerified).toBe(false);
+  });
+
+  // --------------------------------------------------------------------------
+  // 8. POS, Verify & Partial-Transfer PT1 Serial Propagation Regression
+  // --------------------------------------------------------------------------
+  it("14. should expose initiatePartialTransferWithSerialHash (0x10c5ed40) in PHARMA_TREE_ABI", () => {
+    const iface = new ethers.Interface(PHARMA_TREE_ABI);
+    const fn = iface.getFunction("initiatePartialTransferWithSerialHash");
+    expect(fn).not.toBeNull();
+    expect(fn?.selector).toBe("0x10c5ed40");
+  });
+
+  it("15. should resolve bare packaging serial matches locally with GTIN and lot", () => {
+    const storage: Record<string, string> = {};
+    const mockLocalStorage = {
+      getItem: (k: string) => storage[k] || null,
+      setItem: (k: string, v: string) => { storage[k] = v; },
+      removeItem: (k: string) => { delete storage[k]; },
+      clear: () => { Object.keys(storage).forEach((k) => delete storage[k]); },
+    };
+    const origWindow = globalThis.window;
+    const origStorage = (globalThis as any).localStorage;
+    (globalThis as any).window = { localStorage: mockLocalStorage };
+    (globalThis as any).localStorage = mockLocalStorage;
+
+    try {
+      saveKnownSerial(16, TEST_SERIAL_16, "Amoxicillin 500mg", TEST_PT1_HASH_16, TEST_GTIN, TEST_LOT);
+      const matched = Object.values(getAllKnownSerials()).find(
+        (entry) => normalizeSerial(entry.serial) === normalizeSerial(` ${TEST_SERIAL_16.toLowerCase()} `)
+      );
+      expect(matched?.unitId).toBe("16");
+      expect(matched?.gtin).toBe(TEST_GTIN);
+      expect(matched?.lot).toBe(TEST_LOT);
+    } finally {
+      (globalThis as any).window = origWindow;
+      (globalThis as any).localStorage = origStorage;
+    }
+  });
+
+  it("16. should verify post-legacy PT1 child #16 at POS only when GTIN and lot are supplied", async () => {
+    const missingReq = new NextRequest("http://localhost:3000/api/pos/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tenant-Key": TEST_TENANT_KEY },
+      body: JSON.stringify({
+        unitId: 16,
+        serial: TEST_SERIAL_16,
+        vendorAddress: ownerWallet.address,
+        audience: "pos",
+      }),
+    });
+    const missingRes = await posVerifyPost(missingReq);
+    expect(missingRes.status).toBe(404);
+
+    const validReq = new NextRequest("http://localhost:3000/api/pos/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tenant-Key": TEST_TENANT_KEY },
+      body: JSON.stringify({
+        unitId: 16,
+        serial: TEST_SERIAL_16,
+        gtin: TEST_GTIN,
+        lot: TEST_LOT,
+        vendorAddress: ownerWallet.address,
+        audience: "pos",
+      }),
+    });
+    const validRes = await posVerifyPost(validReq);
+    const validData = await validRes.json();
+    expect(validRes.status).toBe(200);
+    expect(validData.authentic).toBe(true);
+    expect(validData.dispensable).toBe(true);
+    expect(validData.packagingSerialVerified).toBe(true);
+  });
+
+  it("17. should propagate GTIN, lot, and PT1 child hashing across pos, verify, and wallet actions", () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const posText = fs.readFileSync(path.join(repoRoot, "frontend/src/app/pos/page.tsx"), "utf-8");
+    const verifyText = fs.readFileSync(path.join(repoRoot, "frontend/src/app/verify/page.tsx"), "utf-8");
+    const actionsText = fs.readFileSync(path.join(repoRoot, "frontend/src/hooks/useWalletActions.ts"), "utf-8");
+
+    expect(posText).toContain("getKnownUnitData(numId)");
+    expect(posText).toContain("gtin: gtinToSend");
+    expect(posText).toContain("lot: lotToSend");
+    expect(posText).toContain("gtin: pinGtin");
+    expect(posText).toContain("lot: pinLot");
+    expect(posText).toContain("signForwardRequestForSale");
+
+    expect(verifyText).toContain("getKnownUnitData(activeUnitId)");
+    expect(verifyText).toContain("gtin: effectiveGtin || undefined");
+    expect(verifyText).toContain("lot: effectiveLot || undefined");
+    expect(verifyText).toContain("gtin: gtinParam");
+
+    expect(actionsText).toContain("initiatePartialTransferWithSerialHash");
+    expect(actionsText).toContain("buildChildPt1Identity");
+    expect(actionsText).toContain("computeSerialHash(effectiveGtin, effectiveLot, childSerial)");
+  });
+
+  it("18. recipientBook deduplicates addresses case-insensitively and sorts by frequency and recency", () => {
+    const storage: Record<string, string> = {};
+    const mockLocalStorage = {
+      getItem: (k: string) => storage[k] || null,
+      setItem: (k: string, v: string) => { storage[k] = v; },
+      removeItem: (k: string) => { delete storage[k]; },
+      clear: () => { Object.keys(storage).forEach((k) => delete storage[k]); },
+    };
+    const origWindow = globalThis.window;
+    const origStorage = (globalThis as any).localStorage;
+    (globalThis as any).window = { localStorage: mockLocalStorage };
+    (globalThis as any).localStorage = mockLocalStorage;
+
+    try {
+      const pharmacyAddr = "0xe88a5608B536BCc9d557823234BacA9a00F2540B";
+      const distributorAddr = "0x1589df48e9F04926E260Bf813c42dFb4a71893A3";
+
+      saveRecipient(pharmacyAddr.toLowerCase(), "Main Pharmacy", 1_700_000_000_000);
+      saveRecipient(distributorAddr, "Regional Hub", 1_700_000_100_000);
+      saveRecipient(pharmacyAddr.toUpperCase().replace("0X", "0x"), undefined, 1_700_000_200_000);
+      saveRecipient("not-an-address");
+
+      const list = getSavedRecipients();
+      expect(list).toHaveLength(2);
+      expect(list[0].address).toBe(pharmacyAddr);
+      expect(list[0].label).toBe("Main Pharmacy");
+      expect(list[0].transferCount).toBe(2);
+      expect(list[0].lastTransferredAt).toBe(1_700_000_200_000);
+      expect(list[1].address).toBe(distributorAddr);
+      expect(list[1].transferCount).toBe(1);
+
+      const afterRemove = removeSavedRecipient(distributorAddr.toLowerCase());
+      expect(afterRemove).toHaveLength(1);
+    } finally {
+      (globalThis as any).window = origWindow;
+      (globalThis as any).localStorage = origStorage;
+    }
+  });
+
+  it("19. mergeRecipientsWithHistory excludes self, deduplicates handshakes, and ranks combined recipients", () => {
+    const selfAddr = "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537";
+    const partnerA = "0xe88a5608B536BCc9d557823234BacA9a00F2540B";
+    const partnerB = "0x1589df48e9F04926E260Bf813c42dFb4a71893A3";
+
+    const merged = mergeRecipientsWithHistory({
+      account: selfAddr,
+      saved: [
+        { address: selfAddr, transferCount: 5, lastTransferredAt: 9999999999999 },
+        { address: partnerB, label: "Hub B", transferCount: 1, lastTransferredAt: 1_700_000_050_000 },
+      ],
+      history: [
+        // Completed handshake for unit #8 should count once, not twice
+        { id: "8", type: "TransferInitiated", from: selfAddr, to: partnerA.toLowerCase(), txHash: "0xtx1", blockNumber: 1, timestamp: 1700000100 },
+        { id: "8", type: "TransferCompleted", from: selfAddr, to: partnerA, txHash: "0xtx2", blockNumber: 2, timestamp: 1700000200 },
+        { id: "9", type: "TransferInitiated", from: selfAddr, to: partnerA, txHash: "0xtx3", blockNumber: 3, timestamp: 1700000300 },
+        // Transfer to self excluded
+        { id: "10", type: "TransferInitiated", from: partnerA, to: selfAddr, txHash: "0xtx4", blockNumber: 4, timestamp: 1700000400 },
+      ],
+    });
+
+    expect(merged.map((r) => r.address)).toEqual([partnerA, partnerB]);
+    expect(merged[0].transferCount).toBe(2);
+    expect(merged[0].lastTransferredAt).toBe(1_700_000_300_000);
+    expect(merged[1].label).toBe("Hub B");
+  });
+
+  it("20. wires saved recipient picker into TransferActionForm/TransfersTab and manual serial fallback in pos/page.tsx", () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const formText = fs.readFileSync(path.join(repoRoot, "frontend/src/components/wallet/tabs/TransferActionForm.tsx"), "utf-8");
+    const tabText = fs.readFileSync(path.join(repoRoot, "frontend/src/components/wallet/tabs/TransfersTab.tsx"), "utf-8");
+    const posText = fs.readFileSync(path.join(repoRoot, "frontend/src/app/pos/page.tsx"), "utf-8");
+
+    expect(tabText).toContain("account={account}");
+    expect(tabText).toContain("history={history}");
+    expect(formText).toContain("mergeRecipientsWithHistory");
+    expect(formText).toContain("saveRecipient");
+    expect(formText).toContain('data-testid="recipient-chip"');
+
+    expect(posText).toContain('currentVerification.blockReason === "UNVERIFIED_SERIAL"');
+    expect(posText).toContain("Verify Packaging Serial");
+    expect(posText).toContain("manualSerialInput");
   });
 });

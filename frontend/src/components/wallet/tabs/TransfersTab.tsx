@@ -21,7 +21,7 @@ interface TransfersTabProps {
   history: HistoryEntry[];
   units: UnitRecord[];
   loading: boolean;
-  onInitiateTransfer: (unitId: string, receiver: string, quantity: number) => Promise<void>;
+  onInitiateTransfer: (unitId: string, receiver: string, quantity: number) => Promise<boolean | void>;
   onMarkAsSold: (unitId: string, quantity: number) => Promise<void>;
   onAcceptTransfer: (unitId: string) => Promise<void>;
   onRejectTransfer: (unitId: string) => Promise<void>;
@@ -194,6 +194,8 @@ export function TransfersTab({
 
       {/* 2. Transfer and Dispensing Form */}
       <TransferActionForm
+        account={account}
+        history={history}
         availableStockUnits={availableStockUnits}
         canTransact={canTransact}
         loading={loading}
