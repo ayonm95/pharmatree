@@ -57,6 +57,7 @@ export function MobileNavDrawer({
 
   return (
     <div
+      className="drawer-backdrop-enter"
       style={{
         position: "fixed",
         inset: 0,
@@ -71,6 +72,7 @@ export function MobileNavDrawer({
     >
       <div
         ref={drawerRef}
+        className="drawer-panel-enter"
         role="dialog"
         aria-modal="true"
         aria-label="Navigation Menu"

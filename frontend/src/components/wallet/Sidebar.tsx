@@ -22,13 +22,17 @@ export interface NavItem {
 interface SidebarProps {
   activeMode: string;
   canCreateUnit: boolean;
+  isRoleLoading?: boolean;
   pendingTransfersCount?: number;
 }
 
-export function Sidebar({ activeMode, canCreateUnit }: SidebarProps) {
+export function Sidebar({ activeMode, canCreateUnit, isRoleLoading = false }: SidebarProps) {
+  const showCreateLink = canCreateUnit || activeMode === "create";
+  const showCreateSkeleton = !showCreateLink && isRoleLoading;
+
   const navItems: NavItem[] = [
     { key: "overview", label: "Overview", href: "/", icon: LayoutDashboard },
-    ...(canCreateUnit
+    ...(showCreateLink
       ? [{ key: "create" as const, label: "Create Unit", href: "/create", icon: PackagePlus }]
       : []),
     { key: "admin", label: "Admin", href: "/admin", icon: ShieldCheck },
@@ -58,29 +62,42 @@ export function Sidebar({ activeMode, canCreateUnit }: SidebarProps) {
           const Icon = item.icon;
 
           return (
-            <Link
-              key={item.key}
-              href={item.href}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "var(--space-3)",
-                padding: "var(--space-3) var(--space-4)",
-                minHeight: "44px",
-                borderRadius: "var(--radius-control)",
-                fontFamily: "var(--font-sans)",
-                fontSize: "var(--text-sm)",
-                fontWeight: isActive ? 600 : 500,
-                color: isActive ? "var(--color-primary-fg)" : "var(--color-text-main)",
-                backgroundColor: isActive ? "var(--color-primary)" : "transparent",
-                transition: "var(--transition-all-safe)",
-                textDecoration: "none",
-              }}
-              aria-current={isActive ? "page" : undefined}
-            >
-              <Icon size={18} aria-hidden={true} />
-              <span>{item.label}</span>
-            </Link>
+            <React.Fragment key={item.key}>
+              <Link
+                href={item.href}
+                className={item.key === "create" ? "fade-in" : undefined}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "var(--space-3)",
+                  padding: "var(--space-3) var(--space-4)",
+                  minHeight: "44px",
+                  borderRadius: "var(--radius-control)",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "var(--text-sm)",
+                  fontWeight: isActive ? 600 : 500,
+                  color: isActive ? "var(--color-primary-fg)" : "var(--color-text-main)",
+                  backgroundColor: isActive ? "var(--color-primary)" : "transparent",
+                  transition: "var(--transition-all-safe)",
+                  textDecoration: "none",
+                }}
+                aria-current={isActive ? "page" : undefined}
+              >
+                <Icon size={18} aria-hidden={true} />
+                <span>{item.label}</span>
+              </Link>
+              {item.key === "overview" && showCreateSkeleton && (
+                <div
+                  aria-hidden="true"
+                  className="skeleton-pulse"
+                  style={{
+                    height: "44px",
+                    borderRadius: "var(--radius-control)",
+                    opacity: 0.65,
+                  }}
+                />
+              )}
+            </React.Fragment>
           );
         })}
       </nav>

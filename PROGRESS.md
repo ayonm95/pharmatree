@@ -1,4 +1,4 @@
-<!-- test-counts: total=913 pr=850 vitest=757 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=920 pr=857 vitest=764 hardhat=93 oracle=63 markup=283 -->
 # Progress Tracker — PharmaTree Monorepo
 
 > **Canonical Verification Master**: For exhaustive 5-gate hardening matrices, 4-column verification logs, and chronological audits, see **[PROGRESS_TRACKER.md](PROGRESS_TRACKER.md)**.
@@ -10,15 +10,22 @@
 - **Live Production URL**: `https://pharmatree.vercel.app` (Sepolia testnet prototype)
 - **Production Deployment Status**: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
 - **Author Identity**: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship)
-- **Total Automated Tests**: **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (909 passing | 4 skipped without local DB; 913 passing in CI with `postgres:16`)
+- **Total Automated Tests**: **920 total automated tests** = **637 behavioural tests** (481 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (916 passing | 4 skipped without local DB; 920 passing in CI with `postgres:16`)
   - **Hardhat Smart Contract & Invariant Tests**: 93 passing across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes)
-  - **Vitest Frontend PR Deterministic Tests**: 757 tests across 40 test files (474 behavioural tests + 283 markup checks in `frontend/test/markup/`; 753 passing | 4 skipped without live DB; all 757 passing in CI with `postgres:16` container)
-  - **Monorepo PR Deterministic Suite Total**: 850 passing (93 Hardhat + 757 Vitest in CI; 100% green)
+  - **Vitest Frontend PR Deterministic Tests**: 764 tests across 40 test files (481 behavioural tests + 283 markup checks in `frontend/test/markup/`; 760 passing | 4 skipped without live DB; all 764 passing in CI with `postgres:16` container)
+  - **Monorepo PR Deterministic Suite Total**: 857 passing (93 Hardhat + 764 Vitest in CI; 100% green)
   - **Nightly Sepolia Oracle Suite**: 63 passing (live Sepolia on-chain assertions in `adversarialSepoliaOracleChallenger2.test.ts`)
 
 ---
 
 ## Milestone Timeline & Completed Features ([x])
+
+- [x] **Milestone M-POS-UX: POS `PT1` Verification, Standard/High-Risk Policy, Recipient Picker & Smooth Transitions** *(Completed Dec 5, 2026)*
+  - [x] Propagated `gtin` and `lot` via `getKnownUnitData` across `/pos`, `/verify`, and client-signed POS splits (`computeSerialHash` + `saveKnownSerial`).
+  - [x] Added **POS Verification Policy Before Selling** (`Standard (Serial Optional)` vs `High-Risk (Strict Barcode / Serial)`) in `CreateTab` and `useWalletActions`, allowing authorized custodians to dispense Standard units on `/pos` without serial lock while strictly enforcing serial verification for `[HIGH-RISK]` units.
+  - [x] Updated `initiateTransfer` and `markAsSold` partial splits to use `initiatePartialTransferWithSerialHash` and `PT1` child serial hashing while preserving $\Sigma Q \le parentQty$.
+  - [x] Added deduplicated saved/recent recipient quick-picker (`recipientBook.ts`, `TransfersTab.tsx`, `TransferActionForm.tsx`).
+  - [x] Fixed dev Fast Refresh reload flicker in `db.ts` (write `.pharmatree-data` under `os.tmpdir()` in development) and added smooth CSS loading/tab/sidebar transitions (`globals.css`, `Sidebar.tsx`, `MobileNavDrawer.tsx`, `PharmaWalletView.tsx`).
 
 - [x] **Milestone M1: Evidence Tightening, Smoke Checks, and /api/ready Gating** *(Completed Nov 17, 2026)*
   - [x] Gated `/api/ready` diagnostic subsystem checks (`rpc`, `database`, `redis`, `relayer`, `env`), `pendingMigrations`, `missingEnv`, `placeholderEnv`, and `details` strictly behind `READY_TOKEN` (or `Authorization: Bearer <token>`). Unauthenticated callers receive clean `{ ready, status, commitSha }` with zero telemetry leakage.
@@ -76,12 +83,18 @@
   - [x] Extracted `derivePosDisplayState` (`frontend/src/lib/pos/posDisplayState.ts`), hoisted `{showDispenseReceipt && dispenseResult && ...}` outside `{canDispense && ...}` in `pos/page.tsx`, guarded `isCounterfeitOrBad` and `LOCKED DISPENSING NOTICES` with `!dispenseResult`, and generalized `TransactionProgressModal.tsx:227` unknown-state subtitle (`409/5xx` & timeout) with 6 regression tests in `frontend/test/posFullPackAndModal.test.ts`.
   - [x] Raised `/api/ready` probe deadline from `2_000 ms` to `10_000 ms` (above `db.ts`'s `8_000 ms` `connectionTimeoutMillis`) with `finally` timer cleanup, decoupled `initDbSchema()` DDL from the readiness hot path (`SELECT 1;` + `schema_migrations` + `seal_secrets`), and attached `pool.on("error", ...)` in `frontend/src/lib/db.ts` (covered by new tests in `readinessGate.test.ts` and `driverSelection.test.ts`).
   - [x] Added root `wrangler.toml` for `scripts/monitor-worker.mjs` (`crons = ["*/5 * * * *"]`), keeping `.github/workflows/uptime-monitor.yml` at `*/5 * * * *` until operator Cloudflare deployment is verified.
-  - [x] Redacted leaked host-local home paths (`<repo>`, `<upstream-files>`) from `evidence/c-stepper-safety-2026-11-24.txt` & `evidence/sale-flow-audit-2026-11-24b.txt`, updated `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`, and reconciled all doc counts & metrics (`913` total / `850` PR / `757` Vitest across `40` files / `283` markup = `37.4%`).
+  - [x] Redacted leaked host-local home paths (`<repo>`, `<upstream-files>`) from `evidence/c-stepper-safety-2026-11-24.txt` & `evidence/sale-flow-audit-2026-11-24b.txt`, updated `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`, and reconciled all doc counts & metrics (`913` total / `850` PR / `757` Vitest across `40` files / `283` markup = `37.4%`). <!-- history -->
 
 - [x] **Milestone M-Fix2: Post-Deploy Live Proof, Gate 3 Refresh, Governance Audit & Dual Evidence Index Sync** *(Completed Nov 28, 2026)*
   - [x] Verified live `https://pharmatree.vercel.app` @ `b13adb37`: `/api/ready` cold-start `HTTP/2 200` (`4.52s`), `smoke-prod.sh` (`5/5`), sanitized `npm ls next sharp`, `scan-client-bundle.sh` (`0` leaks across 7 routes / 22 chunks), and 21/21 live Playwright `/pos` failure-injection & full-pack receipt checks.
   - [x] Refreshed Gate 3 bad/good fixture canaries (`exit 1` / `exit 0`), Next.js `16.4.6` Turbopack `16/16` static pages (20 routes) build, `npm run test:gate3` (`allPass: true`, max CLS `0.000653`, POS CLS `0.000083`), and standardized `16/16 static pages (20 routes)` phrasing across active docs.
   - [x] Audited local credential gates (`POS_TENANT_KEY`/`READY_TOKEN`/`CLOUDFLARE_*`/`VERCEL_TOKEN` unset), documented `scripts/vercel-ignore.sh` dashboard inactivity (`8076541806`), committed sanitized `evidence/auditor-report-2026-11-24b.txt`, and regenerated `evidence/INDEX-2026-11-24.txt` & `evidence/INDEX-2026-11-24b.txt`.
+
+- [x] **POS, `/verify` & Partial-Transfer `PT1` Serial Propagation Fix** *(Completed Dec 5, 2026)*
+  - [x] Added `initiatePartialTransferWithSerialHash` to `PHARMA_TREE_ABI` and updated `useWalletActions.ts` to preserve `PT1` serial/GTIN/lot identities on partial transfers and partial sales.
+  - [x] Fixed `pos/page.tsx` and `verify/page.tsx` to recover & propagate `gtin`/`lot` across verification, scratch-seal checks, EIP-712 `ForwardRequest` signing, and `/api/pos/sell` dispensing, plus inline POS terminal key & direct wallet dispense support.
+  - [x] Added `frontend/src/lib/recipientBook.ts` with case-insensitive deduplication and wired saved/recent recipient quick-pick chips into `TransfersTab.tsx` / `TransferActionForm.tsx`, plus manual serial fallback in `pos/page.tsx`.
+  - [x] Added 7 regression tests in `frontend/test/newUnitGs1Flow.test.ts` (764 Vitest across 40 files, 857 PR total).
 
 ---
 
@@ -95,9 +108,9 @@
 ---
 
 ## Verified Test Matrix & Quality Gates
-- **Total Tests Passing**: **913 total automated tests** = **630 behavioural tests** (474 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (909 passing | 4 skipped without local DB; 913 passing in CI with `postgres:16`)
+- **Total Tests Passing**: **920 total automated tests** = **637 behavioural tests** (481 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (916 passing | 4 skipped without local DB; 920 passing in CI with `postgres:16`)
   - Hardhat Smart Contract Suites: 93 / 93
-  - Vitest Frontend PR Deterministic Suites: 757 tests across 40 test files (474 behavioural + 283 markup checks; 753 passing / 4 skipped without DATABASE_URL; all 757 passing in CI test-postgres)
+  - Vitest Frontend PR Deterministic Suites: 764 tests across 40 test files (481 behavioural + 283 markup checks; 760 passing / 4 skipped without DATABASE_URL; all 764 passing in CI test-postgres)
   - Nightly Sepolia Oracle Suite: 63 / 63
 - **Turbopack Production Build**: 16/16 static pages (20 routes: 19 application routes + `/_not-found`) compiled cleanly with 0 errors.
 - **ESLint**: 0 errors, 0 warnings across monorepo workspaces.

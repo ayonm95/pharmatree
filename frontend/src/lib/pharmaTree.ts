@@ -47,6 +47,7 @@ export const PHARMA_TREE_ABI = [
   "function createChildUnitsBatch(uint256 _parentId, uint8 _childLevel, string _metadata, bytes32[] _serialHashes, uint256[] _quantities)",
   "function initiateTransfer(uint256 _id, address _receiver) returns (uint256)",
   "function initiatePartialTransfer(uint256 _id, address _receiver, uint256 _quantity) returns (uint256)",
+  "function initiatePartialTransferWithSerialHash(uint256 _id, address _receiver, uint256 _quantity, bytes32 _childSerialHash) returns (uint256)",
   "function acceptTransfer(uint256 _id)",
   "function rejectTransfer(uint256 _id)",
   "function cancelTransfer(uint256 _id)",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ViewMode, UnitRecord } from "@/types/pharmatree";
@@ -57,6 +57,33 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
   const pendingTransferUnits = useMemo(() => units.filter((u) => u.status === 1 && (u.currentOwner.toLowerCase() === lowerAccount || u.pendingReceiver.toLowerCase() === lowerAccount)), [lowerAccount, units]);
   const availableStockUnits = useMemo(() => units.filter((u) => u.status === 0 && u.currentOwner.toLowerCase() === lowerAccount), [lowerAccount, units]);
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
+  const [cachedCanCreate, setCachedCanCreate] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      if (account) {
+        const nextVal = role.manufacturer || isAdmin;
+        setCachedCanCreate(nextVal);
+        sessionStorage.setItem("pharma_can_create_cache", nextVal ? "1" : "0");
+      } else if (isDataLoading || chainLoading) {
+        setCachedCanCreate(sessionStorage.getItem("pharma_can_create_cache") === "1");
+      } else {
+        setCachedCanCreate(false);
+        sessionStorage.removeItem("pharma_can_create_cache");
+      }
+    } catch {
+      setCachedCanCreate(false);
+    }
+  }, [account, role.manufacturer, isAdmin, isDataLoading, chainLoading]);
+
+  const effectiveCanCreate = account ? canCreate : cachedCanCreate;
+  const isRoleLoading = Boolean((isDataLoading || chainLoading) && !account);
+  const isTabSkeleton =
+    (mode === "overview" && isDataLoading && units.length === 0) ||
+    (mode === "create" && isDataLoading && !account) ||
+    (mode === "admin" && isDataLoading && !account) ||
+    (mode === "transfers" && isDataLoading && units.length === 0) ||
+    (mode === "inventory" && isDataLoading && units.length === 0);
 
   const handleConnectWallet = useCallback(async () => {
     const res = await connectWallet();
@@ -95,24 +122,24 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
       </header>
 
       <div style={{ display: "flex", flex: 1 }}>
-        <Sidebar activeMode={mode} canCreateUnit={canCreate} />
-        <MobileNavDrawer isOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} activeMode={mode} canCreateUnit={canCreate} />
+        <Sidebar activeMode={mode} canCreateUnit={effectiveCanCreate} isRoleLoading={isRoleLoading} />
+        <MobileNavDrawer isOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} activeMode={mode} canCreateUnit={effectiveCanCreate} />
 
         <main id="main-content" style={{ flex: 1, padding: "var(--space-6) var(--space-4)", maxWidth: "1280px", margin: "0 auto", width: "100%", display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
           <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--space-4)" }}>
-            <Card padding="sm" style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Card padding="sm" className="stagger-item" style={{ "--stagger-index": 0, display: "flex", flexDirection: "column", gap: "var(--space-1)" } as React.CSSProperties}>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600, textTransform: "uppercase" }}>Wallet Account</span>
               <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>{connected ? <CopyableHash hash={account} /> : "Not Connected"}</strong>
             </Card>
-            <Card padding="sm" style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Card padding="sm" className="stagger-item" style={{ "--stagger-index": 1, display: "flex", flexDirection: "column", gap: "var(--space-1)" } as React.CSSProperties}>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600, textTransform: "uppercase" }}>Role Authorization</span>
               <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>{role.manufacturer && role.handler ? "Manufacturer + Handler" : role.manufacturer ? "Manufacturer" : role.handler ? "Handler" : isAdmin ? "System Admin" : "Standard Account"}</strong>
             </Card>
-            <Card padding="sm" style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+            <Card padding="sm" className="stagger-item" style={{ "--stagger-index": 2, display: "flex", flexDirection: "column", gap: "var(--space-1)" } as React.CSSProperties}>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600, textTransform: "uppercase" }}>Smart Contract</span>
               <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}><CopyableHash hash={readonlyContract.target as string} /></strong>
             </Card>
-            <Card padding="sm" style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)", cursor: "pointer" }} onClick={() => setNotifOpen(true)}>
+            <Card padding="sm" className="stagger-item" style={{ "--stagger-index": 3, display: "flex", flexDirection: "column", gap: "var(--space-1)", cursor: "pointer" } as React.CSSProperties} onClick={() => setNotifOpen(true)}>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 600, textTransform: "uppercase" }}>Pending Inbound</span>
               <strong style={{ fontSize: "var(--text-lg)", color: pendingIncoming.length > 0 ? "var(--color-warning)" : "var(--color-text-main)", fontVariantNumeric: "tabular-nums" }}>{pendingApprovalCount} batches</strong>
             </Card>
@@ -121,6 +148,7 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
           {pendingIncoming.length > 0 && (
             <div
               role="alert"
+              className="panel-reveal"
               style={{
                 padding: "var(--space-3) var(--space-4)",
                 borderRadius: "var(--radius-control)",
@@ -158,11 +186,13 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
             </div>
           )}
 
-          {mode === "overview" && (isDataLoading && units.length === 0 ? <OverviewSkeleton /> : <OverviewTab account={account} units={units} role={role} isAdmin={isAdmin} canCreateUnit={canCreate} />)}
-          {mode === "create" && (isDataLoading && !account ? <CreateTabSkeleton /> : <CreateTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onCreateMedicine={actions.createMedicine} onConnectWallet={handleConnectWallet} />)}
-          {mode === "admin" && (isDataLoading && !account ? <AdminTabSkeleton /> : <AdminTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onAssignRole={actions.assignRole} onConnectWallet={handleConnectWallet} />)}
-          {mode === "transfers" && (isDataLoading && units.length === 0 ? <TransfersSkeleton /> : <TransfersTab account={account} role={role} isAdmin={isAdmin} availableStockUnits={availableStockUnits} pendingTransferUnits={pendingTransferUnits} history={history} units={units} loading={actions.loading} onInitiateTransfer={actions.initiateTransfer} onMarkAsSold={actions.markAsSold} onAcceptTransfer={actions.acceptTransfer} onRejectTransfer={actions.rejectTransfer} onSelectUnitDetail={setModalUnit} />)}
-          {mode === "inventory" && (isDataLoading && units.length === 0 ? <InventorySkeleton /> : <InventoryTab account={account} units={units} history={history} role={role} isAdmin={isAdmin} onOpenQr={setQrUnit} onSelectUnitDetail={setModalUnit} onReclaim={actions.reclaimUnit} />)}
+          <div key={`${mode}-${isTabSkeleton ? "loading" : "ready"}`} className="tab-stage-enter">
+            {mode === "overview" && (isDataLoading && units.length === 0 ? <OverviewSkeleton /> : <OverviewTab account={account} units={units} role={role} isAdmin={isAdmin} canCreateUnit={canCreate} />)}
+            {mode === "create" && (isDataLoading && !account ? <CreateTabSkeleton /> : <CreateTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onCreateMedicine={actions.createMedicine} onConnectWallet={handleConnectWallet} />)}
+            {mode === "admin" && (isDataLoading && !account ? <AdminTabSkeleton /> : <AdminTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onAssignRole={actions.assignRole} onConnectWallet={handleConnectWallet} />)}
+            {mode === "transfers" && (isDataLoading && units.length === 0 ? <TransfersSkeleton /> : <TransfersTab account={account} role={role} isAdmin={isAdmin} availableStockUnits={availableStockUnits} pendingTransferUnits={pendingTransferUnits} history={history} units={units} loading={actions.loading} onInitiateTransfer={actions.initiateTransfer} onMarkAsSold={actions.markAsSold} onAcceptTransfer={actions.acceptTransfer} onRejectTransfer={actions.rejectTransfer} onSelectUnitDetail={setModalUnit} />)}
+            {mode === "inventory" && (isDataLoading && units.length === 0 ? <InventorySkeleton /> : <InventoryTab account={account} units={units} history={history} role={role} isAdmin={isAdmin} onOpenQr={setQrUnit} onSelectUnitDetail={setModalUnit} onReclaim={actions.reclaimUnit} />)}
+          </div>
         </main>
       </div>
 

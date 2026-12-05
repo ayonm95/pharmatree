@@ -4,7 +4,34 @@ import { useState, useCallback } from "react";
 import { ethers } from "ethers";
 import { generateClientSerial, computeSerialHash } from "@/lib/serial";
 import { formatGtin14 } from "@/lib/gs1";
-import { saveKnownSerial } from "@/lib/clientUnits";
+import { saveKnownSerial, getKnownUnitData } from "@/lib/clientUnits";
+
+/**
+ * Generates a PT1 domain-separated serial & hash for a split child unit,
+ * inheriting GTIN/lot from parent metadata or local storage when available.
+ */
+function buildChildPt1Identity(unitId: string | number, metadata?: string) {
+  const known = typeof window !== "undefined" ? getKnownUnitData(unitId) : null;
+  const effectiveGtin = known?.gtin || "00300123456785";
+  const childSerial = generateClientSerial(20);
+  const effectiveLot = known?.lot || `BATCH-${new Date().getFullYear()}-${String(unitId).padStart(4, "0")}`;
+  const childSerialHash = computeSerialHash(effectiveGtin, effectiveLot, childSerial);
+  const medName = (known?.name || metadata || "Medicine").split(",")[0]?.trim() || "Medicine";
+  return { childSerial, childSerialHash, effectiveGtin, effectiveLot, medName };
+}
+
+function extractCreatedChildId(receipt: any, iface: any): number | null {
+  if (!receipt?.logs || !iface) return null;
+  for (const log of receipt.logs) {
+    try {
+      const parsed = iface.parseLog(log);
+      if (parsed && (parsed.name === "UnitCreated" || parsed.name === "RootUnitCreated")) {
+        return Number(parsed.args.unitId ?? parsed.args.id ?? parsed.args[0]);
+      }
+    } catch {}
+  }
+  return null;
+}
 
 interface UseWalletActionsProps {
   contract: ethers.Contract | null;
@@ -28,7 +55,13 @@ export function useWalletActions({
   const [loading, setLoading] = useState(false);
 
   const createMedicine = useCallback(
-    async (name: string, quantity: string, gtin?: string, lot?: string) => {
+    async (
+      name: string,
+      quantity: string,
+      gtin?: string,
+      lot?: string,
+      verificationPolicy: "standard" | "high_risk" = "standard"
+    ) => {
       if (!contract || !account) {
         notify("Connect a wallet before creating a medicine batch.", "error");
         return;
@@ -45,7 +78,11 @@ export function useWalletActions({
 
       try {
         setLoading(true);
-        const metadata = name.trim().slice(0, 128);
+        const baseName = name.trim();
+        const metadata =
+          verificationPolicy === "high_risk"
+            ? `${baseName.slice(0, 116)} [HIGH-RISK]`
+            : baseName.slice(0, 128);
         const autoSerial = generateClientSerial(20);
         const autoExpiry = Math.floor(Date.now() / 1000) + 730 * 86400; // 2 years default shelf life
 
@@ -235,14 +272,14 @@ export function useWalletActions({
   );
 
   const initiateTransfer = useCallback(
-    async (unitId: string, receiver: string, quantity: number) => {
+    async (unitId: string, receiver: string, quantity: number): Promise<boolean> => {
       if (!contract || !account) {
         notify("Connect a wallet before initiating a transfer.", "error");
-        return;
+        return false;
       }
       if (!ethers.isAddress(receiver)) {
         notify("Enter a valid receiver wallet address.", "error");
-        return;
+        return false;
       }
 
       try {
@@ -254,17 +291,55 @@ export function useWalletActions({
         if (!isMfr && !isHnd) {
           notify("Transfer blocked: receiver is not an authorized manufacturer or handler.", "error");
           setLoading(false);
-          return;
+          return false;
         }
 
-        const tx = await contract.initiatePartialTransfer(Number(unitId), receiver, quantity);
-        await tx.wait();
-        notify("Custody transfer initiated. Awaiting receiver approval.", "success");
+        const details = await readonlyContract.getUnitDetails(Number(unitId));
+        const totalQty = Number(details[7]);
+        const unitMeta = String(details[8] || "");
+
+        let tx;
+        let splitIdentity: ReturnType<typeof buildChildPt1Identity> | null = null;
+
+        if (quantity >= totalQty && typeof contract.initiateTransfer === "function") {
+          tx = await contract.initiateTransfer(Number(unitId), receiver);
+        } else if (typeof contract.initiatePartialTransferWithSerialHash === "function") {
+          splitIdentity = buildChildPt1Identity(unitId, unitMeta);
+          tx = await contract.initiatePartialTransferWithSerialHash(
+            Number(unitId),
+            receiver,
+            quantity,
+            splitIdentity.childSerialHash
+          );
+        } else {
+          tx = await contract.initiatePartialTransfer(Number(unitId), receiver, quantity);
+        }
+
+        const receipt = await tx.wait();
+        const childUnitId = splitIdentity ? extractCreatedChildId(receipt, contract.interface) : null;
+        if (splitIdentity && childUnitId) {
+          saveKnownSerial(
+            childUnitId,
+            splitIdentity.childSerial,
+            splitIdentity.medName,
+            splitIdentity.childSerialHash,
+            splitIdentity.effectiveGtin,
+            splitIdentity.effectiveLot
+          );
+          notify(
+            `Custody transfer initiated. Awaiting receiver approval. Child Unit #${childUnitId} (Serial: ${splitIdentity.childSerial})`,
+            "success"
+          );
+        } else {
+          notify("Custody transfer initiated. Awaiting receiver approval.", "success");
+        }
         await refreshData(account, contract);
+        return true;
       } catch (err: any) {
         console.error("initiateTransfer error:", err);
         const reason = err?.message || "Failed to initiate custody transfer.";
         notify(reason.slice(0, 120), "error");
+        return false;
       } finally {
         setLoading(false);
       }
@@ -284,15 +359,37 @@ export function useWalletActions({
         let tx;
         const details = await readonlyContract.getUnitDetails(Number(unitId));
         const totalQty = Number(details[7]);
+        const unitMeta = String(details[8] || "");
+        let splitIdentity: ReturnType<typeof buildChildPt1Identity> | null = null;
+
         if (quantity < totalQty) {
-          const childSerial = "SN" + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
-          const childSerialHash = ethers.keccak256(ethers.toUtf8Bytes(childSerial));
-          tx = await contract.sellQuantityWithSerialHash(Number(unitId), quantity, childSerialHash);
+          splitIdentity = buildChildPt1Identity(unitId, unitMeta);
+          tx = await contract.sellQuantityWithSerialHash(
+            Number(unitId),
+            quantity,
+            splitIdentity.childSerialHash
+          );
         } else {
           tx = await contract.markAsSold(Number(unitId));
         }
-        await tx.wait();
-        notify("Medicine marked as sold / dispensed.", "success");
+        const receipt = await tx.wait();
+        const childUnitId = splitIdentity ? extractCreatedChildId(receipt, contract.interface) : null;
+        if (splitIdentity && childUnitId) {
+          saveKnownSerial(
+            childUnitId,
+            splitIdentity.childSerial,
+            splitIdentity.medName,
+            splitIdentity.childSerialHash,
+            splitIdentity.effectiveGtin,
+            splitIdentity.effectiveLot
+          );
+          notify(
+            `Medicine marked as sold / dispensed. Child Unit #${childUnitId} (Serial: ${splitIdentity.childSerial})`,
+            "success"
+          );
+        } else {
+          notify("Medicine marked as sold / dispensed.", "success");
+        }
         await refreshData(account, contract);
       } catch (err: any) {
         console.error("markAsSold error:", err);
