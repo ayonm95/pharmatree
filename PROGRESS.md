@@ -20,6 +20,11 @@
 
 ## Milestone Timeline & Completed Features ([x])
 
+- [x] **Milestone M-PENDING-ROLE-FIX: Pending Transfer Status Alignment & Role Flicker Fix** *(Completed Dec 9, 2026)*
+  - [x] Added `roleResolved` state in `useChainData.ts` (reset on account switch/disconnect) and account-scoped `pharma_can_create_cache_<address>` in `PharmaWalletView.tsx` so `Create Unit` never flickers during route switches.
+  - [x] Added `pendingOutbound` banner in `PharmaWalletView.tsx`, **Status** column in `OverviewTab.tsx` Current Inventory table, unified `"Partially Pending Transfer"` / `"Pending Transfer Acceptance"` badges across `OverviewTab.tsx` and `InventoryTab.tsx`, and child-partition grouping in Handler `InventoryTab.tsx`.
+  - [x] Verified live on Sepolia (`Aritomycine 500mg` Unit `#15` full pending transfer; Unit `#16` 1/2 accepted `#17`, 1/4 pending `#16.2`/`#18`, 1/4 untouched `#16`), Playwright UI flow, `chrome-devtools-mcp` a11y audit, and `40/40` Vitest files (`760 passed | 4 skipped`).
+
 - [x] **Milestone M-POS-UX: POS `PT1` Verification, Standard/High-Risk Policy, Recipient Picker & Smooth Transitions** *(Completed Dec 5, 2026)*
   - [x] Propagated `gtin` and `lot` via `getKnownUnitData` across `/pos`, `/verify`, and client-signed POS splits (`computeSerialHash` + `saveKnownSerial`).
   - [x] Added **POS Verification Policy Before Selling** (`Standard (Serial Optional)` vs `High-Risk (Strict Barcode / Serial)`) in `CreateTab` and `useWalletActions`, allowing authorized custodians to dispense Standard units on `/pos` without serial lock while strictly enforcing serial verification for `[HIGH-RISK]` units.
