@@ -183,7 +183,7 @@ export function useChainData() {
     }
   }, []);
 
-  const fetchAllUnits = useCallback(async (contractInstance: ethers.Contract): Promise<UnitRecord[]> => {
+  const fetchAllUnits = useCallback(async (contractInstance: ethers.Contract, forceRefresh = false): Promise<UnitRecord[]> => {
     try {
       let onChainCount = 0;
       try {
@@ -193,9 +193,13 @@ export function useChainData() {
         console.warn("Could not read unitCounter from RPC:", countErr);
       }
 
-      // Fast path: Query indexed database projection endpoint
-      try {
-        const res = await fetch("/api/units?limit=100");
+      if (forceRefresh) {
+        activityCache = null;
+        void fetch("/api/units?limit=100&refresh=true").catch(() => {});
+      } else {
+        // Fast path: Query indexed database projection endpoint (with sync refresh)
+        try {
+          const res = await fetch("/api/units?limit=100&refresh=true");
         if (res.ok) {
           const data = await res.json();
           // Ensure the fast API returned all registered units, not an incomplete slice
@@ -249,6 +253,7 @@ export function useChainData() {
         }
       } catch (apiErr) {
         console.warn("Fast indexer API fetch bypassed, using direct RPC:", apiErr);
+      }
       }
 
       // Fallback: Direct RPC loop if API is offline or projection is incomplete
@@ -315,7 +320,7 @@ export function useChainData() {
     }
   }, [fetchUnitActivity]);
 
-  const loadWalletData = useCallback(async (walletAddress: string, contractToUse: ethers.Contract = readonlyContract) => {
+  const loadWalletData = useCallback(async (walletAddress: string, contractToUse: ethers.Contract = readonlyContract, forceRefresh = false) => {
     setIsDataLoading(true);
     try {
       const [manufacturer, handler, adminAddress] = await Promise.all([
@@ -327,7 +332,7 @@ export function useChainData() {
       setIsAdmin(adminAddress.toLowerCase() === walletAddress.toLowerCase());
       setRoleResolved(true);
 
-      const allUnits = await fetchAllUnits(contractToUse);
+      const allUnits = await fetchAllUnits(contractToUse, forceRefresh);
       // Immediately set units so inventory renders in < 1s without waiting for 25 getLogs calls
       setUnits(allUnits);
 
