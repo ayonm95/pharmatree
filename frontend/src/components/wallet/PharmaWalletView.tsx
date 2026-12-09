@@ -43,7 +43,7 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
   const { toasts, addToast, removeToast } = useToast();
   const actions = useWalletActions({
     contract, readonlyContract, account, role, isAdmin,
-    refreshData: loadWalletData,
+    refreshData: (addr, c) => loadWalletData(addr, c, true),
     notify: (msg, tone = "success") => addToast(msg, tone === "error" ? "error" : "success"),
   });
 
