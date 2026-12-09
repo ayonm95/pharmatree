@@ -49,14 +49,20 @@ export function InventoryTab({
         );
     const manufacturerTree = isAdmin || relevant.some((unit) => unit.manufacturer.toLowerCase() === lowerAccount);
     if (!manufacturerTree) {
-      return relevant
+      const handlerUnits = relevant
         .filter(
           (unit) =>
             (unit.currentOwner.toLowerCase() === lowerAccount && unit.status !== 2) ||
             (unit.status === 1 && unit.pendingReceiver.toLowerCase() === lowerAccount)
         )
-        .sort((left, right) => Number(left.id) - Number(right.id))
-        .map((unit) => ({ root: unit, partitions: [] }));
+        .sort((left, right) => Number(left.id) - Number(right.id));
+      const handlerIds = new Set(handlerUnits.map((u) => u.id));
+      return handlerUnits
+        .filter((unit) => !handlerIds.has(unit.parentId))
+        .map((unit) => ({
+          root: unit,
+          partitions: units.filter((c) => c.parentId === unit.id && c.id !== unit.id),
+        }));
     }
     const rootIds = [...new Set(relevant.map((unit) => (unit.rootId === "0" ? unit.id : unit.rootId)))];
 
@@ -156,18 +162,23 @@ export function InventoryTab({
 
                 if (unit.status === 1) {
                   batchStatusText = getTransferBadgeState(unit, account).label;
-                } else if (currentQuantity === totalQuantity) {
+                } else if (unit.status === 3) {
+                  batchStatusText = "Rejected";
+                } else if (currentQuantity === totalQuantity && unit.status === 0) {
                   batchStatusText = "In stock";
                 } else if (currentQuantity > 0) {
                   batchStatusText = hasPendingPortion
-                    ? "Partially transferred"
+                    ? "Partially Pending Transfer"
                     : hasTransferredPortion
                     ? "Partially transferred"
+                    : hasSoldPortion
+                    ? "Partially sold"
                     : "In stock";
-                } else if (hasSoldPortion && !hasTransferredPortion) {
+                } else if (hasSoldPortion && !hasTransferredPortion && !hasPendingPortion) {
                   batchStatusText = "Sold";
                 } else if (hasPendingPortion && !hasTransferredPortion) {
-                  batchStatusText = getTransferBadgeState(unit, account).label;
+                  const pendingChild = lineage.find((c) => c.status === 1);
+                  batchStatusText = getTransferBadgeState(pendingChild || unit, account).label;
                 } else if (hasTransferredPortion) {
                   batchStatusText = "Transferred";
                 } else {
@@ -180,19 +191,22 @@ export function InventoryTab({
                   .reduce((sum, c) => sum + Number(c.quantity), 0);
                 currentQuantity = ownedQuantity;
 
+                const directChildPending = units.some(
+                  (c) => c.parentId === unit.id && c.status === 1
+                );
                 const hasSoldPortion = lineage.some((c) => c.status === 2);
-                const hasPendingPortion = lineage.some((c) => c.status === 1);
+                const hasPendingPortion = lineage.some((c) => c.status === 1) || directChildPending;
                 const hasTransferredPortion = lineage.some(
                   (c) => c.status === 0 && c.currentOwner.toLowerCase() !== lowerAccount
                 );
 
                 if (unit.status === 1) {
                   batchStatusText = getTransferBadgeState(unit, account).label;
-                } else if (ownedQuantity === totalQuantity && unit.status === 0) {
+                } else if (ownedQuantity === totalQuantity && unit.status === 0 && !directChildPending) {
                   batchStatusText = "In stock";
                 } else if (ownedQuantity > 0) {
                   batchStatusText = hasPendingPortion
-                    ? "Partially in transit"
+                    ? "Partially Pending Transfer"
                     : hasTransferredPortion
                     ? "Partially transferred"
                     : hasSoldPortion

@@ -151,14 +151,17 @@ export function OverviewTab({
                     rootStatus = "In stock";
                   } else if (manufacturerQuantity > 0) {
                     rootStatus = hasPendingPortion
-                      ? "Partially transferred"
+                      ? "Partially Pending Transfer"
                       : hasTransferredPortion
                       ? "Partially transferred"
+                      : hasSoldPortion
+                      ? "Partially sold"
                       : "In stock";
-                  } else if (hasSoldPortion && !hasTransferredPortion) {
+                  } else if (hasSoldPortion && !hasTransferredPortion && !hasPendingPortion) {
                     rootStatus = "Sold";
                   } else if (hasPendingPortion && !hasTransferredPortion) {
-                    rootStatus = getTransferBadgeState(root, account).label;
+                    const pendingChild = partitions.find((p) => p.status === 1);
+                    rootStatus = getTransferBadgeState(pendingChild || root, account).label;
                   } else if (hasTransferredPortion) {
                     rootStatus = "Transferred";
                   } else {
@@ -363,12 +366,22 @@ export function OverviewTab({
                     <th style={{ textAlign: "left", padding: "var(--space-2) var(--space-3)", fontWeight: 600 }}>ID</th>
                     <th style={{ textAlign: "left", padding: "var(--space-2) var(--space-3)", fontWeight: 600 }}>Medicine</th>
                     <th style={{ textAlign: "right", padding: "var(--space-2) var(--space-3)", fontWeight: 600 }}>Qty</th>
+                    <th style={{ textAlign: "left", padding: "var(--space-2) var(--space-3)", fontWeight: 600 }}>Status</th>
                     <th style={{ textAlign: "left", padding: "var(--space-2) var(--space-3)", fontWeight: 600 }}>Date</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {ownedUnits.slice(0, 5).map((unit) => {
+                  {[...ownedUnits]
+                    .sort((a, b) => (a.status === 1 ? -1 : 0) - (b.status === 1 ? -1 : 0) || Number(b.id) - Number(a.id))
+                    .slice(0, 5)
+                    .map((unit) => {
                     const medName = (unit.metadata || "").split(",")[0] || unit.metadata;
+                    const hasPendingChild =
+                      unit.status === 0 &&
+                      units.some((child) => child.parentId === unit.id && child.status === 1);
+                    const badgeState = hasPendingChild
+                      ? { label: "Partially Pending Transfer", variant: "warning" as const, status: 1 }
+                      : getTransferBadgeState(unit, account);
                     return (
                       <tr
                         key={unit.id}
@@ -382,6 +395,14 @@ export function OverviewTab({
                         </td>
                         <td className="tabular-nums" style={{ padding: "var(--space-2) var(--space-3)", textAlign: "right" }}>
                           {unit.quantity}
+                        </td>
+                        <td style={{ padding: "var(--space-2) var(--space-3)" }}>
+                          <StatusBadge
+                            status={badgeState.status}
+                            variant={badgeState.variant}
+                            label={badgeState.label}
+                            size="sm"
+                          />
                         </td>
                         <td className="tabular-nums" style={{ padding: "var(--space-2) var(--space-3)", color: "var(--color-text-muted)" }}>
                           {formatDateOnly(unit.createdAt)}
