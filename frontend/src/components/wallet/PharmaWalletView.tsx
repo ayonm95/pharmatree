@@ -17,7 +17,7 @@ import { UnitDetailModal } from "./modals/UnitDetailModal";
 import { QrCodeModal } from "./modals/QrCodeModal";
 import { NotificationsModal } from "./modals/NotificationsModal";
 import { formatAddress } from "@/lib/format";
-import { Bell, Menu, Wallet, AlertTriangle, Plus } from "lucide-react";
+import { Bell, Menu, Wallet, AlertTriangle, Clock, Plus } from "lucide-react";
 
 import { OverviewSkeleton, InventorySkeleton, TransfersSkeleton, CreateTabSkeleton, AdminTabSkeleton } from "./TabSkeletons";
 import { NetworkSyncBar } from "@/components/ui/NetworkSyncBar";
@@ -39,7 +39,7 @@ const InventoryTab = dynamic(() => import("./tabs/InventoryTab").then((m) => m.I
 });
 
 export function PharmaWalletView({ mode }: { mode: ViewMode }) {
-  const { account, contract, connected, role, isAdmin, units, history, loading: chainLoading, isDataLoading, pendingApprovalCount, readonlyContract, connectWallet, loadWalletData } = useChainData();
+  const { account, contract, connected, role, isAdmin, roleResolved, units, history, loading: chainLoading, isDataLoading, pendingApprovalCount, readonlyContract, connectWallet, loadWalletData } = useChainData();
   const { toasts, addToast, removeToast } = useToast();
   const actions = useWalletActions({
     contract, readonlyContract, account, role, isAdmin,
@@ -54,6 +54,7 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
 
   const lowerAccount = account.toLowerCase();
   const pendingIncoming = useMemo(() => units.filter((u) => u.pendingReceiver.toLowerCase() === lowerAccount && u.status === 1), [lowerAccount, units]);
+  const pendingOutbound = useMemo(() => units.filter((u) => u.status === 1 && u.currentOwner.toLowerCase() === lowerAccount && u.pendingReceiver.toLowerCase() !== lowerAccount), [lowerAccount, units]);
   const pendingTransferUnits = useMemo(() => units.filter((u) => u.status === 1 && (u.currentOwner.toLowerCase() === lowerAccount || u.pendingReceiver.toLowerCase() === lowerAccount)), [lowerAccount, units]);
   const availableStockUnits = useMemo(() => units.filter((u) => u.status === 0 && u.currentOwner.toLowerCase() === lowerAccount), [lowerAccount, units]);
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
@@ -61,12 +62,15 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
 
   useEffect(() => {
     try {
-      if (account) {
+      const cacheKey = account ? `pharma_can_create_cache_${lowerAccount}` : "pharma_can_create_cache";
+      if (account && roleResolved) {
         const nextVal = role.manufacturer || isAdmin;
         setCachedCanCreate(nextVal);
+        sessionStorage.setItem(cacheKey, nextVal ? "1" : "0");
         sessionStorage.setItem("pharma_can_create_cache", nextVal ? "1" : "0");
-      } else if (isDataLoading || chainLoading) {
-        setCachedCanCreate(sessionStorage.getItem("pharma_can_create_cache") === "1");
+      } else if (isDataLoading || chainLoading || (account && !roleResolved)) {
+        const stored = sessionStorage.getItem(cacheKey) ?? (account ? null : sessionStorage.getItem("pharma_can_create_cache"));
+        setCachedCanCreate(stored === "1");
       } else {
         setCachedCanCreate(false);
         sessionStorage.removeItem("pharma_can_create_cache");
@@ -74,10 +78,10 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
     } catch {
       setCachedCanCreate(false);
     }
-  }, [account, role.manufacturer, isAdmin, isDataLoading, chainLoading]);
+  }, [account, lowerAccount, role.manufacturer, isAdmin, roleResolved, isDataLoading, chainLoading]);
 
-  const effectiveCanCreate = account ? canCreate : cachedCanCreate;
-  const isRoleLoading = Boolean((isDataLoading || chainLoading) && !account);
+  const effectiveCanCreate = roleResolved ? canCreate : cachedCanCreate;
+  const isRoleLoading = Boolean(!roleResolved && (account || isDataLoading || chainLoading));
   const isTabSkeleton =
     (mode === "overview" && isDataLoading && units.length === 0) ||
     (mode === "create" && isDataLoading && !account) ||
@@ -186,8 +190,46 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
             </div>
           )}
 
+          {pendingOutbound.length > 0 && mode !== "transfers" && (
+            <div
+              role="status"
+              className="panel-reveal"
+              style={{
+                padding: "var(--space-3) var(--space-4)",
+                borderRadius: "var(--radius-control)",
+                backgroundColor: "var(--color-info-bg, var(--color-bg-subtle))",
+                border: "1px solid var(--color-info-border, var(--color-border-default))",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--space-3)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "var(--space-2)",
+                  color: "var(--color-text-main)",
+                  fontSize: "var(--text-sm)",
+                }}
+              >
+                <Clock size={18} style={{ color: "var(--color-warning)", flexShrink: 0 }} aria-hidden="true" />
+                <strong>Pending Acceptance:</strong>
+                <span style={{ color: "var(--color-text-muted)" }}>
+                  {pendingOutbound.length} outbound transfer{pendingOutbound.length === 1 ? "" : "s"} ({pendingOutbound.map((u) => `#${u.displayId}`).join(", ")}) waiting for recipient acceptance.
+                </span>
+              </div>
+              <Link href="/transfers">
+                <Button variant="outline" size="sm">
+                  View Transfers
+                </Button>
+              </Link>
+            </div>
+          )}
+
           <div key={`${mode}-${isTabSkeleton ? "loading" : "ready"}`} className="tab-stage-enter">
-            {mode === "overview" && (isDataLoading && units.length === 0 ? <OverviewSkeleton /> : <OverviewTab account={account} units={units} role={role} isAdmin={isAdmin} canCreateUnit={canCreate} />)}
+            {mode === "overview" && (isDataLoading && units.length === 0 ? <OverviewSkeleton /> : <OverviewTab account={account} units={units} role={role} isAdmin={isAdmin} canCreateUnit={effectiveCanCreate} />)}
             {mode === "create" && (isDataLoading && !account ? <CreateTabSkeleton /> : <CreateTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onCreateMedicine={actions.createMedicine} onConnectWallet={handleConnectWallet} />)}
             {mode === "admin" && (isDataLoading && !account ? <AdminTabSkeleton /> : <AdminTab account={account} role={role} isAdmin={isAdmin} loading={actions.loading} onAssignRole={actions.assignRole} onConnectWallet={handleConnectWallet} />)}
             {mode === "transfers" && (isDataLoading && units.length === 0 ? <TransfersSkeleton /> : <TransfersTab account={account} role={role} isAdmin={isAdmin} availableStockUnits={availableStockUnits} pendingTransferUnits={pendingTransferUnits} history={history} units={units} loading={actions.loading} onInitiateTransfer={actions.initiateTransfer} onMarkAsSold={actions.markAsSold} onAcceptTransfer={actions.acceptTransfer} onRejectTransfer={actions.rejectTransfer} onSelectUnitDetail={setModalUnit} />)}

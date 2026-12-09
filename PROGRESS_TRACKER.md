@@ -21,6 +21,12 @@ To ensure complete transparency and eliminate claims drift between repository so
 > **Immutability Principle**: Solidity fixes committed in `511e9eb` (`SEC-P1-01`, `02`, `03`, `05`) cannot be live on-chain until **Contract v3** is deployed, as Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) was deployed to Sepolia on Nov 1, 2026. Never mark an on-chain item "Verified live" without a deployed contract address and on-chain transaction receipt.
 
 > [!NOTE]
+> **2026-12-09 Update (Pending Transfer Status Alignment & Role Flicker Fix)**:
+> - Fixed `Create Unit` sidebar flicker on page switches by introducing `roleResolved` in `useChainData.ts` (resetting on account change/disconnect) and account-scoped `sessionStorage` role caching in `PharmaWalletView.tsx`.
+> - Aligned pending transfer status across `OverviewTab.tsx`, `InventoryTab.tsx`, and `PharmaWalletView.tsx` (`pendingOutbound` banner, Current Inventory **Status** column, `"Partially Pending Transfer"` for active parents with pending children, and Handler child-partition grouping).
+> - Verified live on Sepolia with 2 `Aritomycine 500mg` units (`#15` full pending transfer; `#16` split 1/2 accepted `#17`, 1/4 pending `#18`/`#16.2`, 1/4 untouched `#16`), Playwright UI/a11y checks, multi-agent code review, `tsc --noEmit`, `eslint`, and `vitest run` (`40/40` files, `760 passed | 4 skipped`).
+
+> [!NOTE]
 > **2026-12-05 Update (POS `PT1` Verification, Standard/High-Risk Policy, Recipient Picker & Smooth Transitions)**:
 > - Propagated `PT1` `gtin` + `lot` across `/pos`, `/verify`, partial transfers (`initiatePartialTransferWithSerialHash`), and fractional sales (`sellQuantityWithSerialHash` + `saveKnownSerial`).
 > - Added **POS Verification Policy Before Selling** (`Standard (Serial Optional)` vs `High-Risk (Strict Barcode / Serial)`) at unit creation (`CreateTab.tsx` + `useWalletActions.ts`) so Standard units allow optional-serial custodian dispensing on `/pos` while `[HIGH-RISK]` units enforce strict barcode/serial verification.

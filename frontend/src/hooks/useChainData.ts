@@ -37,6 +37,7 @@ export function useChainData() {
     handler: false,
   });
   const [isAdmin, setIsAdmin] = useState(false);
+  const [roleResolved, setRoleResolved] = useState(false);
   const [units, setUnits] = useState<UnitRecord[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [status, setStatus] = useState("Connect your wallet to review the chain");
@@ -324,6 +325,7 @@ export function useChainData() {
       ]);
       setRole({ manufacturer, handler });
       setIsAdmin(adminAddress.toLowerCase() === walletAddress.toLowerCase());
+      setRoleResolved(true);
 
       const allUnits = await fetchAllUnits(contractToUse);
       // Immediately set units so inventory renders in < 1s without waiting for 25 getLogs calls
@@ -571,6 +573,7 @@ export function useChainData() {
         const signerContract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, signer);
 
         setContract(signerContract);
+        setRoleResolved(false);
         setAccount(walletAddress);
         setConnected(true);
         if (typeof window !== "undefined") {
@@ -623,6 +626,7 @@ export function useChainData() {
           setConnected(false);
           setRole({ manufacturer: false, handler: false });
           setIsAdmin(false);
+          setRoleResolved(false);
           setPendingApprovalCount(0);
           setHistory([]);
           setUnits([]);
@@ -671,6 +675,7 @@ export function useChainData() {
     connected,
     role,
     isAdmin,
+    roleResolved,
     units,
     history,
     status,
