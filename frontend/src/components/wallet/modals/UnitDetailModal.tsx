@@ -107,7 +107,10 @@ export function UnitDetailModal({
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={rowStyle}>
             <span style={labelStyle}>Unit ID</span>
-            <span style={valueStyle}>#{unit.id} (Display: #{unit.displayId})</span>
+            <span style={valueStyle}>
+              #{unit.id}
+              {unit.parentId !== "0" ? ` (Batch #${unit.rootId})` : ""}
+            </span>
           </div>
 
           <div style={rowStyle}>

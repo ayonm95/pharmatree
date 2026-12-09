@@ -224,15 +224,6 @@ export function useChainData() {
               ownerLabel: u.currentOwner,
             }));
 
-            const childrenSeen: Record<string, number> = {};
-            const byId = new Map(unitsList.map((unit) => [unit.id, unit]));
-            for (const unit of unitsList) {
-              if (unit.parentId === "0") continue;
-              childrenSeen[unit.rootId] = (childrenSeen[unit.rootId] ?? 0) + 1;
-              const root = byId.get(unit.rootId);
-              unit.displayId = `${root?.displayId ?? unit.rootId}.${childrenSeen[unit.rootId]}`;
-            }
-
             void fetchUnitActivity(contractInstance)
               .then((res) => {
                 if (!res) return;
@@ -288,15 +279,6 @@ export function useChainData() {
 
       const results = await Promise.all(promises);
       const unitsList: UnitRecord[] = results.filter((u): u is UnitRecord => u !== null);
-
-      const childrenSeen: Record<string, number> = {};
-      const byId = new Map(unitsList.map((unit) => [unit.id, unit]));
-      for (const unit of unitsList) {
-        if (unit.parentId === "0") continue;
-        childrenSeen[unit.rootId] = (childrenSeen[unit.rootId] ?? 0) + 1;
-        const root = byId.get(unit.rootId);
-        unit.displayId = `${root?.displayId ?? unit.rootId}.${childrenSeen[unit.rootId]}`;
-      }
 
       void fetchUnitActivity(contractInstance)
         .then((res) => {
