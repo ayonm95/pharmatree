@@ -272,6 +272,11 @@ export function InventoryTab({
                           <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>
                             UNIT #{unit.displayId}
                           </strong>
+                          {unit.parentId !== "0" && (
+                            <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-subtle)" }}>
+                              (Batch #{unit.rootId})
+                            </span>
+                          )}
                           <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
                             · {medName}
                           </span>

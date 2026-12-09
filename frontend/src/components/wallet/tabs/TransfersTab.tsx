@@ -131,7 +131,8 @@ export function TransfersTab({
                     <div>
                       <strong style={{ fontSize: "var(--text-base)", color: "var(--color-text-main)" }}>{medName}</strong>
                       <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                        Unit #{unit.displayId} · {unit.quantity} tablets
+                        Unit #{unit.displayId}
+                        {unit.parentId !== "0" ? ` (Batch #${unit.rootId})` : ""} · {unit.quantity} tablets
                       </div>
                     </div>
                     <StatusBadge
