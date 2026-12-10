@@ -27,7 +27,7 @@
   "deployer": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
   "manufacturer": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
   "pharmacy": "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
-  "qaAuditor": "0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70",
+  "qaAuditor": "0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
   "relayer": "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
   "seededUnitsCount": 10,
   "legacyBareHashMaxUnitId": 14,
