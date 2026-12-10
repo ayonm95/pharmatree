@@ -1,6 +1,6 @@
 # Sepolia DISPENSER_ROLE grant and v3 live proof: pending owner
 
-Status: NOT RUN. The owner has said they will run this themselves in their own Terminal.
+Status: RUN by the owner in their Terminal on 2026-12-10. Transcript: evidence/v3-sepolia-live-2026-12-10.txt.
 Contract: PharmaTreeV3 `0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B` (Sepolia, chainId 11155111)
 Safe: `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811` (threshold 2 of 3)
 Handler and dispenser wallet: `0xe88a5608B536BCc9d557823234BacA9a00F2540B`

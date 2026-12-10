@@ -21,3 +21,15 @@ Live proof (scripts/verify-v3-live.ts)
 Not done
   - Production merge of PR #31: blocked on a branch/main mismatch between the local origin remote and the PR base (see the status report).
   - SIGNER_ENCRYPTION_KEY on Vercel: the Vercel CLI is not installed on this machine; nothing generated or set.
+
+DISPENSER_ROLE grant (owner ran in their own Terminal, 2026-12-10)
+  Safe nonce: 4
+  Transaction: 0x830ce30eccb8df1528a62b17ae8b9514a035fdf337d911c2a0912f4be27387af
+  Status: 1 (success), hasRole(DISPENSER_ROLE, 0xe88a5608B536BCc9d557823234BacA9a00F2540B) = true
+  Source: owner's pasted Terminal output. Not independently re-checked from this session.
+
+Live proof (owner's Terminal, verify-v3-live.ts), as far as the pasted output shows:
+  Roles verified: MANUFACTURER_ROLE, HANDLER_ROLE, DISPENSER_ROLE
+  Batch #1 created via Forwarder: tx 0x1ccce9ad86266c9cca7b6d2e540b299ef5533e2c7770ad75a1acb22a7de0747e
+  10 PT1 units registered into Batch #1: tx 0x687a91b963d9b03dfc10877cc3a70bd0bba31ffe2d7e341de20c65b5d5a0df76
+  Full transcript written: evidence/v3-sepolia-live-2026-12-10.txt (10 checks, ending with the batch and box conservation invariant check).
