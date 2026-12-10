@@ -20,6 +20,7 @@ interface MobileNavDrawerProps {
   onClose: () => void;
   activeMode: string;
   canCreateUnit: boolean;
+  showQaLink?: boolean;
 }
 
 export function MobileNavDrawer({
@@ -27,6 +28,7 @@ export function MobileNavDrawer({
   onClose,
   activeMode,
   canCreateUnit,
+  showQaLink = false,
 }: MobileNavDrawerProps) {
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -59,6 +61,9 @@ export function MobileNavDrawer({
     { key: "ship", label: "Ship Boxes", href: "/ship", icon: Truck },
     { key: "receive", label: "Receive Boxes", href: "/receive", icon: ClipboardCheck },
     { key: "pos", label: "POS Scanner", href: "/pos", icon: Scan },
+    ...(showQaLink || activeMode === "qa"
+      ? [{ key: "qa", label: "QA", href: "/qa", icon: ShieldCheck }]
+      : []),
   ];
 
   return (

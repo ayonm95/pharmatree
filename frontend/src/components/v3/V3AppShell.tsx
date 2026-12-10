@@ -16,7 +16,7 @@ import {
 } from "./v3Client";
 
 interface V3AppShellProps {
-  activeMode: "pack" | "ship" | "receive" | "pos";
+  activeMode: "pack" | "ship" | "receive" | "pos" | "qa";
   badgeLabel: string;
   children: React.ReactNode;
   soundEnabled: boolean;
@@ -86,6 +86,7 @@ export function V3AppShell({
   };
 
   const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
+  const showQaLink = Boolean(account) && role.qa;
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--color-bg-page)" }}>
@@ -269,12 +270,13 @@ export function V3AppShell({
       )}
 
       <div style={{ display: "flex", flex: 1 }}>
-        <Sidebar activeMode={activeMode} canCreateUnit={canCreate} />
+        <Sidebar activeMode={activeMode} canCreateUnit={canCreate} showQaLink={showQaLink} />
         <MobileNavDrawer
           isOpen={mobileNavOpen}
           onClose={() => setMobileNavOpen(false)}
           activeMode={activeMode}
           canCreateUnit={canCreate}
+          showQaLink={showQaLink}
         />
         <main
           id="main-content"
