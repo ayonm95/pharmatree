@@ -9,7 +9,6 @@ import {
 } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 import { getContractVersion, getV3ContractAddress } from "@/lib/v3/contractConfig";
-import { MANUFACTURER_ROLE, HANDLER_ROLE, DISPENSER_ROLE, QA_ROLE } from "@/lib/v3/pharmaTreeV3";
 import { withRpcRetry } from "./useRpcRetry";
 import { UnitRecord, HistoryEntry, UnitActivity } from "@/types/pharmatree";
 
@@ -21,6 +20,13 @@ export type WalletRoles = {
   dispenser: boolean;
   qa: boolean;
 };
+
+// Role ids are keccak256 of the role name, matching PharmaTreeV3. Defined here rather than
+// imported from lib/v3/pharmaTreeV3, which pulls server-only DB code into the client bundle.
+const MANUFACTURER_ROLE = ethers.id("MANUFACTURER_ROLE");
+const HANDLER_ROLE = ethers.id("HANDLER_ROLE");
+const DISPENSER_ROLE = ethers.id("DISPENSER_ROLE");
+const QA_ROLE = ethers.id("QA_ROLE");
 
 const NO_ROLES: WalletRoles = { manufacturer: false, handler: false, dispenser: false, qa: false };
 
