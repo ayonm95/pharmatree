@@ -190,6 +190,10 @@ async function killProcesses(): Promise<void> {
   if (teardownPromise) return teardownPromise;
 
   teardownPromise = (async () => {
+    // Surface the Next.js server's captured stderr (last 4 KB) before teardown discards it.
+    if (nextStderrBuffer.trim()) {
+      log(`Next.js stderr (tail):\n${nextStderrBuffer.trim().slice(-4096)}`);
+    }
     const targets: Array<{ name: string; proc: child_process.ChildProcess | null }> = [
       { name: "Next.js production server", proc: nextProcess },
       { name: "Hardhat local node", proc: hardhatProcess },
