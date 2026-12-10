@@ -1,0 +1,23 @@
+================================================================================
+          PharmaTreeV3 On-Chain Proof Transcript (§5E)
+================================================================================
+Timestamp          : 2026-12-10T16:16:46.009Z
+Chain ID           : 11155111
+PharmaTreeV3       : 0xbdD3260cA27e36A53B418B64a63F9DECE753bC92
+Trusted Forwarder  : 0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c
+Default Admin      : 0x65371f0ddFa0AD6e7655243cD2A2567328EA1537
+Admin Delay (sec)  : 259200
+Manufacturer       : 0x65371f0ddFa0AD6e7655243cD2A2567328EA1537
+Receiver/Dispenser : 0xe88a5608B536BCc9d557823234BacA9a00F2540B
+Gasless Relayer    : 0x335684Cfb813f673fed3f2bb87BF2778D4E96A72
+✓ Verified MANUFACTURER_ROLE, HANDLER_ROLE, and DISPENSER_ROLE grants
+✓ Batch #2 created via Forwarder (tx=0x343cdd4141726c843472f868546b4c8925eceb50e8023f94bcb06ce42f4ff222)
+✓ Registered 10 PT1 units into Batch #2 (tx=0x9019972adadb02acef04c1f6eabcf715734178016bbde27fc05caf03f1c9f726)
+✓ Box 1 (34881668096580273813739911191398022885) created, packed (5 units), and sealed (tx=0x159cdae0d019ad94ef21e3c8d267ac60198c6b84cc6716650ea2d39cecef28d3)
+✓ Box 2 (133500886974083566748378583543945994034) created, packed (5 units), and sealed (tx=0x42ef3a99073d668de347d3f2095587331e992d3272f2c3daee0b4db3b6226485)
+✓ Box 1 shipped to 0xe88a5608B536BCc9d557823234BacA9a00F2540B (tx=0x40e98a921864fad9df5aba589c58b973726abbeeea422355d2600396d1970be5)
+✓ Box 1 received in VERIFIED mode via EIP-712 ReceiveBox (tx=0x39a3e9f32d70aeeaf57de9d2adbbaadf2fd587239bd923ea1bbe77d84b3da513)
+✓ Box 2 received with 1 exception unit (tx=0xb846f05f721bec112c73b4fea8fd2e393fcbf6e1ba4533dbef6b51e80819b582)
+✓ Sold unit 0xf5e2367851fce1ca68c5a6e235a526234d6d6fc1e8a4b7cfac9f7c509af37eb4 from Box 1 via Forwarder (tx=0xdb071aa17a0792f4e2f51ddc102055f852d1cf2e90ced923cb6c1fe77a7b809f)
+✓ Batch & Box conservation invariants verified on-chain!
+================================================================================
