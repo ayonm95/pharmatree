@@ -415,7 +415,7 @@ If any deployment check or post-deployment verification fails:
    - **Pending External / Human-Gated Steps**:
      1. Safe Signer 1 `swapOwner` on Gnosis Safe `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811` to replace prototype `.env` Signer 1 with a hardware/cold key.
      2. Sepolia deployment of `PharmaTreeV3` (`backend/scripts/deploy-v3.ts`) and Etherscan source verification are done (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`); Safe role grants remain.
-     3. Live Sepolia proof execution (`backend/scripts/verify-v3-live.ts` -> `evidence/v3-sepolia-live-proof.txt`); manifests (`deployments/sepolia.json`) already point at v3.
+     3. DISPENSER_ROLE grant for the handler and live Sepolia proof execution (`backend/scripts/verify-v3-live.ts` -> `evidence/v3-sepolia-live-proof.txt`), both pending the owner (`evidence/v3-sepolia-live-pending-owner-2026-12-10.md`); manifests (`deployments/sepolia.json`) already point at v3.
      4. Vercel `CONTRACT_VERSION=v3`, `NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT`, `V3_DEPLOYMENT_BLOCK`, `SIGNER_ENCRYPTION_KEY` cutover + Neon migration `004` (`--confirm-host`).
      5. Physical thermal label print & scanner test (`>= 99%` first-scan success).
    - *Invariant*: PharmaTree v3 (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`) is the active Sepolia address; v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is legacy read-only. Deploy receipt recorded in `evidence/v3-sepolia-deploy-2026-12-10.txt`.
