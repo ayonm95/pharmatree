@@ -28,6 +28,8 @@ export const V3_CONTRACT_ABI_MIN = [
   "function shipBox(uint128 boxId, address receiver)",
   "function cancelShipment(uint128 boxId)",
   "function sellUnit(bytes32 unitHash)",
+  "function quarantine(bytes32[] unitHashes, bytes32 reasonHash)",
+  "function releaseQuarantine(bytes32[] unitHashes, bytes32 evidenceHash)",
   "function boxInfo(uint128 boxId) view returns (address owner, address intendedReceiver, uint32 batchId, uint32 memberCount, uint8 status, uint8 preShipStatus, uint64 receiveNonce, uint128 parentBoxId)",
 ] as const;
 
@@ -123,7 +125,7 @@ export function getDefaultRoleActors() {
     manufacturer: configured.manufacturer || "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
     handler: configured.handler || "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
     dispenser: configured.dispenser || "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
-    qa: configured.qa || "0x17dD1171E5eeCB2aD06A4520b6C1335581ECab70",
+    qa: configured.qa || "0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
   };
 }
 

@@ -8,10 +8,65 @@ import {
   PHARMA_TREE_CONTRACT,
 } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
+import { getContractVersion, getV3ContractAddress } from "@/lib/v3/contractConfig";
 import { withRpcRetry } from "./useRpcRetry";
 import { UnitRecord, HistoryEntry, UnitActivity } from "@/types/pharmatree";
 
 const WALLET_STORAGE_KEY = "pharmatree-wallet-address";
+
+export type WalletRoles = {
+  manufacturer: boolean;
+  handler: boolean;
+  dispenser: boolean;
+  qa: boolean;
+};
+
+// Role ids are keccak256 of the role name, matching PharmaTreeV3. Defined here rather than
+// imported from lib/v3/pharmaTreeV3, which pulls server-only DB code into the client bundle.
+const MANUFACTURER_ROLE = ethers.id("MANUFACTURER_ROLE");
+const HANDLER_ROLE = ethers.id("HANDLER_ROLE");
+const DISPENSER_ROLE = ethers.id("DISPENSER_ROLE");
+const QA_ROLE = ethers.id("QA_ROLE");
+
+const NO_ROLES: WalletRoles = { manufacturer: false, handler: false, dispenser: false, qa: false };
+
+const V3_ROLE_ABI = [
+  "function hasRole(bytes32 role, address account) view returns (bool)",
+  "function defaultAdmin() view returns (address)",
+] as const;
+
+// Resolves the connected wallet's roles from whichever contract is active.
+// v3 uses AccessControl (hasRole / defaultAdmin); v2 uses isManufacturer / isHandler / admin.
+async function readWalletRoles(
+  walletAddress: string,
+  v2Contract: ethers.Contract
+): Promise<{ roles: WalletRoles; isAdmin: boolean }> {
+  const wallet = walletAddress.toLowerCase();
+  if (getContractVersion() === "v3") {
+    const v3 = new ethers.Contract(getV3ContractAddress(), V3_ROLE_ABI, readonlyProvider);
+    const [manufacturer, handler, dispenser, qa, adminAddress] = await Promise.all([
+      v3.hasRole(MANUFACTURER_ROLE, walletAddress),
+      v3.hasRole(HANDLER_ROLE, walletAddress),
+      v3.hasRole(DISPENSER_ROLE, walletAddress),
+      v3.hasRole(QA_ROLE, walletAddress),
+      v3.defaultAdmin(),
+    ]);
+    return {
+      roles: { manufacturer, handler, dispenser, qa },
+      isAdmin: String(adminAddress).toLowerCase() === wallet,
+    };
+  }
+  const [manufacturer, handler, adminAddress] = await Promise.all([
+    v2Contract.isManufacturer(walletAddress),
+    v2Contract.isHandler(walletAddress),
+    v2Contract.admin(),
+  ]);
+  return {
+    roles: { ...NO_ROLES, manufacturer, handler },
+    isAdmin: String(adminAddress).toLowerCase() === wallet,
+  };
+}
+
 const DEFAULT_EVENT_LOOKBACK = 10_000;
 const ACTIVITY_CACHE_TTL = 30_000;
 
@@ -32,10 +87,7 @@ export function useChainData() {
   const [account, setAccount] = useState("");
   const [contract, setContract] = useState<ethers.Contract | null>(null);
   const [connected, setConnected] = useState(false);
-  const [role, setRole] = useState<{ manufacturer: boolean; handler: boolean }>({
-    manufacturer: false,
-    handler: false,
-  });
+  const [role, setRole] = useState<WalletRoles>(NO_ROLES);
   const [isAdmin, setIsAdmin] = useState(false);
   const [roleResolved, setRoleResolved] = useState(false);
   const [units, setUnits] = useState<UnitRecord[]>([]);
@@ -305,13 +357,9 @@ export function useChainData() {
   const loadWalletData = useCallback(async (walletAddress: string, contractToUse: ethers.Contract = readonlyContract, forceRefresh = false) => {
     setIsDataLoading(true);
     try {
-      const [manufacturer, handler, adminAddress] = await Promise.all([
-        contractToUse.isManufacturer(walletAddress),
-        contractToUse.isHandler(walletAddress),
-        contractToUse.admin(),
-      ]);
-      setRole({ manufacturer, handler });
-      setIsAdmin(adminAddress.toLowerCase() === walletAddress.toLowerCase());
+      const resolved = await readWalletRoles(walletAddress, contractToUse);
+      setRole(resolved.roles);
+      setIsAdmin(resolved.isAdmin);
       setRoleResolved(true);
 
       const allUnits = await fetchAllUnits(contractToUse, forceRefresh);
@@ -611,7 +659,7 @@ export function useChainData() {
         if (!accounts || accounts.length === 0) {
           setAccount("");
           setConnected(false);
-          setRole({ manufacturer: false, handler: false });
+          setRole(NO_ROLES);
           setIsAdmin(false);
           setRoleResolved(false);
           setPendingApprovalCount(0);

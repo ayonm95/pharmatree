@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 export interface NavItem {
-  key: "overview" | "create" | "admin" | "transfers" | "inventory" | "pack" | "ship" | "receive" | "pos";
+  key: "overview" | "create" | "admin" | "transfers" | "inventory" | "pack" | "ship" | "receive" | "pos" | "qa";
   label: string;
   href: string;
   icon: React.ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -25,11 +25,12 @@ export interface NavItem {
 interface SidebarProps {
   activeMode: string;
   canCreateUnit: boolean;
+  showQaLink?: boolean;
   isRoleLoading?: boolean;
   pendingTransfersCount?: number;
 }
 
-export function Sidebar({ activeMode, canCreateUnit, isRoleLoading = false }: SidebarProps) {
+export function Sidebar({ activeMode, canCreateUnit, showQaLink = false, isRoleLoading = false }: SidebarProps) {
   const showCreateLink = canCreateUnit || activeMode === "create";
   const showCreateSkeleton = !showCreateLink && isRoleLoading;
 
@@ -45,6 +46,9 @@ export function Sidebar({ activeMode, canCreateUnit, isRoleLoading = false }: Si
     { key: "ship", label: "Ship Boxes", href: "/ship", icon: Truck },
     { key: "receive", label: "Receive Boxes", href: "/receive", icon: ClipboardCheck },
     { key: "pos", label: "POS Scanner", href: "/pos", icon: Scan },
+    ...(showQaLink || activeMode === "qa"
+      ? [{ key: "qa" as const, label: "QA", href: "/qa", icon: ShieldCheck }]
+      : []),
   ];
 
   return (
