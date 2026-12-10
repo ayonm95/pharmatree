@@ -2,10 +2,17 @@
   "network": "sepolia",
   "chainId": 11155111,
   "contracts": {
+    "PharmaTreeV3": {
+      "address": "0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B",
+      "deploymentBlock": 12307834,
+      "deploymentTx": "0x455e5a1c2e6b6c0ef263433996cf5903edc474e2454bbc859dca4d8ea9de505b",
+      "status": "active"
+    },
     "PharmaTree": {
       "address": "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc",
       "deploymentBlock": 12042702,
-      "deploymentTx": "0x89dfea0aa771d7f89733c570649d63e6ffd1be5d9c05125edb61c1e8bad0537a"
+      "deploymentTx": "0x89dfea0aa771d7f89733c570649d63e6ffd1be5d9c05125edb61c1e8bad0537a",
+      "status": "legacy"
     },
     "PharmaTreeForwarder": {
       "address": "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c"
