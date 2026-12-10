@@ -6,7 +6,7 @@ const { ethers } = require("ethers");
 
 const RPC = process.env.SEPOLIA_RPC_URL;
 const SAFE = "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811";
-const V3 = "0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B";
+const V3 = "0xbdD3260cA27e36A53B418B64a63F9DECE753bC92";
 const HANDLER = "0xe88a5608B536BCc9d557823234BacA9a00F2540B";
 
 const norm = (k) => {

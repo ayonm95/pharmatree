@@ -15,7 +15,7 @@
 [![PharmaTree CI](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml/badge.svg)](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Demo-Vercel%20Staging-black?logo=vercel)](https://pharmatree.vercel.app)
 [![Solidity](https://img.shields.io/badge/Solidity-^0.8.24_(0.8.24_Cancun)-blue?logo=solidity)](https://soliditylang.org/)
-[![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B)
+[![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0xbdD3260cA27e36A53B418B64a63F9DECE753bC92)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.6-black?logo=next.js)](https://nextjs.org/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
 
@@ -26,7 +26,7 @@
 >
 > **Contract v1 Deprecation Notice**: Contract instance `0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345` is deprecated and superseded. Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is now **legacy read-only** on Sepolia (the active contract is PharmaTree v3, below), featuring domain-separated serial hashing (`keccak256(abi.encode("PT1", gtin, lot, serial))`), quantitative mass conservation, and uniform 404 anti-enumeration defenses.
 >
-> **PharmaTree v3 (Unit-and-Box Redesign — Deployed on Sepolia, Pending Human-Gated Cutover)**: `PharmaTreeV3.sol` (`17,477` bytes runtime, `7,099` bytes under the `24,576`-byte EIP-170 limit) implements the clean-start Unit-and-Box architecture with single-slot per-unit storage, $O(1)$ constant-gas box custody transfer, 3-day `AccessControlDefaultAdminRules` Safe governance, `QA_ROLE` quarantine/recall controls, `004_pharmatree_v3_schema.sql`, `/api/v3/**` APIs, and `/pack`, `/ship`, `/receive`, `/box/[boxId]` UI screens. Sepolia deployment is **done** at `0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B` (deploy tx `0x455e5a1c2e6b6c0ef263433996cf5903edc474e2454bbc859dca4d8ea9de505b`, block 12307834, source verified on Etherscan; record in `evidence/v3-sepolia-deploy-2026-12-10.txt`). Safe role grants (manufacturer and handler), Safe Signer 1 `swapOwner`, the live Sepolia proof, Vercel `CONTRACT_VERSION=v3` cutover, and physical label print testing remain pending human-gated execution (`SPEC §8.2`).
+> **PharmaTree v3 (Unit-and-Box Redesign — Deployed on Sepolia, Pending Human-Gated Cutover)**: `PharmaTreeV3.sol` (`17,477` bytes runtime, `7,099` bytes under the `24,576`-byte EIP-170 limit) implements the clean-start Unit-and-Box architecture with single-slot per-unit storage, $O(1)$ constant-gas box custody transfer, 3-day `AccessControlDefaultAdminRules` Safe governance, `QA_ROLE` quarantine/recall controls, `004_pharmatree_v3_schema.sql`, `/api/v3/**` APIs, and `/pack`, `/ship`, `/receive`, `/box/[boxId]` UI screens. Sepolia deployment is **done** at `0xbdD3260cA27e36A53B418B64a63F9DECE753bC92` (deploy tx `0x455e5a1c2e6b6c0ef263433996cf5903edc474e2454bbc859dca4d8ea9de505b`, block 12307834, source verified on Etherscan; record in `evidence/v3-sepolia-deploy-2026-12-10.txt`). Safe role grants (manufacturer and handler), Safe Signer 1 `swapOwner`, the live Sepolia proof, Vercel `CONTRACT_VERSION=v3` cutover, and physical label print testing remain pending human-gated execution (`SPEC §8.2`).
 > **v3 Gate 1 status (2026-12-10, branch `v3-unit-box`, not pushed)**: Hardhat 123 passing; v3 mutation proof 10/10 caught; Slither triage pass (7 Medium, all triaged); lint, `tsc`, and build pass; Vitest 820 tests with 810 passed, 0 failed, and 10 DB-gated skips; Playwright v3 27/27; CI Postgres set 44/44 with 0 skipped; v3 integration harness passes, including reconcile and rebuild parity; migration 004 rehearsal keeps v2 rows intact. Fixes this gate: `/api/health` probes the v3 contract in v3 mode, and `v3_operations.target_id` widened to 256 so batch creation no longer overflows. Details: `GATE_RESULT.md`.
 >
 > **Remaining for the owner:** Safe signer swap, deploy through the Safe, role grants, source verification, live proof, Neon-branch rehearsal of migration 004, then push and PR.
@@ -132,7 +132,7 @@ flowchart TD
 | :--- | :--- |
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
-| **PharmaTree v3 Contract (active, Unit-and-Box)** | [`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`](https://sepolia.etherscan.io/address/0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B#code) (Verified) |
+| **PharmaTree v3 Contract (active, Unit-and-Box)** | [`0xbdD3260cA27e36A53B418B64a63F9DECE753bC92`](https://sepolia.etherscan.io/address/0xbdD3260cA27e36A53B418B64a63F9DECE753bC92#code) (Verified) |
 | **PharmaTree Contract (v2 Hardened, legacy)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
 | **PharmaTree Admin (Safe 2-of-3)** | [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811) ([Safe App Portal](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)) |
 | **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
@@ -424,11 +424,11 @@ If any deployment check or post-deployment verification fails:
    - **Verified Local/CI**: Workstreams A–F implemented and verified locally/CI (`PharmaTreeV3.sol`, `004_pharmatree_v3_schema.sql`, `/api/v3/**`, `/pack`, `/ship`, `/receive`, `/box/[boxId]`, integration & security negative controls).
    - **Pending External / Human-Gated Steps**:
      1. Safe Signer 1 `swapOwner` on Gnosis Safe `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811` to replace prototype `.env` Signer 1 with a hardware/cold key.
-     2. Sepolia deployment of `PharmaTreeV3` (`backend/scripts/deploy-v3.ts`) and Etherscan source verification are done (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`); Safe role grants remain.
+     2. Sepolia deployment of `PharmaTreeV3` (`backend/scripts/deploy-v3.ts`) and Etherscan source verification are done (`0xbdD3260cA27e36A53B418B64a63F9DECE753bC92`); fresh deploy (`0xbdD3…3bC92`, block 12309978) has roles granted and a passing live proof; the Safe is not used.
      3. DISPENSER_ROLE grant (tx `0x830ce30eccb8df1528a62b17ae8b9514a035fdf337d911c2a0912f4be27387af`) and live Sepolia proof (`backend/scripts/verify-v3-live.ts` -> `evidence/v3-sepolia-live-2026-12-10.txt`, all checks passed), both done 2026-12-10 by the owner in their Terminal; manifests (`deployments/sepolia.json`) already point at v3.
      4. Vercel `CONTRACT_VERSION=v3`, `NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT`, `V3_DEPLOYMENT_BLOCK`, `SIGNER_ENCRYPTION_KEY` cutover + Neon migration `004` (`--confirm-host`).
      5. Physical thermal label print & scanner test (`>= 99%` first-scan success).
-   - *Invariant*: PharmaTree v3 (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`) is the active Sepolia address; v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is legacy read-only. Deploy receipt recorded in `evidence/v3-sepolia-deploy-2026-12-10.txt`.
+   - *Invariant*: PharmaTree v3 (`0xbdD3260cA27e36A53B418B64a63F9DECE753bC92`) is the active Sepolia address; v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is legacy read-only. Deploy receipt recorded in `evidence/v3-sepolia-deploy-2026-12-10.txt`.
 
 2. **Cloudflare Worker Uptime Probe Deployment**:
    - `scripts/monitor-worker.mjs` (`14/14` `node --test` cases passing, covering v2 and v3 probes) and `wrangler.toml` (`crons = ["*/5 * * * *"]`) are committed in-repo and pending operator Cloudflare KV/secret provisioning.
