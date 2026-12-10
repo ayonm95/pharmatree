@@ -1,4 +1,4 @@
-<!-- test-counts: total=1006 pr=943 vitest=820 hardhat=123 oracle=63 markup=283 -->
+<!-- test-counts: total=1010 pr=947 vitest=824 hardhat=123 oracle=63 markup=283 -->
 # Progress Tracker — PharmaTree Monorepo
 
 > **PharmaTree v3 final status (2026-12-10)**
@@ -22,9 +22,9 @@
 - **Live Production URL**: `https://pharmatree.vercel.app` (Sepolia testnet prototype)
 - **Production Deployment Status**: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
 - **Author Identity**: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship)
-- **Total Automated Tests**: **1,006 total automated tests** = **717 behavioural tests** (531 Vitest + 123 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (990 passing | 10 skipped without local DB; 1,000 passing in CI with `postgres:16`)
+- **Total Automated Tests**: **1,010 total automated tests** = **717 behavioural tests** (531 Vitest + 123 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (990 passing | 10 skipped without local DB; 1,000 passing in CI with `postgres:16`)
   - **Hardhat Smart Contract & Invariant Tests**: 123 passing (93 v2 + 30 v3 covering `PharmaTreeV3.sol` Unit-and-Box state machines, Invariants 1–9, §3.6 attacks, regression probes, and differential fuzzing)
-  - **Vitest Frontend PR Deterministic Tests**: 820 tests across 47 test files (531 behavioural tests + 283 markup checks in `frontend/test/markup/`; 804 passing | 10 skipped without live DB; all 814 passing in CI with `postgres:16` container)
+  - **Vitest Frontend PR Deterministic Tests**: 824 tests across 48 test files (531 behavioural tests + 283 markup checks in `frontend/test/markup/`; 804 passing | 10 skipped without live DB; all 814 passing in CI with `postgres:16` container)
   - **Monorepo PR Deterministic Suite Total**: 937 passing (123 Hardhat + 814 Vitest in CI; 100% green)
   - **Nightly Sepolia Oracle Suite**: 63 passing (live Sepolia on-chain assertions in `adversarialSepoliaOracleChallenger2.test.ts`)
   - **Playwright E2E & Worker Suites (Separate Accounting)**: `42` Playwright E2E tests (`27` in `v3-browser-flows.spec.ts` + `15` in `tier1-web-verify-pos.spec.ts`) and `14` `scripts/monitor-worker.test.mjs` unit tests.
@@ -138,9 +138,9 @@
 ---
 
 ## Verified Test Matrix & Quality Gates
-- **Total Tests Passing**: **1,006 total automated tests** = **717 behavioural tests** (531 Vitest + 123 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (990 passing | 10 skipped without local DB; 1,000 passing in CI with `postgres:16`)
+- **Total Tests Passing**: **1,010 total automated tests** = **717 behavioural tests** (531 Vitest + 123 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (990 passing | 10 skipped without local DB; 1,000 passing in CI with `postgres:16`)
   - Hardhat Smart Contract Suites: 123 / 123 (93 v2 + 30 v3; `PharmaTreeV3.sol` `99.7%` line coverage; `20,000 × 40` differential fuzz pass in `315.92s`; `10/10` mutations caught)
-  - Vitest Frontend PR Deterministic Suites: 820 tests across 47 test files (531 behavioural + 283 markup checks; 804 passing / 10 skipped without DATABASE_URL; all 814 passing in CI `test-postgres`)
+  - Vitest Frontend PR Deterministic Suites: 824 tests across 48 test files (531 behavioural + 283 markup checks; 804 passing / 10 skipped without DATABASE_URL; all 814 passing in CI `test-postgres`)
   - Nightly Sepolia Oracle Suite: 63 / 63
   - Playwright E2E & Worker Suites (Separate Accounting): 42 Playwright E2E tests (`27` in `v3-browser-flows.spec.ts` + `15` in `tier1-web-verify-pos.spec.ts`) and 14 `monitor-worker.test.mjs` tests
 - **Turbopack Production Build**: Clean offline-safe Next.js 16.4.6 build (0 ESLint errors, 0 TypeScript errors).
