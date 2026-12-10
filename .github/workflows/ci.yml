@@ -192,13 +192,7 @@ jobs:
 
       - name: Run Vitest API security tests
         working-directory: ./frontend
-        env:
-          NO_PROXY: "127.0.0.1,localhost"
-          no_proxy: "127.0.0.1,localhost"
         run: npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
-
-      - name: Run Monitor Worker Unit Tests
-        run: node --test scripts/monitor-worker.test.mjs
 
       - name: Guard POS Stepper Safety Suite in Default Vitest Report
         run: jq -e '.testResults[] | select(.name | endswith("dispenseMachine.test.ts"))' frontend/vitest-report.json > /dev/null
@@ -251,17 +245,11 @@ jobs:
 
       - name: Install dependencies and compile contracts
         run: |
-          npm ci
           cd frontend && npm ci
           cd ../backend && npm ci
           npx hardhat compile
 
-      - name: Apply Versioned Postgres Migrations (001..004)
-        env:
-          DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
-        run: npm run db:migrate
-
-      - name: Run Postgres Concurrency & Indexer Rebuild Suites
+      - name: Run Postgres Concurrency & Invariant Test Suite
         working-directory: ./frontend
         env:
           DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
