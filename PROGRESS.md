@@ -1,6 +1,15 @@
 <!-- test-counts: total=1006 pr=943 vitest=820 hardhat=123 oracle=63 markup=283 -->
 # Progress Tracker — PharmaTree Monorepo
 
+> **PharmaTree v3 final status (2026-12-10)**
+> - Merged to `ayonm95/pharmatree` `main` as squash commit `49af8b8` (PR #31, "PharmaTree v3 unit-and-box redesign").
+> - Vercel production deploy for `49af8b8` is live (`success`): https://pharmatree-mcdy4m1if-ayonm95.vercel.app
+> - Sepolia Safe role grants done: MANUFACTURER_ROLE and HANDLER_ROLE (earlier), DISPENSER_ROLE (tx `0x830ce30e…87af`, status 1).
+> - Live Sepolia proof passed: transcript at `evidence/v3-sepolia-live-2026-12-10.txt`.
+> - Local `main` synced to `pharmatree/main` (`49af8b8`); previous local `main` saved as `backup/main-before-pharmatree-sync`.
+> - Smart Contract & Invariant Tests job on `49af8b8`: `success` (GitHub check run).
+> - Open follow-up: rotate `SIGNER_ENCRYPTION_KEY` (the key passed through chat during setup).
+
 > **Canonical Verification Master**: For exhaustive 5-gate hardening matrices, 4-column verification logs, and chronological audits, see **[PROGRESS_TRACKER.md](PROGRESS_TRACKER.md)**.
 
 ## Overall Project Status & Milestone Timeline
