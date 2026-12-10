@@ -667,3 +667,9 @@ To ensure complete transparency and eliminate claims drift between repository so
   - Built EIP-2771 meta-transaction forwarder for gasless retail dispensing.
   - Created POS kiosk UI (`frontend/src/app/pos/page.tsx`) and consumer verification interface (`frontend/src/app/verify/page.tsx`).
   - Integrated GS1-128 barcode parsing and GS1 Digital Link standard routing (`/01/{gtin}/10/{lot}/21/{serial}`).
+- **2026-12-10 V3 Unit-and-Box Gate 1 (branch `v3-unit-box`)**:
+  - Committed the V3 work in six logical groups: contract (`dfa8c3b`), migration 004 and DB layer (`2895b0b`), `/api/v3` routes and libraries (`0103669`), UI and e2e (`01d46b4`), CI wiring (`6bf44ac`), docs (`07d53bb`).
+  - Fixed v3 readiness probing the v2 contract (`/api/health` now probes `batchCounter` in v3 mode) and widened `v3_operations.target_id` to 256 so batch creation no longer overflows (`002468a`). Both have regression tests.
+  - Synced test-count markers from tool output (`29c2fd7`).
+  - Migration 004 rehearsal on a throwaway Postgres: v2 rows survived with identical checksum (`50da32b`, `evidence/v3-migration-rehearsal-2026-12-10.txt`).
+  - Gate 1 results are in `GATE_RESULT.md`. Remaining user steps: Safe signer swap, deploy via Safe, role grants, source verification, live proof, Neon-branch rehearsal, push and PR.
