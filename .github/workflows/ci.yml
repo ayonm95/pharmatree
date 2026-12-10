@@ -192,6 +192,9 @@ jobs:
 
       - name: Run Vitest API security tests
         working-directory: ./frontend
+        env:
+          NO_PROXY: "127.0.0.1,localhost"
+          no_proxy: "127.0.0.1,localhost"
         run: npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
 
       - name: Guard POS Stepper Safety Suite in Default Vitest Report
