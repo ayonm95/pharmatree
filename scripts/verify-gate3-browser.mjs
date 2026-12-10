@@ -4,7 +4,7 @@
  *
  * Reproducible Gate 3 Verification Runner:
  * - Uses bundled Playwright Chromium, @axe-core/playwright, and Lighthouse CLI.
- * - Supports --base-url <url>, --no-server, and --out <json-path>.
+ * - Supports --base-url <url>, --no-server, --include-v3, and --out <json-path>.
  * - Fails non-zero when:
  *     * any axe critical or serious violation exists,
  *     * Lighthouse accessibility < 0.90, or
@@ -26,6 +26,10 @@ const flagVal = (name) => {
 const hasFlag = (name) => argv.includes(name);
 
 const NO_SERVER = hasFlag("--no-server");
+const INCLUDE_V3 =
+  hasFlag("--include-v3") ||
+  process.env.GATE3_INCLUDE_V3 === "true" ||
+  process.env.CONTRACT_VERSION === "v3";
 const BASE_URL_ARG = flagVal("--base-url");
 const OUT_JSON = flagVal("--out");
 const PORT = process.env.PORT || "3000";
@@ -45,6 +49,7 @@ async function main() {
   log(`Generated At:    ${new Date().toISOString()}`);
   log(`Base URL:        ${BASE_URL}`);
   log(`Server Mode:     ${NO_SERVER ? "External (--no-server)" : "Managed Next.js production server"}`);
+  log(`Include v3:      ${INCLUDE_V3}`);
   log("--------------------------------------------------------------------\n");
 
   let serverProc = null;
@@ -81,16 +86,25 @@ async function main() {
   }
 
   const isSingleFixture = NO_SERVER && BASE_URL_ARG && /\.(html?)$/i.test(BASE_URL_ARG);
+  const baseTargets = [
+    { path: "/", name: "Dashboard Overview" },
+    { path: "/pos", name: "Point of Sale (POS)" },
+    { path: "/admin", name: "Admin Roles & Permissions" },
+    { path: "/inventory", name: "Inventory Management" },
+    { path: "/verify", name: "Consumer Unit Verification" },
+    { path: "/analytics", name: "Analytics Route (404 Negative Control)" },
+  ];
+  const v3Targets = INCLUDE_V3
+    ? [
+        { path: "/pack", name: "v3 Box Pack Screen" },
+        { path: "/ship", name: "v3 Box Ship Screen" },
+        { path: "/receive", name: "v3 Box Receive Screen" },
+        { path: "/box/0xdeadbeef", name: "v3 Public Box Resolver (404)" },
+      ]
+    : [];
   const targets = isSingleFixture
     ? [{ path: "", name: "Fixture Page" }]
-    : [
-        { path: "/", name: "Dashboard Overview" },
-        { path: "/pos", name: "Point of Sale (POS)" },
-        { path: "/admin", name: "Admin Roles & Permissions" },
-        { path: "/inventory", name: "Inventory Management" },
-        { path: "/verify", name: "Consumer Unit Verification" },
-        { path: "/analytics", name: "Analytics Route (404 Negative Control)" },
-      ];
+    : [...baseTargets, ...v3Targets];
 
   const routeRows = [];
   let posInteractionCls = 0;
@@ -138,8 +152,10 @@ async function main() {
           await input.pressSequentially("1");
           await page.waitForTimeout(200);
           const inspectBtn = page.getByRole("button", { name: "Inspect" });
-          await inspectBtn.click();
-          await page.waitForTimeout(2500);
+          if (await inspectBtn.count()) {
+            await inspectBtn.click();
+            await page.waitForTimeout(2500);
+          }
           posInteractionCls = await page.evaluate(() => window.__clsSum);
         }
       }
@@ -166,7 +182,7 @@ async function main() {
           lhCls = r.audits["cumulative-layout-shift"]?.numericValue ?? null;
         }
       } catch {
-        // Expected on HTTP 404 route (/analytics)
+        // Expected on HTTP 404 routes (/analytics, /box/0xdeadbeef)
       } finally {
         if (existsSync(tmpReport)) {
           try { unlinkSync(tmpReport); } catch {}

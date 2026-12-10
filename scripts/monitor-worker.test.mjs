@@ -32,6 +32,8 @@ function makeNet(handlers) {
 const healthy = () => ({
   "GET https://site.test/api/ready": () => json(200, { ready: true, status: "ready" }),
   "POST https://site.test/api/pos/sell": () => json(401, { error: "MISSING_TENANT_KEY" }),
+  "GET https://site.test/api/v3/boxes/0xdeadbeef": () => json(404, { success: false, error: "BOX_NOT_FOUND" }),
+  "POST https://site.test/api/v3/pos/sell": () => json(401, { success: false, error: "MISSING_TENANT_KEY" }),
 });
 const noSleep = async () => {};
 
@@ -127,4 +129,45 @@ test("discord format posts JSON {content}", async () => {
 
 test("missing TARGET throws loudly", async () => {
   await assert.rejects(() => runMonitor({}, { fetch: async () => json(200, {}), sleep: noSleep }), /TARGET/);
+});
+
+test("v3 mode healthy: probes v3 boxes 404 and v3 pos/sell 401, sends heartbeat", async () => {
+  const env = makeEnv({ CONTRACT_VERSION: "v3" });
+  const net = makeNet(healthy());
+  const r = await runMonitor(env, { fetch: net.fetch, sleep: noSleep });
+  assert.equal(r.ok, true);
+  assert.ok(net.calls.includes("GET https://site.test/api/v3/boxes/0xdeadbeef"));
+  assert.ok(net.calls.includes("POST https://site.test/api/v3/pos/sell"));
+  assert.ok(net.calls.includes("GET https://hb.test/ping"));
+  assert.ok(!net.calls.some((c) => c.includes("alert.test")));
+});
+
+test("v3 mode: /api/v3/boxes/0xdeadbeef returning 200 or 503 triggers DOWN alert", async () => {
+  const env = makeEnv({ INCLUDE_V3: "true" });
+  let alertBody = "";
+  const net = makeNet({
+    ...healthy(),
+    "GET https://site.test/api/v3/boxes/0xdeadbeef": () => json(503, { error: "V3_CONTRACT_NOT_CONFIGURED" }),
+  });
+  const fetch = async (u, i = {}) => { if (u.includes("alert.test")) alertBody = i.body; return net.fetch(u, i); };
+  const r = await runMonitor(env, { fetch, sleep: noSleep });
+  assert.equal(r.ok, false);
+  assert.equal(r.failures[0].probe, "v3-box-404");
+  assert.match(alertBody, /v3-box-404: HTTP 503/);
+  assert.ok(!net.calls.includes("GET https://hb.test/ping"));
+});
+
+test("v3 mode: /api/v3/pos/sell returning 503 triggers DOWN alert", async () => {
+  const env = makeEnv({ CONTRACT_VERSION: "v3" });
+  let alertBody = "";
+  const net = makeNet({
+    ...healthy(),
+    "POST https://site.test/api/v3/pos/sell": () => json(503, { error: "SPONSORED_TX_DISABLED" }),
+  });
+  const fetch = async (u, i = {}) => { if (u.includes("alert.test")) alertBody = i.body; return net.fetch(u, i); };
+  const r = await runMonitor(env, { fetch, sleep: noSleep });
+  assert.equal(r.ok, false);
+  assert.equal(r.failures[0].probe, "v3-sell-auth");
+  assert.match(alertBody, /v3-sell-auth: HTTP 503/);
+  assert.ok(!net.calls.includes("GET https://hb.test/ping"));
 });

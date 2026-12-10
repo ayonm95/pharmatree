@@ -60,3 +60,18 @@ jobs:
       - name: Run Live Sepolia Empirical Oracle Verifier (195 assertions)
         working-directory: ./backend
         run: npx ts-node scripts/challenger2-sepolia-oracle.ts
+
+      - name: Run v3 DB-vs-Chain Nightly Reconciliation (when configured)
+        working-directory: ./backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SEPOLIA_V3_CONTRACT_ADDRESS: ${{ secrets.SEPOLIA_V3_CONTRACT_ADDRESS }}
+        run: |
+          MANIFEST_V3=$(node -e "const fs=require('fs'); const m=JSON.parse(fs.readFileSync('deployments/sepolia.json','utf8')); console.log(m.contracts?.PharmaTreeV3?.address || '');")
+          V3_ADDR="${SEPOLIA_V3_CONTRACT_ADDRESS:-$MANIFEST_V3}"
+          if [ -n "${DATABASE_URL:-}" ] && [ -n "${V3_ADDR:-}" ]; then
+            echo "Running v3 DB-vs-chain reconciliation for ${V3_ADDR}..."
+            npx ts-node scripts/reconcile-v3-db-chain.ts --chain-id 11155111 --contract "${V3_ADDR}" --sample-size 25
+          else
+            echo "Skipping v3 DB-vs-chain reconciliation: DATABASE_URL or PharmaTreeV3 address not yet configured."
+          fi

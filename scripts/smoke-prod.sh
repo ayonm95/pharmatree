@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # PharmaTree Production Smoke Verification Script
-# Probes the 5 essential production endpoints for security, integrity, and privacy:
-#   1. /api/health     - HTTP 200 & zero unauthenticated diagnostic leakage
-#   2. /api/ready      - Public readiness status & commitSha exposure
-#   3. /api/units      - Packaging serial masking ([PROTECTED] or omitted)
-#   4. /api/pos/sell   - Unauthenticated POST rejected with HTTP 401 UNAUTHORIZED
-#   5. /api/pos/verify - Nonexistent unit returns uniform HTTP 404 UNIT_NOT_FOUND
+# Probes the essential production endpoints for security, integrity, and privacy:
+#   1. /api/health         - HTTP 200 & zero unauthenticated diagnostic leakage
+#   2. /api/ready          - Public readiness status & commitSha exposure (+ optional Stage B)
+#   3. /api/units          - Packaging serial masking ([PROTECTED] or omitted)
+#   4. /api/pos/sell       - Unauthenticated POST rejected with HTTP 401 MISSING_TENANT_KEY
+#   5. /api/pos/verify     - Nonexistent unit returns uniform HTTP 404 UNIT_NOT_FOUND
+#
+# When CONTRACT_VERSION=v3, INCLUDE_V3=true, or --include-v3 is set, also probes:
+#   6. /api/v3/boxes/0xdeadbeef - Uniform HTTP 404 BOX_NOT_FOUND (no member leakage)
+#   7. /api/v3/pos/sell         - Unauthenticated POST {} -> HTTP 401 MISSING_TENANT_KEY
+#   8. /api/v3/pos/verify       - Nonexistent unit -> uniform HTTP 404 UNIT_NOT_FOUND
 #
 # Usage:
-#   scripts/smoke-prod.sh [BASE_URL] [READY_TOKEN]
+#   scripts/smoke-prod.sh [BASE_URL] [READY_TOKEN] [EXPECTED_SHA] [--include-v3]
 #   BASE_URL defaults to http://localhost:3000
 # ==============================================================================
 
 set -euo pipefail
+
+export NO_PROXY="${NO_PROXY:-127.0.0.1,localhost}"
+export no_proxy="${no_proxy:-127.0.0.1,localhost}"
 
 BOLD="\033[1m"
 GREEN="\033[32m"
@@ -27,6 +35,21 @@ BASE_URL="${1:-http://localhost:3000}"
 BASE_URL="${BASE_URL%/}"
 READY_TOKEN="${2:-${READY_TOKEN:-}}"
 EXPECTED_SHA="${3:-${EXPECTED_SHA:-}}"
+INCLUDE_V3="${INCLUDE_V3:-false}"
+if [ "${CONTRACT_VERSION:-}" = "v3" ]; then
+  INCLUDE_V3="true"
+fi
+for arg in "$@"; do
+  if [ "$arg" = "--include-v3" ]; then
+    INCLUDE_V3="true"
+  fi
+done
+if [ "${READY_TOKEN}" = "--include-v3" ]; then
+  READY_TOKEN=""
+fi
+if [ "${EXPECTED_SHA}" = "--include-v3" ]; then
+  EXPECTED_SHA=""
+fi
 
 PASSED_COUNT=0
 FAILED_COUNT=0
@@ -57,6 +80,7 @@ fi
 if [ -n "${EXPECTED_SHA}" ]; then
   echo -e "Expected SHA:    ${BOLD}${EXPECTED_SHA}${RESET}"
 fi
+echo -e "Include v3:      ${BOLD}${INCLUDE_V3}${RESET}"
 echo -e "Timestamp:       $(date -u +"%Y-%m-%dT%H:%M:%SZ")\n"
 
 CURL_EXTRA_ARGS=()
@@ -66,9 +90,9 @@ fi
 
 run_curl() {
   if [ ${#CURL_EXTRA_ARGS[@]} -gt 0 ]; then
-    curl -s -S -i --max-time 20 "${CURL_EXTRA_ARGS[@]}" "$@" || true
+    curl -s -S -i --noproxy '127.0.0.1,localhost' --max-time 20 "${CURL_EXTRA_ARGS[@]}" "$@" || true
   else
-    curl -s -S -i --max-time 20 "$@" || true
+    curl -s -S -i --noproxy '127.0.0.1,localhost' --max-time 20 "$@" || true
   fi
 }
 
@@ -237,7 +261,7 @@ try:
     if data.get("ready") is not True:
         print(f"FAIL: ready field is {data.get(\"ready\")} (expected true)")
         sys.exit(1)
-    
+
     checks = data.get("checks")
     if not isinstance(checks, dict):
         print(f"FAIL: checks is missing or not a dict ({type(checks)})")
@@ -452,11 +476,131 @@ except Exception as e:
 fi
 
 # ------------------------------------------------------------------------------
+# Optional v3 Probes (enabled when CONTRACT_VERSION=v3, INCLUDE_V3=true, or --include-v3)
+# ------------------------------------------------------------------------------
+V3_CHECKS=0
+if [ "${INCLUDE_V3}" = "true" ]; then
+  V3_CHECKS=3
+
+  # Check 6: /api/v3/boxes/0xdeadbeef (Uniform 404 BOX_NOT_FOUND)
+  log_info "v3 1/3 Probing /api/v3/boxes/0xdeadbeef (Uniform 404 BOX_NOT_FOUND)..."
+  V3_BOX_RAW=$(run_curl "${BASE_URL}/api/v3/boxes/0xdeadbeef")
+  if [ -z "${V3_BOX_RAW}" ]; then
+    log_fail "Could not connect to ${BASE_URL}/api/v3/boxes/0xdeadbeef"
+  else
+    V3_BOX_CHECK=$(echo "${V3_BOX_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+if status_code != "404":
+    print(f"FAIL: HTTP {status_code} (expected 404)")
+    sys.exit(1)
+try:
+    data = json.loads(body)
+    if data.get("error") != "BOX_NOT_FOUND":
+        print(f"FAIL: expected BOX_NOT_FOUND, got {data.get(\"error\")}")
+        sys.exit(1)
+    if "box_members" in body or "unitHashes" in body:
+        print("FAIL: unexpected member leakage")
+        sys.exit(1)
+    print("OK")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/v3/boxes/0xdeadbeef: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+    if [ "${V3_BOX_CHECK}" = "OK" ]; then
+      log_pass "/api/v3/boxes/0xdeadbeef returned uniform HTTP 404 BOX_NOT_FOUND"
+    else
+      log_fail "/api/v3/boxes/0xdeadbeef check failed: ${V3_BOX_CHECK}"
+    fi
+  fi
+
+  # Check 7: /api/v3/pos/sell {} (Unauthenticated Request Fail-Closed 401 MISSING_TENANT_KEY)
+  log_info "v3 2/3 Probing /api/v3/pos/sell (Unauthenticated POST {} -> 401 MISSING_TENANT_KEY)..."
+  V3_SELL_RAW=$(run_curl -X POST \
+    -H "Content-Type: application/json" \
+    -d '{}' \
+    "${BASE_URL}/api/v3/pos/sell")
+  if [ -z "${V3_SELL_RAW}" ]; then
+    log_fail "Could not connect to ${BASE_URL}/api/v3/pos/sell"
+  else
+    V3_SELL_CHECK=$(echo "${V3_SELL_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+if status_code != "401":
+    print(f"FAIL: HTTP {status_code} (expected 401)")
+    sys.exit(1)
+try:
+    data = json.loads(body)
+    if data.get("success") is not False or data.get("error") != "MISSING_TENANT_KEY":
+        print(f"FAIL: unexpected payload {data}")
+        sys.exit(1)
+    print("OK")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/v3/pos/sell: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+    if [ "${V3_SELL_CHECK}" = "OK" ]; then
+      log_pass "/api/v3/pos/sell correctly rejected unauthenticated request with HTTP 401 MISSING_TENANT_KEY"
+    else
+      log_fail "/api/v3/pos/sell check failed: ${V3_SELL_CHECK}"
+    fi
+  fi
+
+  # Check 8: /api/v3/pos/verify (Nonexistent Unit Uniform 404 UNIT_NOT_FOUND)
+  log_info "v3 3/3 Probing /api/v3/pos/verify (Nonexistent Unit Uniform 404 UNIT_NOT_FOUND)..."
+  V3_VERIFY_RAW=$(run_curl -X POST \
+    -H "Content-Type: application/json" \
+    -H "x-tenant-key: test-tenant-key-probe" \
+    -d '{"gtin": "00300123456785", "lot": "NONEXISTENT-LOT", "serial": "NONEXISTENT_V3_PROBE_999"}' \
+    "${BASE_URL}/api/v3/pos/verify")
+  if [ -z "${V3_VERIFY_RAW}" ]; then
+    log_fail "Could not connect to ${BASE_URL}/api/v3/pos/verify"
+  else
+    V3_VERIFY_CHECK=$(echo "${V3_VERIFY_RAW}" | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+parts = raw.split("\r\n\r\n", 1) if "\r\n\r\n" in raw else raw.split("\n\n", 1)
+header_lines = parts[0].splitlines()
+status_line = header_lines[0] if header_lines else ""
+status_code = status_line.split()[1] if len(status_line.split()) > 1 else "0"
+body = parts[1] if len(parts) > 1 else ""
+if status_code != "404":
+    print(f"FAIL: HTTP {status_code} (expected 404)")
+    sys.exit(1)
+try:
+    data = json.loads(body)
+    if data.get("authentic") is not False or data.get("reason") != "UNIT_NOT_FOUND":
+        print(f"FAIL: unexpected payload {data}")
+        sys.exit(1)
+    print("OK")
+except Exception as e:
+    print(f"FAIL: invalid JSON in /api/v3/pos/verify: {e}")
+    sys.exit(1)
+' 2>&1 || true)
+    if [ "${V3_VERIFY_CHECK}" = "OK" ]; then
+      log_pass "/api/v3/pos/verify returned uniform HTTP 404 UNIT_NOT_FOUND for nonexistent unit"
+    else
+      log_fail "/api/v3/pos/verify check failed: ${V3_VERIFY_CHECK}"
+    fi
+  fi
+fi
+
+# ------------------------------------------------------------------------------
 # Summary & Exit Code
 # ------------------------------------------------------------------------------
-TOTAL_CHECKS=5
+TOTAL_CHECKS=$((5 + V3_CHECKS))
 if [ -n "${READY_TOKEN}" ]; then
-  TOTAL_CHECKS=6
+  TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
 fi
 
 echo -e "\n${BOLD}${CYAN}--------------------------------------------------------------------${RESET}"

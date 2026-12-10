@@ -5,15 +5,19 @@
 //
 // Config (wrangler.toml / dashboard):
 //   [triggers] crons = ["*/5 * * * *"]
-//   vars:     TARGET        = "https://pharmatree.vercel.app"
-//   secrets:  ALERT_WEBHOOK = ntfy topic URL, or a Discord webhook URL
-//   optional: ALERT_FORMAT  = "ntfy" (default, plain text) | "discord" (JSON {content})
-//             HEARTBEAT_URL = dead-man's-switch ping, called after every healthy run
-//             STATE         = a KV namespace binding, enables dedupe and recovery messages
+//   vars:     TARGET           = "https://pharmatree.vercel.app"
+//             CONTRACT_VERSION = "v2" | "v3"  (or INCLUDE_V3 = "true")
+//   secrets:  ALERT_WEBHOOK    = ntfy topic URL, or a Discord webhook URL
+//   optional: ALERT_FORMAT     = "ntfy" (default, plain text) | "discord" (JSON {content})
+//             HEARTBEAT_URL    = dead-man's-switch ping, called after every healthy run
+//             STATE            = a KV namespace binding, enables dedupe and recovery messages
 //
-// Probes (same two as scripts/monitor-uptime.py):
-//   1. GET  /api/ready          -> 200 and {"ready": true}
-//   2. POST /api/pos/sell  {}   -> 401 MISSING_TENANT_KEY (a 503 means rate limiter or Redis is down)
+// Probes:
+//   1. GET  /api/ready                   -> 200 and {"ready": true}
+//   2. POST /api/pos/sell           {}   -> 401 MISSING_TENANT_KEY (a 503 means rate limiter or Redis is down)
+//   When CONTRACT_VERSION === "v3" or INCLUDE_V3 === "true":
+//   3. GET  /api/v3/boxes/0xdeadbeef     -> 404 BOX_NOT_FOUND
+//   4. POST /api/v3/pos/sell        {}   -> 401 MISSING_TENANT_KEY
 
 const REALERT_MS = 60 * 60 * 1000; // repeat a still-failing alert at most hourly
 
@@ -27,7 +31,13 @@ async function timedFetch(fetchImpl, url, init = {}, ms = 10_000) {
   }
 }
 
-async function probeOnce(base, fetchImpl) {
+function isV3ProbeEnabled(env) {
+  const cv = String(env?.CONTRACT_VERSION || "").trim().toLowerCase();
+  const inc = String(env?.INCLUDE_V3 ?? "").trim().toLowerCase();
+  return cv === "v3" || inc === "true" || inc === "1";
+}
+
+async function probeOnce(base, fetchImpl, options = {}) {
   const failures = [];
 
   try {
@@ -52,6 +62,32 @@ async function probeOnce(base, fetchImpl) {
     }
   } catch (err) {
     failures.push({ probe: "sell-auth", reason: `request failed: ${err.name || "error"}` });
+  }
+
+  if (options.includeV3) {
+    try {
+      const res = await timedFetch(fetchImpl, `${base}/api/v3/boxes/0xdeadbeef`);
+      const body = await res.json().catch(() => ({}));
+      if (res.status !== 404 || body.error !== "BOX_NOT_FOUND") {
+        failures.push({ probe: "v3-box-404", reason: `HTTP ${res.status}, error=${String(body.error)}` });
+      }
+    } catch (err) {
+      failures.push({ probe: "v3-box-404", reason: `request failed: ${err.name || "error"}` });
+    }
+
+    try {
+      const res = await timedFetch(fetchImpl, `${base}/api/v3/pos/sell`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status !== 401 || body.error !== "MISSING_TENANT_KEY") {
+        failures.push({ probe: "v3-sell-auth", reason: `HTTP ${res.status}, error=${String(body.error)}` });
+      }
+    } catch (err) {
+      failures.push({ probe: "v3-sell-auth", reason: `request failed: ${err.name || "error"}` });
+    }
   }
 
   return failures;
@@ -80,11 +116,12 @@ export async function runMonitor(env, deps = {}) {
   const now = deps.now ?? (() => Date.now());
   const base = String(env.TARGET || "").replace(/\/$/, "");
   if (!base) throw new Error("TARGET is not configured");
+  const includeV3 = isV3ProbeEnabled(env);
 
-  let failures = await probeOnce(base, fetchImpl);
+  let failures = await probeOnce(base, fetchImpl, { includeV3 });
   if (failures.length > 0) {
     await sleep(5_000); // absorb a transient blip (for example a cold start) before alerting
-    failures = await probeOnce(base, fetchImpl);
+    failures = await probeOnce(base, fetchImpl, { includeV3 });
   }
 
   const ok = failures.length === 0;

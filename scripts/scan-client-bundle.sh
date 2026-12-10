@@ -5,10 +5,13 @@
 # ==============================================================================
 set -euo pipefail
 
+export NO_PROXY="${NO_PROXY:-127.0.0.1,localhost}"
+export no_proxy="${no_proxy:-127.0.0.1,localhost}"
+
 BASE="${1:-https://pharmatree.vercel.app}"
 BASE="${BASE%/}"
-ROUTES="${ROUTES:-/ /verify /pos /inventory /create /admin /transfers}"
-FORBIDDEN="${FORBIDDEN:-LEGACY_BARE_HASH|SEAL_SECRET|RELAYER_PRIVATE_KEY|READY_TOKEN|CLIENT_IP_SECRET|UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN|DATABASE_URL|POSTGRES_URL|BEGIN (RSA |EC )?PRIVATE KEY}"
+ROUTES="${ROUTES:-/ /verify /pos /inventory /create /admin /transfers /pack /ship /receive /box/0xdeadbeef}"
+FORBIDDEN="${FORBIDDEN:-LEGACY_BARE_HASH|SEAL_SECRET|SEAL_PEPPER|SIGNER_ENCRYPTION_KEY|RELAYER_PRIVATE_KEY|READY_TOKEN|CLIENT_IP_SECRET|UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN|DATABASE_URL|POSTGRES_URL|BEGIN (RSA |EC )?PRIVATE KEY}"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 : > "$tmp/chunks.txt"
@@ -19,7 +22,7 @@ echo "Target Base: $BASE"
 echo "Routes:      $ROUTES"
 
 for r in $ROUTES; do
-  if curl -fsSL --max-time 20 "$BASE$r" -o "$tmp/page.html"; then
+  if curl -fsSL --noproxy '127.0.0.1,localhost' --max-time 20 "$BASE$r" -o "$tmp/page.html"; then
     pages=$((pages + 1))
     sed 's#\\/#/#g' "$tmp/page.html" \
       | grep -oE '/_next/static/[^"'"'"' )\\?]+\.js' >> "$tmp/chunks.txt" || true
@@ -35,7 +38,7 @@ total="$(wc -l < "$tmp/chunks.txt" | tr -d ' ')"
 
 hits=0
 while IFS= read -r path; do
-  curl -fsSL --max-time 30 "$BASE$path" -o "$tmp/chunk.js" || { echo "WARN: $path unreachable"; continue; }
+  curl -fsSL --noproxy '127.0.0.1,localhost' --max-time 30 "$BASE$path" -o "$tmp/chunk.js" || { echo "WARN: $path unreachable"; continue; }
   found="$(grep -oE "$FORBIDDEN" "$tmp/chunk.js" | sort -u | tr '\n' ' ' || true)"
   if [ -n "$found" ]; then
     echo "LEAK DETECTED: $path -> $found"
