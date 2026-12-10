@@ -1,5 +1,15 @@
 <!-- test-counts: total=1006 pr=943 vitest=820 hardhat=123 oracle=63 markup=283 -->
 # PharmaTree ✚
+
+> **PharmaTree v3 final status (2026-12-10)**
+> - Merged to `ayonm95/pharmatree` `main` as squash commit `49af8b8` (PR #31, "PharmaTree v3 unit-and-box redesign").
+> - Vercel production deploy for `49af8b8` is live (`success`): https://pharmatree-mcdy4m1if-ayonm95.vercel.app
+> - Sepolia Safe role grants done: MANUFACTURER_ROLE and HANDLER_ROLE (earlier), DISPENSER_ROLE (tx `0x830ce30e…87af`, status 1).
+> - Live Sepolia proof passed: transcript at `evidence/v3-sepolia-live-2026-12-10.txt`.
+> - Local `main` synced to `pharmatree/main` (`49af8b8`); previous local `main` saved as `backup/main-before-pharmatree-sync`.
+> - CI on `49af8b8`: all 8 GitHub check runs `success`, including Smart Contract & Invariant Tests (checked 2026-12-10).
+> - Doc gates: `check-doc-counts.mjs` OK (4 files); `audit-tests.mjs` OK (820 Vitest, 283 markup, 537 behavioural).
+> - Open follow-up: rotate `SIGNER_ENCRYPTION_KEY` (the key passed through chat during setup).
 ### Pharmaceutical Supply Chain Provenance & Verification Engine
 
 [![PharmaTree CI](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml/badge.svg)](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml)
