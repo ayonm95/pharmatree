@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
+import { ethers } from "ethers";
 import { getUnitsPaginated } from "@/lib/db";
 import { isValidGtin14 } from "@/lib/gs1";
 import { computeSerialHash, normalizeSerial } from "@/lib/serial";
 import { PHARMA_TREE_CONTRACT, getPharmaTreeContract } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
+import { getChainId, getV3ContractAddress, isV3Enabled } from "@/lib/v3/contractConfig";
+import { fetchUnitInfo, UnitStatus } from "@/lib/v3/pharmaTreeV3";
+import { getV3Unit } from "@/lib/v3/db";
 
 interface Props {
   params: Promise<{
@@ -31,12 +35,43 @@ export default async function Gs1DigitalLinkResolverPage({ params, searchParams 
   const decodedLot = decodeURIComponent(lot).trim();
   const decodedSerial = decodeURIComponent(serial).trim();
   const normalizedS = normalizeSerial(decodedSerial);
+  const sHash = computeSerialHash(gtin, decodedLot, decodedSerial).toLowerCase();
+
+  // 1b. PharmaTree v3 Unit-and-Box Lookup (when v3 enabled or v3 contract configured)
+  const v3Addr = getV3ContractAddress();
+  if ((isV3Enabled() || (v3Addr && ethers.isAddress(v3Addr))) && v3Addr && ethers.isAddress(v3Addr)) {
+    let foundV3 = false;
+    try {
+      const unitInfo = await fetchUnitInfo(sHash, v3Addr, readonlyProvider);
+      if (unitInfo && unitInfo.batchId > 0 && unitInfo.status !== UnitStatus.None) {
+        foundV3 = true;
+      }
+    } catch (err: any) {
+      if (err?.digest?.startsWith("NEXT_")) throw err;
+    }
+
+    if (!foundV3) {
+      try {
+        const dbUnit = await getV3Unit(getChainId(), v3Addr, sHash);
+        if (dbUnit && dbUnit.batchId > 0) {
+          foundV3 = true;
+        }
+      } catch (err: any) {
+        if (err?.digest?.startsWith("NEXT_")) throw err;
+      }
+    }
+
+    if (foundV3) {
+      redirect(
+        `/verify?unitHash=${sHash}&serial=${encodeURIComponent(decodedSerial)}&gtin=${encodeURIComponent(gtin)}&lot=${encodeURIComponent(decodedLot)}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ""}`
+      );
+    }
+  }
 
   let resolvedUnitId: string | null = null;
 
-  // 2. Direct On-Chain Resolution via domain-separated unitBySerialHash
+  // 2. Direct On-Chain Resolution via domain-separated unitBySerialHash (v2 read-only fallback)
   try {
-    const sHash = computeSerialHash(gtin, decodedLot, decodedSerial);
     const contract = getPharmaTreeContract(PHARMA_TREE_CONTRACT, readonlyProvider);
     const unitId = await contract.unitBySerialHash(sHash);
 
