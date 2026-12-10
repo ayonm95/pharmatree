@@ -90,6 +90,14 @@ export function generateCrockfordSecret(length = 12): string {
   return result;
 }
 
+export function normalizeSealUnitId(unitId: string | number): string {
+  const trimmed = String(unitId ?? "").trim();
+  if (/^0x[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  return trimmed;
+}
+
 /**
  * Computes a secure HMAC-SHA256 verifier with the server pepper.
  * Supports:
@@ -102,12 +110,13 @@ export function computeSealVerifier(
   version = "v2",
   options?: ComputeVerifierOptions
 ): string {
+  const normalizedUnitId = normalizeSealUnitId(unitId);
   const normalized = normalizeCrockfordSecret(secret);
   if (version === "v2") {
     const chainId = options?.chainId || process.env.NEXT_PUBLIC_CHAIN_ID || "11155111";
     const contract = (options?.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "").toLowerCase();
     const serialHash = (options?.serialHash || "").toLowerCase();
-    const payload = `${chainId}:${contract}:${unitId}:${serialHash}:${normalized}`;
+    const payload = `${chainId}:${contract}:${normalizedUnitId}:${serialHash}:${normalized}`;
     const hmac = crypto
       .createHmac("sha256", SEAL_PEPPER)
       .update(payload)
@@ -117,7 +126,7 @@ export function computeSealVerifier(
   // v1 fallback:
   const hmac = crypto
     .createHmac("sha256", SEAL_PEPPER)
-    .update(`${unitId}:${normalized}`)
+    .update(`${normalizedUnitId}:${normalized}`)
     .digest("hex");
   return version ? `${version}:${hmac}` : hmac;
 }
@@ -145,7 +154,7 @@ export function verifyCrockfordCode(
     version = parts[0];
     expectedHex = parts[1];
   }
-  const computedFull = computeSealVerifier(unitId, secret, version, options);
+  const computedFull = computeSealVerifier(normalizeSealUnitId(unitId), secret, version, options);
   const computedHex = computedFull.includes(":") ? computedFull.split(":")[1] : computedFull;
 
   return (
@@ -164,7 +173,7 @@ export async function registerUnitSeal(
   version = "v2",
   options?: ComputeVerifierOptions
 ): Promise<{ unitId: string; verifier: string }> {
-  const unitIdStr = String(unitId);
+  const unitIdStr = normalizeSealUnitId(unitId);
   const verifier = computeSealVerifier(unitIdStr, secret, version, options);
 
   const record: DbSealRecord = {
@@ -188,8 +197,9 @@ export async function registerUnitSeal(
  * - Scheme 1: Hardened 12-character Crockford Base32 HMAC with client-scoped exponential backoff
  */
 export async function verifyUnitSeal(input: VerifyUnitSealInput): Promise<SealVerificationResult> {
-  const unitIdStr = String(input.unitId);
-  const numId = Number(input.unitId);
+  const unitIdStr = normalizeSealUnitId(input.unitId);
+  const isHexHash = /^0x[0-9a-f]{64}$/.test(unitIdStr);
+  const numId = isHexHash ? NaN : Number(unitIdStr);
   const rawSecret = input.secret.trim();
 
   const chainId = input.chainId ? Number(input.chainId) : Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
@@ -394,11 +404,12 @@ export async function resetSealLock(
     };
   }
 
+  const unitIdStr = normalizeSealUnitId(unitId);
   const clientHash = clientIdentifier ? hashClientIp(clientIdentifier) : undefined;
-  await resetSealAttemptLock(chainId, contractAddress, String(unitId), clientHash);
-  await resetSealLockDb(String(unitId), clientIdentifier, chainId, contractAddress);
+  await resetSealAttemptLock(chainId, contractAddress, unitIdStr, clientHash);
+  await resetSealLockDb(unitIdStr, clientIdentifier, chainId, contractAddress);
   return {
     success: true,
-    message: `Lockout reset for Unit #${unitId}.`,
+    message: `Lockout reset for Unit #${unitIdStr}.`,
   };
 }

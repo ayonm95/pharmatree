@@ -384,14 +384,15 @@ describe("Milestone M1: Safe Column Drop & Schema Initialization Idempotency", (
         end: vi.fn().mockResolvedValue(undefined),
       };
 
-      // First run: all 3 migrations should be applied
+      // First run: all 4 migrations should be applied
       const res1 = await runMigrations({ pool: customPool });
-      expect(res1.applied.length).toBe(3);
+      expect(res1.applied.length).toBe(4);
       expect(res1.skipped.length).toBe(0);
       expect(res1.applied).toEqual([
         "001_initial_schema.sql",
         "002_composite_key_seal_secrets.sql",
         "003_drop_serial_column_safe.sql",
+        "004_pharmatree_v3_schema.sql",
       ]);
 
       // Check transactions were used: BEGIN, query, INSERT, COMMIT
@@ -399,14 +400,15 @@ describe("Milestone M1: Safe Column Drop & Schema Initialization Idempotency", (
       expect(queriesRecorded).toContain("COMMIT");
       expect(mockClient.release).toHaveBeenCalled();
 
-      // Second run: all 3 migrations should be skipped
+      // Second run: all 4 migrations should be skipped
       const res2 = await runMigrations({ pool: customPool });
       expect(res2.applied.length).toBe(0);
-      expect(res2.skipped.length).toBe(3);
+      expect(res2.skipped.length).toBe(4);
       expect(res2.skipped).toEqual([
         "001_initial_schema.sql",
         "002_composite_key_seal_secrets.sql",
         "003_drop_serial_column_safe.sql",
+        "004_pharmatree_v3_schema.sql",
       ]);
     });
 

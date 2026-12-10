@@ -142,3 +142,59 @@ describe("REQUIRED_PRODUCTION_ENV stays in sync with PROJECT_DOCUMENTATION.md", 
     });
   }
 });
+
+describe("CONTRACT_VERSION=v3 conditional env readiness", () => {
+  const BASE_PROD = {
+    DATABASE_URL: "postgresql://app:s3cr3t-db-pass@ep-real.neon.tech/prod",
+    UPSTASH_REDIS_REST_URL: "https://real-instance.upstash.io",
+    UPSTASH_REDIS_REST_TOKEN: "AXyzRealUpstashToken123",
+    SEPOLIA_RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com",
+    NEXT_PUBLIC_PHARMA_TREE_CONTRACT: "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc",
+    RELAYER_PRIVATE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  };
+
+  it("does not enforce v3 variables when CONTRACT_VERSION is unset or v2", () => {
+    const rDefault = evaluateEnvReadiness(BASE_PROD, "production");
+    expect(rDefault.ok).toBe(true);
+    expect(rDefault.missing).toEqual([]);
+
+    const rV2 = evaluateEnvReadiness({ ...BASE_PROD, CONTRACT_VERSION: "v2" }, "production");
+    expect(rV2.ok).toBe(true);
+    expect(rV2.missing).toEqual([]);
+  });
+
+  it("enforces NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT and SIGNER_ENCRYPTION_KEY when CONTRACT_VERSION=v3", () => {
+    const rMissing = evaluateEnvReadiness(
+      { ...BASE_PROD, CONTRACT_VERSION: "v3" },
+      "production",
+    );
+    expect(rMissing.ok).toBe(false);
+    expect(rMissing.missing).toContain("NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT");
+    expect(rMissing.missing).toContain("SIGNER_ENCRYPTION_KEY");
+
+    const rPlaceholder = evaluateEnvReadiness(
+      {
+        ...BASE_PROD,
+        CONTRACT_VERSION: "V3",
+        NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT: "0x1111111111111111111111111111111111111111",
+        SIGNER_ENCRYPTION_KEY: "changeme-placeholder-key",
+      },
+      "production",
+    );
+    expect(rPlaceholder.ok).toBe(false);
+    expect(rPlaceholder.placeholder).toContain("SIGNER_ENCRYPTION_KEY");
+
+    const rValid = evaluateEnvReadiness(
+      {
+        ...BASE_PROD,
+        CONTRACT_VERSION: "v3",
+        NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT: "0x1111111111111111111111111111111111111111",
+        SIGNER_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      },
+      "production",
+    );
+    expect(rValid.ok).toBe(true);
+    expect(rValid.missing).toEqual([]);
+    expect(rValid.placeholder).toEqual([]);
+  });
+});

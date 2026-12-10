@@ -25,6 +25,11 @@ export const REQUIRED_PRODUCTION_ENV: readonly EnvRequirement[] = [
   { name: "RELAYER_PRIVATE_KEY" },
 ];
 
+export const V3_REQUIRED_PRODUCTION_ENV: readonly EnvRequirement[] = [
+  { name: "NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT" },
+  { name: "SIGNER_ENCRYPTION_KEY" },
+];
+
 export interface EnvReadiness {
   /** true when env is acceptable (always true outside production) */
   ok: boolean;
@@ -55,10 +60,18 @@ export function evaluateEnvReadiness(
   appEnv: string,
   requirements: readonly EnvRequirement[] = REQUIRED_PRODUCTION_ENV,
 ): EnvReadiness {
+  const isV3 =
+    typeof env.CONTRACT_VERSION === "string" &&
+    env.CONTRACT_VERSION.trim().toLowerCase() === "v3";
+  const effectiveRequirements =
+    requirements === REQUIRED_PRODUCTION_ENV && isV3
+      ? [...requirements, ...V3_REQUIRED_PRODUCTION_ENV]
+      : requirements;
+
   const missing: string[] = [];
   const placeholder: string[] = [];
 
-  for (const req of requirements) {
+  for (const req of effectiveRequirements) {
     const names = "anyOf" in req ? req.anyOf : [req.name];
     const real = names.filter((n) => isSet(env[n]) && !looksLikePlaceholder(env[n] as string));
     if (real.length > 0) continue;

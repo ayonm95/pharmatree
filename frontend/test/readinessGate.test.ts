@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 // Mock RPC provider
@@ -13,6 +13,9 @@ vi.mock("@/lib/rpc", () => ({
 }));
 
 let mockUnitCounterValue = BigInt(14);
+let mockDefaultAdminValue = "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811";
+let mockBatchCounterValue = BigInt(2);
+let mockHasRoleFn: (role: string, account: string) => Promise<boolean> = async () => true;
 
 // Mock ethers
 vi.mock("ethers", async (importOriginal) => {
@@ -21,6 +24,9 @@ vi.mock("ethers", async (importOriginal) => {
   function MockContract() {
     return {
       unitCounter: vi.fn().mockImplementation(() => Promise.resolve(mockUnitCounterValue)),
+      defaultAdmin: vi.fn().mockImplementation(() => Promise.resolve(mockDefaultAdminValue)),
+      batchCounter: vi.fn().mockImplementation(() => Promise.resolve(mockBatchCounterValue)),
+      hasRole: vi.fn().mockImplementation((role: string, account: string) => mockHasRoleFn(role, account)),
     };
   }
 
@@ -567,5 +573,153 @@ describe("Step 1.16: Automated Deployment Readiness Gate (/api/ready)", () => {
     const recoverJson = await recoverRes.json();
     expect(recoverJson.ready).toBe(true);
     expect(recoverJson.cached).toBe(false);
+  });
+
+  describe("PharmaTree v3 Readiness Gate (CONTRACT_VERSION=v3)", () => {
+    const origVersion = process.env.CONTRACT_VERSION;
+    const origV3Contract = process.env.NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT;
+    const origSafeAdmin = process.env.SAFE_ADMIN_ADDRESS;
+    const origSignerEnc = process.env.SIGNER_ENCRYPTION_KEY;
+    const origAppEnv = process.env.APP_ENV;
+
+    beforeEach(() => {
+      process.env.CONTRACT_VERSION = "v3";
+      process.env.NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT = "0x1111111111111111111111111111111111111111";
+      process.env.SAFE_ADMIN_ADDRESS = "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811";
+      process.env.SIGNER_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+      process.env.APP_ENV = "test";
+      mockDefaultAdminValue = "0x0804201DF0d4Be73C24bf2dc1BADed2E14973811";
+      mockBatchCounterValue = BigInt(2);
+      mockHasRoleFn = async () => true;
+      mockQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes("schema_migrations")) {
+          return {
+            rows: [
+              { name: "001_initial_schema.sql" },
+              { name: "002_composite_key_seal_secrets.sql" },
+              { name: "003_drop_serial_column_safe.sql" },
+              { name: "004_pharmatree_v3_schema.sql" },
+            ],
+            rowCount: 4,
+          };
+        }
+        return { rows: [{ "?column?": 1 }], rowCount: 1 };
+      });
+    });
+
+    afterEach(() => {
+      if (origVersion !== undefined) process.env.CONTRACT_VERSION = origVersion;
+      else delete process.env.CONTRACT_VERSION;
+      if (origV3Contract !== undefined) process.env.NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT = origV3Contract;
+      else delete process.env.NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT;
+      if (origSafeAdmin !== undefined) process.env.SAFE_ADMIN_ADDRESS = origSafeAdmin;
+      else delete process.env.SAFE_ADMIN_ADDRESS;
+      if (origSignerEnc !== undefined) process.env.SIGNER_ENCRYPTION_KEY = origSignerEnc;
+      else delete process.env.SIGNER_ENCRYPTION_KEY;
+      if (origAppEnv !== undefined) process.env.APP_ENV = origAppEnv;
+      else delete process.env.APP_ENV;
+    });
+
+    it("19. returns 200 ready when PharmaTreeV3 bytecode, Safe defaultAdmin, role grants, and migration 004 are present", async () => {
+      vi.setSystemTime(Date.now() + 20_000);
+      const { GET } = await import("@/app/api/ready/route");
+      const res = await GET(
+        new NextRequest("http://localhost:3000/api/ready", {
+          headers: { "x-ready-token": "test-secret-token-12345" },
+        })
+      );
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.ready).toBe(true);
+      expect(json.checks).toEqual({
+        rpc: "ok",
+        database: "ok",
+        redis: "ok",
+        relayer: "ok",
+        env: "ok",
+      });
+      expect(json.details.contractVersion).toBe("v3");
+      expect(json.details.rpc.defaultAdmin).toBe("0x0804201DF0d4Be73C24bf2dc1BADed2E14973811");
+      expect(json.details.rpc.rolesVerified).toContain("MANUFACTURER_ROLE");
+      expect(json.details.rpc.rolesVerified).toContain("HANDLER_ROLE");
+      expect(json.details.rpc.rolesVerified).toContain("DISPENSER_ROLE");
+      expect(json.details.rpc.rolesVerified).toContain("QA_ROLE");
+    });
+
+    it("20. fails 503 when PharmaTreeV3 bytecode is missing (0x)", async () => {
+      vi.setSystemTime(Date.now() + 20_000);
+      mockProvider.getCode.mockResolvedValue("0x");
+      const { GET } = await import("@/app/api/ready/route");
+      const res = await GET(
+        new NextRequest("http://localhost:3000/api/ready", {
+          headers: { "x-ready-token": "test-secret-token-12345" },
+        })
+      );
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.ready).toBe(false);
+      expect(json.checks.rpc).toBe("fail");
+    });
+
+    it("21. fails 503 when defaultAdmin() mismatches Safe address or is zero", async () => {
+      vi.setSystemTime(Date.now() + 20_000);
+      mockDefaultAdminValue = "0x000000000000000000000000000000000000dEaD";
+      const { GET } = await import("@/app/api/ready/route");
+      const res = await GET(
+        new NextRequest("http://localhost:3000/api/ready", {
+          headers: { "x-ready-token": "test-secret-token-12345" },
+        })
+      );
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.ready).toBe(false);
+      expect(json.checks.rpc).toBe("fail");
+      expect(json.details.rpc.error).toContain("does not match configured Safe admin");
+    });
+
+    it("22. fails 503 when a required v3 role grant is missing", async () => {
+      vi.setSystemTime(Date.now() + 20_000);
+      const { QA_ROLE } = await import("@/lib/v3/pharmaTreeV3");
+      mockHasRoleFn = async (role: string) => role !== QA_ROLE;
+      const { GET } = await import("@/app/api/ready/route");
+      const res = await GET(
+        new NextRequest("http://localhost:3000/api/ready", {
+          headers: { "x-ready-token": "test-secret-token-12345" },
+        })
+      );
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.ready).toBe(false);
+      expect(json.checks.rpc).toBe("fail");
+      expect(json.details.rpc.error).toContain("QA_ROLE");
+    });
+
+    it("23. fails 503 when 004_pharmatree_v3_schema.sql is missing from schema_migrations", async () => {
+      vi.setSystemTime(Date.now() + 20_000);
+      mockQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes("schema_migrations")) {
+          return {
+            rows: [
+              { name: "001_initial_schema.sql" },
+              { name: "002_composite_key_seal_secrets.sql" },
+              { name: "003_drop_serial_column_safe.sql" },
+            ],
+            rowCount: 3,
+          };
+        }
+        return { rows: [{ "?column?": 1 }], rowCount: 1 };
+      });
+      const { GET } = await import("@/app/api/ready/route");
+      const res = await GET(
+        new NextRequest("http://localhost:3000/api/ready", {
+          headers: { "x-ready-token": "test-secret-token-12345" },
+        })
+      );
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.ready).toBe(false);
+      expect(json.checks.database).toBe("fail");
+      expect(json.details.database.error).toContain("004_pharmatree_v3_schema.sql");
+    });
   });
 });
