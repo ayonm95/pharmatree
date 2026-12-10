@@ -1,0 +1,19 @@
+PharmaTree v3 Semgrep SAST Scan & Triage Evidence
+==================================================
+Command:
+  uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --exclude="**/test/**" --exclude="backend/scripts/run-real-integration-test.ts" --exclude="backend/scripts/run-v3-integration-test.ts" --json -o /tmp/pharmatree-semgrep/semgrep-report.json frontend/ backend/
+  python3 scripts/check-semgrep-triage.py /tmp/pharmatree-semgrep/semgrep-report.json .semgrep-triage.json
+
+Summary:
+- Rules run: 234
+- Targets scanned: 219 (67 excluded by --exclude patterns)
+- Total findings evaluated: 17 (7 WARNING, 10 INFO, 0 ERROR/HIGH/CRITICAL)
+- Triaged Medium/Warning findings: 7
+  - 5x javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp (backend/scripts/{deploy-and-sync-env.ts:60,deploy-demo-sepolia.ts:25,deploy-fresh-manufacturer.ts:14,seed-sepolia-units.ts:13,setup-split-roles.ts:13})
+  - 2x javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal (frontend/src/lib/db.ts:206,220)
+- Remediations verified:
+  - frontend/src/lib/v3/signerVault.ts: Added explicit { authTagLength: 16 } to crypto.createCipheriv and crypto.createDecipheriv ("aes-256-gcm"), resolving gcm-no-tag-length ERROR.
+  - .semgrep-triage.json: Restored the 2 scoped allowed_rules entries.
+  - .github/workflows/ci.yml: Excluded backend/scripts/run-v3-integration-test.ts alongside backend/scripts/run-real-integration-test.ts.
+- check-semgrep-triage.py exit code: 0
+- Verdict: [check-semgrep-triage] PASS: All findings successfully triaged. Zero untriaged vulnerabilities.

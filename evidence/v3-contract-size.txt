@@ -1,0 +1,7 @@
+PharmaTreeV3 Bytecode Size Report
+=================================
+Creation bytecode size : 19479 bytes
+Runtime bytecode size  : 17615 bytes
+EIP-170 limit          : 24576 bytes
+Headroom remaining     : 6961 bytes (71.68% used)
+PASS: Runtime bytecode is within EIP-170 limit.
