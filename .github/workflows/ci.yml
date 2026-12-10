@@ -63,6 +63,9 @@ jobs:
         run: |
           gitleaks detect -c .gitleaks.toml --report-format json --report-path gitleaks-report.json --redact --verbose
 
+      - name: Run Security Gate Negative Controls
+        run: bash scripts/check-security-negatives.sh
+
       - name: Upload Gitleaks Report
         if: always()
         uses: actions/upload-artifact@v4
@@ -82,7 +85,7 @@ jobs:
 
       - name: Run Semgrep
         run: |
-          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --exclude="**/test/**" --exclude="backend/scripts/run-real-integration-test.ts" --json -o semgrep-report.json frontend/ backend/
+          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --exclude="**/test/**" --exclude="backend/scripts/run-real-integration-test.ts" --exclude="backend/scripts/run-v3-integration-test.ts" --json -o semgrep-report.json frontend/ backend/
 
       - name: Verify Semgrep Triage
         run: |
@@ -157,6 +160,10 @@ jobs:
         working-directory: ./backend
         run: npx hardhat compile
 
+      - name: Verify PharmaTreeV3 Bytecode Size Budget (EIP-170)
+        working-directory: ./backend
+        run: npx ts-node scripts/check-v3-size.ts
+
       - name: Run Hardhat test suite
         working-directory: ./backend
         run: npx hardhat test
@@ -185,7 +192,13 @@ jobs:
 
       - name: Run Vitest API security tests
         working-directory: ./frontend
+        env:
+          NO_PROXY: "127.0.0.1,localhost"
+          no_proxy: "127.0.0.1,localhost"
         run: npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
+
+      - name: Run Monitor Worker Unit Tests
+        run: node --test scripts/monitor-worker.test.mjs
 
       - name: Guard POS Stepper Safety Suite in Default Vitest Report
         run: jq -e '.testResults[] | select(.name | endswith("dispenseMachine.test.ts"))' frontend/vitest-report.json > /dev/null
@@ -238,11 +251,17 @@ jobs:
 
       - name: Install dependencies and compile contracts
         run: |
+          npm ci
           cd frontend && npm ci
           cd ../backend && npm ci
           npx hardhat compile
 
-      - name: Run Postgres Concurrency & Invariant Test Suite
+      - name: Apply Versioned Postgres Migrations (001..004)
+        env:
+          DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
+        run: npm run db:migrate
+
+      - name: Run Postgres Concurrency & Indexer Rebuild Suites
         working-directory: ./frontend
         env:
           DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
