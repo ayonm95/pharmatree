@@ -7,6 +7,9 @@
 > PharmaTree is an end-to-end pharmaceutical provenance platform demonstrating hybrid on-chain custody tracking, EIP-712 gasless meta-transactions, GS1 packaging standards, and tamper-evident physical seal verification.
 >
 > **v2 Live Read-Only vs. v3 Unit-and-Box Status**: Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) remains the **live read-only Sepolia address** (`CONTRACT_VERSION=v2` default pre-cutover). **PharmaTree v3 (`PharmaTreeV3.sol`)** implements the Unit-and-Box redesign across Workstreams A–F and is **Verified Local/CI** (`evidence/v3-contract-*.txt`, `evidence/v3-security-negatives.txt`); live Sepolia deployment, Safe Signer 1 `swapOwner`, Etherscan verification, Vercel `CONTRACT_VERSION=v3` cutover, and physical label print testing remain **Pending Human-Gated Cutover** (`SPEC §8.2`).
+> **v3 Gate 1 status (2026-12-10, branch `v3-unit-box`, not pushed)**: Hardhat 123 passing; v3 mutation proof 10/10 caught; Slither triage pass (7 Medium, all triaged); lint, `tsc`, and build pass; Vitest 820 tests with 810 passed, 0 failed, and 10 DB-gated skips; Playwright v3 27/27; CI Postgres set 44/44 with 0 skipped; v3 integration harness passes, including reconcile and rebuild parity; migration 004 rehearsal keeps v2 rows intact. Fixes this gate: `/api/health` probes the v3 contract in v3 mode, and `v3_operations.target_id` widened to 256 so batch creation no longer overflows. Details: `GATE_RESULT.md`.
+>
+> **Remaining for the owner:** Safe signer swap, deploy through the Safe, role grants, source verification, live proof, Neon-branch rehearsal of migration 004, then push and PR.
 
 ---
 
