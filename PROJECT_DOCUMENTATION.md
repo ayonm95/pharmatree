@@ -1,4 +1,4 @@
-<!-- test-counts: total=990 pr=927 vitest=807 hardhat=120 oracle=63 markup=283 -->
+<!-- test-counts: total=1006 pr=943 vitest=820 hardhat=123 oracle=63 markup=283 -->
 # PharmaTree Project Documentation
 ### Enterprise Technical Specification, Threat Model, Invariant Theorems & API Reference
 
@@ -661,7 +661,7 @@ To prevent data corruption, schema mismatches, and deployment outages, follow th
 
 ## 15. Automated Testing & Invariant Validation
 
-The monorepo features **990 total automated tests** = **707 behavioural tests** (524 Vitest + 120 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by real local v2/v3 integration harnesses, 40 Playwright E2E tests (`25` in `frontend/e2e/v3-browser-flows.spec.ts` + `15` in `frontend/e2e/tier1-web-verify-pos.spec.ts`), 14 Cloudflare monitor worker tests (`scripts/monitor-worker.test.mjs`), and automated security negative controls:
+The monorepo features **1,006 total automated tests** = **707 behavioural tests** (524 Vitest + 120 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/`, augmented by real local v2/v3 integration harnesses, 40 Playwright E2E tests (`25` in `frontend/e2e/v3-browser-flows.spec.ts` + `15` in `frontend/e2e/tier1-web-verify-pos.spec.ts`), 14 Cloudflare monitor worker tests (`scripts/monitor-worker.test.mjs`), and automated security negative controls:
 - **PR Deterministic Suite**: **927 tests** (120 Hardhat smart contract & invariant tests [93 v2 + 27 v3] + 807 Vitest [524 behavioural tests + 283 markup checks] across 45 test files; 797 passing + 10 skipped without local DB, 807 in CI with `postgres:16`).
 - **Nightly Sepolia Oracle Suite**: **63 tests** (Vitest live Sepolia oracle suite + 195 empirical assertions via `challenger2-sepolia-oracle.ts` + `reconcile-v3-db-chain.ts`).
 - **PharmaTree v3 Verification Artifacts (`evidence/v3-*.txt`)**:
@@ -680,7 +680,7 @@ The monorepo features **990 total automated tests** = **707 behavioural tests** 
 # Run all smart contract, invariant, and GS1 tests (120 Hardhat tests: 93 v2 + 27 v3)
 npm test
 
-# Run frontend deterministic PR test suite (807 tests across 45 test files; 524 behavioural + 283 markup checks in frontend/test/markup/)
+# Run frontend deterministic PR test suite (820 tests across 47 test files; 524 behavioural + 283 markup checks in frontend/test/markup/)
 npm run test:frontend
 
 # Run full PR deterministic test suite across both packages (927 tests = 120 Hardhat + 807 Vitest; 100% green in CI)
@@ -690,7 +690,7 @@ npm run test:all
 npm run test:integration
 npm --prefix backend run test:integration:v3
 
-# Run nightly Sepolia oracle suite (63 tests; 990 total automated tests = 707 behavioural + 283 markup)
+# Run nightly Sepolia oracle suite (63 tests; 1,006 total automated tests = 707 behavioural + 283 markup)
 cd frontend && RUN_ORACLE_TESTS=true npx vitest run test/adversarialSepoliaOracleChallenger2.test.ts
 
 # Run external uptime monitor probe against live production
