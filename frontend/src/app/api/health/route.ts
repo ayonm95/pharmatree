@@ -6,8 +6,11 @@ import {
 } from "@/lib/pharmaTree";
 import { getReadonlyProvider } from "@/lib/rpc";
 import { getAppEnv } from "@/lib/env";
+import { isV3Enabled, getV3ContractAddress } from "@/lib/v3/contractConfig";
 
 export const dynamic = "force-dynamic";
+
+const V3_HEALTH_ABI = ["function batchCounter() view returns (uint32)"] as const;
 
 export async function GET(req?: NextRequest) {
   const startTime = Date.now();
@@ -42,12 +45,18 @@ export async function GET(req?: NextRequest) {
     console.error("[HEALTH CHECK] RPC failure:", err.message);
   }
 
-  // 2. Check Smart Contract availability & unitCounter
+  // 2. Check Smart Contract availability. In v3 mode probe the v3 contract
+  // (batchCounter); the v2 PharmaTree address and unitCounter do not apply.
   if (rpcHealthy) {
     try {
-      const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, provider);
-      const unitsBig = await contract.unitCounter();
-      totalUnits = Number(unitsBig);
+      if (isV3Enabled()) {
+        const v3Contract = new ethers.Contract(getV3ContractAddress(), V3_HEALTH_ABI, provider);
+        await v3Contract.batchCounter();
+      } else {
+        const contract = new ethers.Contract(PHARMA_TREE_CONTRACT, PHARMA_TREE_ABI, provider);
+        const unitsBig = await contract.unitCounter();
+        totalUnits = Number(unitsBig);
+      }
       contractHealthy = true;
     } catch (err: any) {
       console.error("[HEALTH CHECK] Contract query failure:", err.message);

@@ -3,7 +3,9 @@ import { ethers } from "ethers";
 import { upsertSealRecord, getSealRecord } from "@/lib/db";
 import { generateCrockfordSecret, computeSealVerifier } from "@/lib/sealVerifier";
 import { resolveTenantFromHeadersAsync, isVendorAllowedForTenant, consumeResetNonce } from "@/lib/tenantAuth";
-import { checkRateLimitAsync, getRateLimitHeaders } from "@/lib/rateLimit";
+import { checkRateLimitAsync, getRateLimitHeaders, isUpstashConfigured } from "@/lib/rateLimit";
+import { isLive } from "@/lib/env";
+import { isV3Enabled } from "@/lib/v3/contractConfig";
 import { getPharmaTreeContract } from "@/lib/pharmaTree";
 import { readonlyProvider } from "@/lib/rpc";
 import { computeSerialHash } from "@/lib/serial";
@@ -11,6 +13,81 @@ import { computeSerialHash } from "@/lib/serial";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  if (isV3Enabled()) {
+    const isProductionDeployment =
+      process.env.VERCEL_ENV === "production" ||
+      (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview") ||
+      isLive;
+
+    if (isProductionDeployment && !isUpstashConfigured()) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "SPONSORED_TX_DISABLED",
+          outcome: "not_executed",
+          message:
+            "Production deployment requires Upstash Redis configuration (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).",
+        },
+        { status: 503 }
+      );
+    }
+
+    const rl = await checkRateLimitAsync(req, {
+      limit: 10,
+      windowMs: 60_000,
+      prefix: "issue-seal",
+      failClosed: true,
+    });
+    const rateHeaders = getRateLimitHeaders(rl);
+
+    if (rl.redisError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "RATE_LIMIT_SERVICE_UNAVAILABLE",
+          outcome: "not_executed",
+          message: "Rate limiting service is temporarily unavailable. Transaction refused (fail-closed).",
+        },
+        { status: 503, headers: rateHeaders }
+      );
+    }
+
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "RATE_LIMITED",
+          outcome: "not_executed",
+          message: "Rate limit exceeded for seal issuance.",
+        },
+        { status: 429, headers: rateHeaders }
+      );
+    }
+
+    const auth = await resolveTenantFromHeadersAsync(req.headers);
+    if (!auth.authenticated || !auth.tenant) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: auth.error || "UNAUTHORIZED",
+          outcome: "not_executed",
+          message: auth.message || "Tenant authentication required",
+        },
+        { status: 401, headers: rateHeaders }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        success: false,
+        error: "V2_READ_ONLY",
+        outcome: "not_executed",
+        message: "PharmaTree v2 seal issuance is read-only under CONTRACT_VERSION=v3. Use /api/v3/units/issue-seal.",
+      },
+      { status: 410, headers: rateHeaders }
+    );
+  }
+
   // 1. Rate limit: 10 mint-seal issuances per minute per IP
   const rl = await checkRateLimitAsync(req, { limit: 10, windowMs: 60_000, prefix: "issue-seal" });
   if (!rl.allowed) {

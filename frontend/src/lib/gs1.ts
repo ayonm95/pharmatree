@@ -215,3 +215,133 @@ export async function generateGs1DataMatrixBase64(data: string): Promise<string>
   });
   return `data:image/png;base64,${buffer.toString("base64")}`;
 }
+
+export interface ParsedSscc18 {
+  sscc: string;
+  extensionDigit: string;
+  companyPrefixAndSerial: string;
+  checkDigit: string;
+  elementString: string;
+}
+
+/**
+ * Computes the GS1 Modulo-10 check digit for a 17-digit SSCC base
+ * (1-digit extension + 16-digit company prefix & serial reference).
+ */
+export function computeSsccCheckDigit(digits17: string): string {
+  const cleaned = String(digits17 ?? "").replace(/[\s-]+/g, "");
+  if (!/^\d{17}$/.test(cleaned)) {
+    throw new Error(`SSCC base must be exactly 17 digits, received ${cleaned.length}`);
+  }
+
+  let sum = 0;
+  for (let i = 0; i < 17; i++) {
+    const digit = parseInt(cleaned[i], 10);
+    const weight = i % 2 === 0 ? 3 : 1;
+    sum += digit * weight;
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+
+/**
+ * Formats an 18-digit GS1 SSCC-18 from an extension digit and 16-digit body
+ * (company prefix + serial reference, left-padded with zeroes if < 16 digits).
+ */
+export function formatSscc18(
+  extensionDigit: string | number,
+  companyPrefixAndSerial16: string
+): string {
+  const ext = String(extensionDigit ?? "").trim();
+  if (!/^\d$/.test(ext)) {
+    throw new Error(`SSCC extension digit must be a single digit 0-9, received "${ext}"`);
+  }
+
+  const body = String(companyPrefixAndSerial16 ?? "").replace(/[\s-]+/g, "");
+  if (!/^\d{1,16}$/.test(body)) {
+    throw new Error(
+      `SSCC company prefix + serial must be 1-16 digits, received "${companyPrefixAndSerial16}"`
+    );
+  }
+
+  const base17 = `${ext}${body.padStart(16, "0")}`;
+  return `${base17}${computeSsccCheckDigit(base17)}`;
+}
+
+/**
+ * Deterministically derives a valid 18-digit GS1 SSCC-18 from a 128-bit boxId
+ * (decimal string, 0x hex string, number, or bigint) and optional GS1 company prefix.
+ */
+export function generateSscc18(
+  boxIdHexOrBigInt: string | bigint | number,
+  companyPrefix = "0614141",
+  extensionDigit: string | number = "0"
+): string {
+  const prefix = String(companyPrefix ?? "").replace(/\D/g, "");
+  if (prefix.length === 0 || prefix.length >= 16) {
+    throw new Error(`GS1 company prefix must be 1-15 digits, received "${companyPrefix}"`);
+  }
+
+  const rawId =
+    typeof boxIdHexOrBigInt === "string"
+      ? BigInt(boxIdHexOrBigInt.trim())
+      : BigInt(boxIdHexOrBigInt);
+  if (rawId < BigInt(0)) {
+    throw new Error("boxId must be non-negative");
+  }
+
+  const serialLen = 16 - prefix.length;
+  const modulus = BigInt(10) ** BigInt(serialLen);
+  const serialDigits = (rawId % modulus).toString().padStart(serialLen, "0");
+
+  return formatSscc18(extensionDigit, `${prefix}${serialDigits}`);
+}
+
+/**
+ * Validates an 18-digit GS1 SSCC-18 string including its Mod-10 check digit.
+ */
+export function isValidSscc18(sscc: string): boolean {
+  if (typeof sscc !== "string") return false;
+  const cleaned = sscc.trim().replace(/[\s-]+/g, "");
+  if (!/^\d{18}$/.test(cleaned)) return false;
+  return computeSsccCheckDigit(cleaned.slice(0, 17)) === cleaned[17];
+}
+
+/**
+ * Parses a GS1 SSCC-18 from:
+ * - bracketed AI `(00)<18 digits>` (with optional \x1d group separator)
+ * - unbracketed 20-digit AI `00<18 digits>`
+ * - GS1 Digital Link `/00/<18 digits>`
+ * - plain 18-digit `<18 digits>`
+ */
+export function parseSscc18(sscc: string): ParsedSscc18 | null {
+  if (!sscc || typeof sscc !== "string") return null;
+  const trimmed = sscc.trim().replace(/^\x1d+|\x1d+$/g, "");
+
+  let candidate: string | null = null;
+
+  const bracketMatch = trimmed.match(/\(00\)(\d{18})(?:$|\x1d|\()/);
+  if (bracketMatch) {
+    candidate = bracketMatch[1];
+  } else if (/^00\d{18}$/.test(trimmed)) {
+    candidate = trimmed.slice(2);
+  } else if (/^\d{18}$/.test(trimmed)) {
+    candidate = trimmed;
+  } else {
+    const dlMatch = trimmed.match(/\/00\/(\d{18})(?:$|[\/\?])/);
+    if (dlMatch) {
+      candidate = dlMatch[1];
+    }
+  }
+
+  if (!candidate || !isValidSscc18(candidate)) {
+    return null;
+  }
+
+  return {
+    sscc: candidate,
+    extensionDigit: candidate[0],
+    companyPrefixAndSerial: candidate.slice(1, 17),
+    checkDigit: candidate[17],
+    elementString: `(00)${candidate}`,
+  };
+}

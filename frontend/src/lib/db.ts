@@ -1883,14 +1883,20 @@ export async function getSealRecord(
 /**
  * Upsert or register a scratch seal record scoped by chain and contract
  */
-export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
+export async function upsertSealRecord(
+  record: DbSealRecord,
+  opts?: { failClosed?: boolean }
+): Promise<void> {
   const normContract = (record.contractAddress || process.env.NEXT_PUBLIC_PHARMA_TREE_CONTRACT || "0x3f8e34b3d371253b47704bf1e1938a8dc01007cc").toLowerCase().trim();
   const effectiveChainId = record.chainId || Number(process.env.NEXT_PUBLIC_CHAIN_ID || "11155111");
   const serialHash = record.serialHash || "";
+  const isProdEnvironment =
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview");
 
   if (neonPool) {
-    await initDbSchema();
     try {
+      await initDbSchema();
       await neonPool.query(
         `INSERT INTO seal_secrets (
            unit_id, chain_id, contract_address, serial_hash, verifier,
@@ -1921,8 +1927,17 @@ export async function upsertSealRecord(record: DbSealRecord): Promise<void> {
       );
       return;
     } catch (err) {
+      if (opts?.failClosed || isProdEnvironment) {
+        throw new DurableStoreUnavailable(
+          `Durable PostgreSQL store unavailable to persist scratch seal for unit ${record.unitId}: ${(err as Error)?.message || err}`
+        );
+      }
       console.warn("[Database] Postgres upsertSealRecord failed, falling back to disk/memory:", err);
     }
+  } else if (isProdEnvironment) {
+    throw new DurableStoreUnavailable(
+      `Durable database required to persist scratch seal for unit ${record.unitId} in production.`
+    );
   }
 
   // Fallback

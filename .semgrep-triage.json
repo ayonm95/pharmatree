@@ -1,5 +1,5 @@
 {
-  "description": "Triaged Semgrep findings for deployment scripts and db storage",
+  "description": "Triaged Semgrep SAST findings for PharmaTree monorepo (zero untriaged WARNING/ERROR/HIGH/CRITICAL rules permitted)",
   "allowed_rules": [
     {
       "rule_id": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",

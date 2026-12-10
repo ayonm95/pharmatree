@@ -1,0 +1,214 @@
+npm notice run backend@1.0.0 npx
+npm notice run 'hardhat' coverage
+◇ injected env (12) from .env // tip: ⌘ override existing { override: true }
+
+Version
+=======
+> solidity-coverage: v0.8.17
+
+Instrumenting for coverage...
+=============================
+
+> PharmaTree.sol
+> PharmaTreeForwarder.sol
+> PharmaTreeV3.sol
+
+Compilation:
+============
+
+Generating typings for: 29 artifacts in dir: typechain-types for target: ethers-v6
+Successfully generated 70 typings!
+Compiled 29 Solidity files successfully (evm target: cancun).
+
+Network Info
+============
+> HardhatEVM: v2.29.1
+> network:    hardhat
+
+
+
+  Atomic Verification & Concurrent Sell Race Conditions (Phase 4)
+    ✔ Should atomically prevent race conditions when two checkout terminals attempt to sell the same unit (164ms)
+    ✔ Should guarantee atomic quantity split and prevent double-spending in partial sales (39ms)
+
+  EIP-712 Meta-Transactions & ERC-2771 Forwarder (Phase 5 & Relayer Decoupling)
+    ✔ Should record trusted forwarder address accurately (51ms)
+    ✔ Should reject direct sale attempt from an unprivileged relayer without signed authorization
+    ✔ Should reject direct admin action attempt from an unprivileged relayer
+    ✔ Should allow direct calls from legitimate owner when not using forwarder
+    ✔ Should execute a valid EIP-712 signed meta-transaction relayed by an unprivileged relayer
+    ✔ Should revert if forward request signature is forged or signed by unauthorized party
+    ✔ Should prevent an attacker from spoofing sender by directly calling PharmaTree with appended address
+
+  Plan D: GS1 Digital Link & Barcode Processing
+    GTIN-14 Modulo 10 Check Digit
+      ✔ Should accurately calculate the Modulo 10 Luhn check digit
+      ✔ Should validate correct GTIN-14 numbers and reject invalid check digits
+      ✔ Should format raw input into a valid padded GTIN-14
+    GS1 Digital Link URI Builder & Parser
+      ✔ Should construct standard GS1 Digital Link URI conforming to spec
+      ✔ Should parse standard GS1 Digital Link URI accurately
+    GS1 Element Strings & 2D DataMatrix
+      ✔ Should parse raw element strings containing ASCII \x1d group separators
+      ✔ Should parse bracketed human-readable AI element strings
+      ✔ Should generate GS1 DataMatrix SVG element string
+
+  Plan E: Dual-Scheme Seal Hardening & Cooldown Lockout
+    ✔ Should normalize Crockford Base32 characters mapping confusing glyphs
+    ✔ Should generate high-entropy 12-char Crockford secrets
+    ✔ Should normalize serial numbers and generate 20-character secure serials
+    ✔ Should reject Scheme 0 legacy 4-digit PIN unless ALLOW_LEGACY_SEALS=true
+    ✔ Should register and verify Scheme 1 Crockford Base32 HMAC secret
+    ✔ Should trigger 24-hour cooldown lockout after 5 failed guesses (Anti-DoS)
+    ✔ Should isolate lockout to attacking client IP while legitimate pharmacy succeeds (Anti-DoS)
+    ✔ Should apply exponential backoff on repeated client failures
+    ✔ Should support versioned HMAC verifiers (v1: on demo unit, v2: domain-separated) with constant-time equality
+
+  PharmaTree Smart Contract
+    Admin & Role Authorization
+      ✔ Should properly assign admin on deployment
+      ✔ Should allow admin to add manufacturers and handlers
+      ✔ Should prevent non-admins from adding roles
+    Hierarchical Creation
+      ✔ Should allow an authorized manufacturer to create a root unit with serialHash and expiry
+      ✔ Should prevent unauthorized users from creating root units
+      ✔ Should revert on zero serial hash
+      ✔ Should revert on past or current expiry
+      ✔ Should revert on duplicate serial hash
+      ✔ Should preserve the sender remainder when transferring a partial quantity
+      ✔ Should allow packing child units under a parent unit with child serial hashes and inherited expiry (39ms)
+      ✔ Should prevent non-owners from packing children under a parent
+      ✔ Should prevent packing children at an inverted or equal hierarchy level
+      ✔ Should revert if packing child count exceeds batch limit (>25) or is 0
+    Two-Party Transfer Handshake
+      ✔ Should successfully initiate and accept a transfer
+      ✔ Should prevent non-owners from initiating a transfer
+      ✔ Should prevent transfers to unauthorized receivers
+      ✔ Should prevent wrong accounts from accepting a transfer
+      ✔ Should allow the pending receiver to reject a compromised transfer
+      ✔ Should allow the owner to cancel a pending transfer
+      ✔ Should allow authorized QA to clear a rejected unit with evidence hash and prevent unprivileged sender
+    Final Sale & Inventory Detachment
+      ✔ Should allow authorized dispenser to mark an item as sold
+      ✔ Should prevent initiating a transfer on a sold unit
+    Partial Sales (sellQuantityWithSerialHash) & Dynamic Metadata
+      ✔ Should allow the owner to sell a partial quantity and split inventory with unique child serial hash
+      ✔ Should revert if child serial hash is zero for partial sale
+      ✔ Should revert if child serial hash was already used
+      ✔ Should mark the entire unit as sold if selling the full available quantity
+      ✔ Should revert if selling 0 quantity
+      ✔ Should revert if selling more than available quantity
+      ✔ Should prevent non-owners from selling units
+      ✔ Should prevent selling an already sold unit
+    Security Hardening: RBAC, Revocation, Expiry & Recalls
+      ✔ Should prevent a Handler without Dispenser role from selling
+      ✔ Should allow admin to revoke roles and cut off compromised actors
+      ✔ Should verify serial numbers against stored serialHash and prevent cloned QR codes
+      ✔ Should enforce recall freeze and prevent dispensing recalled roots (43ms)
+      ✔ Should restrict recall and unrecall strictly to root manufacturer, QA, or admin (59ms)
+      ✔ Should permit returns only to root manufacturer or QA during recall and block downstream transfers
+      ✔ Should prevent selling an expired unit
+      ✔ Should verify that legacy deleted functions no longer exist on contract
+      ✔ Should inherit expiry across child packaging, partial transfers, and partial retail sales (57ms)
+      ✔ Should enforce recall permissions and emit RootRecalled / RootUnrecalled events
+      ✔ Should correctly handle two-step custody reassignment when owner is revoked (99ms)
+      ✔ Should manage two-step admin transfer securely
+      ✔ Should allow admin to cancel a pending admin transfer
+      ✔ Should allow QA or Admin to cancel a reassignment proposal
+      ✔ Should revert reassignment execution if proposal has expired (> 7 days)
+      ✔ Should revert reassignment execution if target custodian was revoked before execution
+      ✔ Should enforce auditor independence in clearRejected (38ms)
+      ✔ Should enforce metadata length cap (<= 128 bytes)
+      ✔ SEC-P1-01: Should prevent revoked custodian from canceling an administrative reassignment via cancelTransfer (39ms)
+      ✔ SEC-P1-02: Should prevent revoked handler from creating child units via createChildUnitsBatch
+      ✔ SEC-P1-03: Should reject child unit creation if parent unit is expired or batch is recalled
+      ✔ SEC-P1-05: Should allow Admin with MANUFACTURER_ROLE to recall competitor batches
+
+  PharmaTreeV3 Smart Contract
+    Deployment, Roles & 3-Day DefaultAdminRules Governance
+      ✔ sets forwarder, Safe defaultAdmin, 3-day delay, and initial roles
+      ✔ reverts constructor on zero forwarder or zero initial admin
+      ✔ blocks direct grantRole/revokeRole on DEFAULT_ADMIN_ROLE and enforces >= 3 day delay floor
+      ✔ enforces 3-day timelock for default admin transfer and supports cancellation
+      ✔ immediately locks out revoked roles from mutating actions (48ms)
+    Batch Lifecycle (createBatch, registerUnits, closeBatch, reopenBatch)
+      ✔ creates batch, registers units, closes and reopens batch with exact events and views (50ms)
+      ✔ enforces all batch validation custom errors (77ms)
+    Box Lifecycle, Custody Transfer, Receive Exceptions & Selling
+      ✔ executes full create -> add -> seal -> ship -> receive -> re-ship -> remove -> sell flow (122ms)
+      ✔ removeUnits closing box when last unit removed & receiveBox closing box when all units excepted (72ms)
+      ✔ cancelShipment restores Sealed vs Received preShipStatus cleanly (70ms)
+    QA Quarantine, Box Emptying, Recall & Delayed Recall Clear
+      ✔ quarantine handles Open (resets batchId=0), Sealed (Closed), Received (Closed), and rejects Shipped (111ms)
+      ✔ enforces recallBatch + proposeClearRecall (QA) + 1-day delay + clearRecall (Safe) + cancelClearRecall (59ms)
+    Comprehensive Revert Paths & ERC-2771 Meta-Transactions
+      ✔ exercises remaining revert paths (box errors, expiry, mismatch, signatures, reason length) (206ms)
+      ✔ supports gasless ERC-2771 meta-transactions via PharmaTreeForwarder by zero-role relayer (73ms)
+    Gas Assertions (SPEC §4.7)
+[V3 GAS] registerUnits(100)=2606819 | receiveBox(10)=109933 | receiveBox(100)=109933 (diff=0.0000%) | sellUnit=56948
+      ✔ meets registerUnits(100) < 3M, receiveBox(10 vs 100) < 5% diff, and sellUnit < 120k (658ms)
+
+  PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+    ✔ Attack 1 (§3.6): Photo of box QR — single-use + named receiver blocks third party & second use (55ms)
+    ✔ Attack 2 (§3.6): Photocopied unit QR — first-sale-wins & Sold is terminal (49ms)
+    ✔ Attack 3 (§3.6 & §5E): Swapped unit inside shipped box — verified receive flags missing member & rejects non-member exception (60ms)
+    ✔ Attack 4 (§3.6): Manufacturer registers extra units beyond declaredCount or after closeBatch
+    ✔ Attack 5 (§3.6): Selling a unit you do not own reverts NotEffectiveOwner (49ms)
+    ✔ Attack 6 (§3.6): Double sale race — second sell reverts (42ms)
+    ✔ Attack 7 (§3.6): Replayed receipt signature across re-shipment or expired deadline (64ms)
+    ✔ Attack 8 (§3.6): Guessing random box or unit IDs fails uniformly (40ms)
+    ✔ Attack 9 (§3.6 & §5E): Recalled lot blocked on addUnits, shipBox, receiveBox, and sellUnit until QA+Safe clear (82ms)
+    ✔ Attack 10 (§3.6): Wrong receiver named — sender cancels before receipt & re-ships (46ms)
+    ✔ Attack 11–14 (§5E): Sell from Open/Sealed/Shipped box, ship during add / add while Shipped, sell quarantined unit (85ms)
+
+  PharmaTreeV3 Differential Fuzz & Invariant Suite (Contract vs Model)
+[FUZZ] seq=50/50 (50) steps=2000 ok=683 rev=1317 elapsed=10.6s
+[FUZZ SUMMARY] sequences=50 steps=2000 succeeded=683 reverted=1317 duration=10.63s
+    ✔ matches TS reference model & holds Invariants 1–9 across 50 sequences x 40 steps (10713ms)
+
+  PharmaTreeV3 Critic Regression & Boundary Probes
+    ✔ REGRESSION (Finding 3): cancelShipment must invalidate in-flight ReceiveBox signature before re-ship (90ms)
+    ✔ enforces duplicate unit checks, zero box/unit bounds, UTF-8 reason byte limit, and exact deadline (115ms)
+    ✔ handles mid-transit sender role revocation and recall/admin delay boundaries (71ms)
+
+  PharmaTree POS & Supply Chain Invariants
+    Invariant 1: Monotonic Unit Registration & Global Counter
+      ✔ Should monotonically assign sequential unit IDs starting from 1
+    Invariant 2: Hierarchy Ordering & Packing Invariants
+      ✔ Should strictly enforce parent level > child level (39ms)
+    Invariant 3: Partial Transfer Quantity Conservation (ΣQ)
+      ✔ Should conserve quantity exactly across partial custody transfers
+    Invariant 4: Sales Quantity Conservation (ΣQ)
+      ✔ Should conserve quantity across partial retail sales
+      ✔ Should mark parent fully Sold when selling entire remaining quantity
+    Invariant 5: Zero Double-Spend / Replay Resistance
+      ✔ Should prevent any transfer or sale of an already sold unit
+    Invariant 6: Transit Rejection & Quarantine Isolation
+      ✔ Should isolate rejected units from transfer or dispensing until reclaimed
+    Invariant 7: Two-Party Transfer Handshake Atomicity
+      ✔ Should guarantee ownership never shifts without receiver acceptance
+    Invariant 8: Randomized Property Test (ΣQ Global Mass Conservation)
+      ✔ Should strictly conserve ΣQ across 35 randomized supply-chain operations (406ms)
+    Tier Evaluation Logic Integration
+      ✔ Should accurately verify an active genuine unit
+      ✔ Should detect Replay / Double-Spend on sold unit (Tier 2 failure)
+      ✔ Should detect Diversion when scanning competitor or foreign inventory (Tier 3)
+      ✔ Should detect Transit Rejection / Contamination (Tier 4 failure)
+      ✔ Should reject counterfeit unregistered unit IDs (Tier 1 failure)
+      ✔ Should handle scratch-off seal validation states (Tier 5)
+
+
+  123 passing (15s)
+
+--------------------------|----------|----------|----------|----------|----------------|
+File                      |  % Stmts | % Branch |  % Funcs |  % Lines |Uncovered Lines |
+--------------------------|----------|----------|----------|----------|----------------|
+ contracts/               |    98.51 |       85 |    93.33 |     98.9 |                |
+  PharmaTree.sol          |    97.55 |     79.3 |    90.48 |    97.67 |... 601,617,637 |
+  PharmaTreeForwarder.sol |      100 |      100 |      100 |      100 |                |
+  PharmaTreeV3.sol        |    99.17 |    90.98 |    96.88 |     99.7 |            224 |
+--------------------------|----------|----------|----------|----------|----------------|
+All files                 |    98.51 |       85 |    93.33 |     98.9 |                |
+--------------------------|----------|----------|----------|----------|----------------|
+
+> Istanbul reports written to ./coverage/ and ./coverage.json

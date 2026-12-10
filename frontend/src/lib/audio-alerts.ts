@@ -7,28 +7,44 @@ let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
+  if (audioCtx && audioCtx.state === "closed") {
+    audioCtx = null;
+  }
   if (!audioCtx) {
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     if (AudioContextClass) {
-      audioCtx = new AudioContextClass();
+      try {
+        audioCtx = new AudioContextClass();
+      } catch {
+        return null;
+      }
     }
   }
   if (audioCtx && audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
+    try {
+      audioCtx.resume().catch(() => {});
+    } catch {
+      // Ignore resume errors prior to user gesture
+    }
   }
   return audioCtx;
 }
 
 /**
  * Triggers physical device haptic vibration if supported (mobile / barcode terminals).
+ * Skips calling navigator.vibrate() prior to user activation to avoid browser intervention console errors.
  */
 export function triggerHaptic(pattern: number | number[] = 100) {
-  if (typeof window !== "undefined" && "navigator" in window && navigator.vibrate) {
-    try {
-      navigator.vibrate(pattern);
-    } catch {
-      // Ignore vibration failures if permissions denied
-    }
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+    return;
+  }
+  if ("userActivation" in navigator && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+    return;
+  }
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Ignore vibration failures if permissions denied
   }
 }
 

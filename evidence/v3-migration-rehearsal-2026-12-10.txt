@@ -1,0 +1,49 @@
+Migration 004 rehearsal (throwaway Postgres 16, OrbStack Docker)
+Date: 2026-12-10
+Scope: local throwaway database only. Neon-branch rehearsal is NOT covered here and remains a user step.
+
+Setup
+  container: pt-v3-rehearsal  image postgres:16-alpine  host port 55433
+  database : pt_rehearsal_test (created empty; renamed from pt_rehearsal so the
+             test safety guard, which requires "test" in the DB name, accepts it;
+             rename changes no data)
+
+Step 1: apply v2 migrations 001-003 only
+  Applied with the runner's own pattern: schema_migrations table, then for each
+  file BEGIN; <file>; INSERT INTO schema_migrations (name); COMMIT;
+  Result: 001_initial_schema.sql, 002_composite_key_seal_secrets.sql,
+          003_drop_serial_column_safe.sql recorded. Exit 0.
+  Note: ts-node could not load database/migrate.ts for a custom migrations
+  directory (tsconfig diagnostic TS5109), so step 1 replicated the runner's
+  transaction pattern by hand. Step 3 uses the real runner.
+
+Step 2: seed v2-style rows
+  units (2), unit_events (1), seal_secrets (1)
+  unit_id values are 64-char (v2 format, VARCHAR(64)).
+
+Pre-004 state (evidence/… counts + md5 of unit_id:current_owner:gtin):
+  units=2
+  unit_events=1
+  seal_secrets=1
+  units md5 = 9764c4e7252f36129e8057737ccb21ab
+
+Step 3: apply 004 with the real runner
+  command: DATABASE_URL=<pt_rehearsal_test> npm run db:migrate   (repo root)
+  output : 001/002/003 already applied (skipped)
+           [OK] Successfully applied: 004_pharmatree_v3_schema.sql
+           Finished. Applied: 1, Skipped: 3   exit 0
+
+Post-004 state:
+  units=2
+  unit_events=1
+  seal_secrets=1
+  units md5 = 9764c4e7252f36129e8057737ccb21ab   (identical: v2 rows survived)
+  schema_migrations: 001, 002, 003, 004
+
+Step 4: v2 + v3 DB suites against the migrated rehearsal DB
+  command: DATABASE_URL=<pt_rehearsal_test> npx vitest run \
+           test/schemaInitIdempotency.test.ts test/postgresConcurrency.test.ts \
+           test/v3IndexerRebuild.test.ts test/v3PostgresConcurrency.test.ts
+  result : Test Files 4 passed (4); Tests 44 passed (44); skipped 0; exit 0
+
+Cleanup: container pt-v3-rehearsal removed after this run.

@@ -1,0 +1,26 @@
+npm notice run backend@1.0.0 npx
+npm notice run 'ts-node' scripts/run-v3-mutation-proof.ts
+PharmaTreeV3 Mutation Proof (10 Required Mutations)
+===================================================
+[CAUGHT]   M1: Skip the owner check on sell -> 1) PharmaTreeV3 Smart Contract
+[CAUGHT]   M2: Allow add to a non-Open box -> 1) PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+[CAUGHT]   M3: Allow sell while Shipped -> 1) PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+[CAUGHT]   M4: Skip the count decrement -> 1) PharmaTreeV3 Smart Contract
+[CAUGHT]   M5: Allow a second receive -> 1) PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+[CAUGHT]   M6: Skip the receiver signature check -> 1) PharmaTreeV3 Smart Contract
+[CAUGHT]   M7: Allow Sold to Active transition via releaseQuarantine -> 1) PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+[CAUGHT]   M8: Allow a Quarantined unit to be boxed and shipped -> 1) PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+[CAUGHT]   M9: Skip the recall check -> 1) PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+[CAUGHT]   M10: Allow adding an already-boxed unit -> 1) PharmaTreeV3 Smart Contract
+npm warn install-scripts .npmrc allow-scripts setting is being ignored because --allow-scripts was passed on the command line
+npm notice run backend@1.0.0 npx
+npm notice run 'hardhat' compile
+◇ injected env (12) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+Generating typings for: 1 artifacts in dir: typechain-types for target: ethers-v6
+Successfully generated 28 typings!
+Compiled 1 Solidity file successfully (evm target: cancun).
+
+Restored PharmaTreeV3.sol and verifying clean baseline tests...
+
+Summary: 10/10 mutations caught, 0 survived.
+PASS: All 10/10 mutations caught!

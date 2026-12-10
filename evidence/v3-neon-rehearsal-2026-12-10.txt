@@ -1,0 +1,75 @@
+Migration 004 rehearsal on a Neon branch (2026-12-10)
+====================================================
+
+Neon project : green-sound-46335518
+Rehearsal    : br-gentle-scene-azowyvvi  (name rehearsal-004-2026-12-10, child of production)
+Endpoint     : ep-flat-sound-azgaudb7 (read-write, created for this rehearsal, deleted with the branch)
+Production   : br-curly-bonus-azdqhsdk (Vercel production branch). NOT written to.
+
+Step 1: v2 migrations already applied on the rehearsal branch
+  schema_migrations before 004:
+    001_initial_schema.sql, 002_composite_key_seal_secrets.sql, 003_drop_serial_column_safe.sql
+  Nothing was missing, so no v2 migration was applied.
+
+Step 2: v2 row counts and checksums BEFORE 004
+  Checksum = md5 of all rows as text, ordered by row text (deterministic; the
+  tables have different primary keys, so ordering by row text is used instead).
+  schema_migrations is recorded but excluded from identity, because it changes
+  when 004 is recorded.
+
+    table                                      rows  md5
+    client_seal_locks                          1     8ff7e7d29b2e9bf7caa7de0a4c239b31
+    incidents                                  2     279f398a6da0e0a575cf08986bd3fd8f
+    indexer_state                              2     27d963e6cc3e47b6bafd0d2e214d114a
+    sales                                      0     d41d8cd98f00b204e9800998ecf8427e
+    scan_logs                                  52    d2f80cb2b1ee1cd35fb8b39c4a837468
+    scans                                      14    2f8f734ae5bb2111a7d7cbdcf18fe1cd
+    seal_attempts                              0     d41d8cd98f00b204e9800998ecf8427e
+    seal_secrets                               4     73703f824745fe40b3b02bf8ee82f7fc
+    tenant_daily_quotas                        2     8689beb5c9c512f5c8706a2b9cd6f294
+    tenants                                    0     d41d8cd98f00b204e9800998ecf8427e
+    unit_events                                38    63c2e796b2e515917b1d960703c3e77e
+    units                                      18    f8637c27f803d6dce8dedbc8f6dfba89
+    used_reset_nonces                          0     d41d8cd98f00b204e9800998ecf8427e
+    vendor_daily_quotas                        0     d41d8cd98f00b204e9800998ecf8427e
+    schema_migrations (excluded)               3     0d7728c2f9705161458439b3e057ae26
+
+Step 3: apply database/migrations/004_pharmatree_v3_schema.sql
+  How: the file's 26 top-level statements were sent to the rehearsal branch as one
+  transaction (run_sql_transaction). The file has no BEGIN/COMMIT of its own (its
+  only BEGIN is inside the DO $$ block), so the transaction wrapper was supplied
+  by the tool, matching how the repo runner wraps each file.
+  Error: a first attempt used run_sql with all statements in one string and was
+  rejected by Neon ("cannot insert multiple commands into a prepared statement"),
+  before any statement ran. The second attempt is the only one that applied.
+  Result: all 26 statements returned without error. The statements included an
+  INSERT INTO schema_migrations for 004, as the runner does.
+
+Step 4: verification AFTER 004 (same checksums as step 2)
+    client_seal_locks, incidents, indexer_state, sales, scan_logs, scans,
+    seal_attempts, seal_secrets, tenant_daily_quotas, tenants, unit_events,
+    units, used_reset_nonces, vendor_daily_quotas:
+    every row count and md5 is IDENTICAL to step 2.
+    schema_migrations: 3 -> 4 rows (004_pharmatree_v3_schema.sql added).
+  v3 structure:
+    v3_* tables present: 11
+    v3_operations.target_id length: 256
+    seal_secrets.unit_id length: 128 (widened, non-destructive)
+    idx_v3_one_active_box_per_unit present: yes
+  v2 smoke/schema tests: NOT run against this branch. The frontend DB test guard
+  (frontend/test/*) refuses any host containing "neon.tech" (cloudKeywords in
+  assertSafeTestDatabase), by design, so they cannot target a Neon branch. They
+  were run against local throwaway Postgres instead (see the migration rehearsal
+  record evidence/v3-migration-rehearsal-2026-12-10.txt).
+
+Step 5: cleanup
+  Rehearsal branch br-gentle-scene-azowyvvi: deleted after verification (per the
+  owner's decision card). Its endpoint was deleted with it.
+  Confirmed after deletion: Neon reports pending_state storage_deleted, and a search
+  for "rehearsal" returns no branches. Production (br-curly-bonus-azdqhsdk) is listed
+  and unchanged (state_changed_at 2026-10-31).
+  No Vercel preview branch was deleted: the rehearsal branch already existed, so
+  the Neon branch slot was not needed.
+
+Result: PASS. v2 rows and checksums are unchanged after 004; 004 applies cleanly on a
+production-derived Neon branch. Production was not touched.

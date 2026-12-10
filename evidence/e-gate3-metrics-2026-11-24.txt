@@ -1,29 +1,34 @@
 ====================================================================
     PharmaTree Gate 3: Reproducible Browser, CLS & A11y Runner      
 ====================================================================
-Generated At:    2026-11-28T05:11:39.067Z
+Generated At:    2026-12-10T05:17:01.182Z
 Base URL:        http://127.0.0.1:3000
 Server Mode:     Managed Next.js production server
+Include v3:      true
 --------------------------------------------------------------------
 
 1. NEXT.JS PRODUCTION SERVER LIFECYCLE
-Server booted and responding at http://127.0.0.1:3000 (PID: 14067)
+Server booted and responding at http://127.0.0.1:3000 (PID: 93299)
 
 Launched Playwright Chromium 159.0.8154.6
 
 Route              | Status | CLS      | Crit | Ser | LH A11y | LH Perf
 -------------------|--------|----------|------|-----|---------|--------
-/                  |    200 | 0.000000 |    0 |   0 |      95 |      98
-/pos               |    200 | 0.000000 |    0 |   0 |      96 |     100
-/admin             |    200 | 0.000000 |    0 |   0 |     100 |      86
-/inventory         |    200 | 0.000000 |    0 |   0 |     100 |     100
-/verify            |    200 | 0.000653 |    0 |   0 |      96 |      88
+/                  |    200 | 0.002965 |    0 |   0 |      95 |      98
+/pos               |    200 | 0.000000 |    0 |   0 |      96 |      97
+/admin             |    200 | 0.002965 |    0 |   0 |     100 |      81
+/inventory         |    200 | 0.002965 |    0 |   0 |     100 |      98
+/verify            |    200 | 0.000653 |    0 |   0 |      96 |      84
 /analytics         |    404 | 0.000000 |    0 |   0 |     N/A |     N/A
+/pack              |    200 | 0.050866 |    0 |   0 |      96 |      95
+/ship              |    200 | 0.050027 |    0 |   0 |      96 |      80
+/receive           |    200 | 0.022116 |    0 |   0 |      96 |      97
+/box/0xdeadbeef    |    200 | 0.000000 |    0 |   0 |      95 |      92
 
 --------------------------------------------------------------------
 [ASSERTION 1] Axe Critical=0 & Serious=0:  PASS
 [ASSERTION 2] Lighthouse A11y >= 0.90:     PASS
 [ASSERTION 3] Route Load CLS <= 0.10:      PASS
-[ASSERTION 4] POS Interaction CLS <=0.014: PASS (0.000083)
+[ASSERTION 4] POS Interaction CLS <=0.014: PASS (0.000084)
 
 GATE 3 VERDICT: PASS

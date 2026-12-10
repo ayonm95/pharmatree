@@ -1,0 +1,50 @@
+npm notice run backend@1.0.0 npx
+npm notice run 'hardhat' test test/PharmaTreeV3.test.ts test/PharmaTreeV3Attacks.test.ts test/PharmaTreeV3Regression.test.ts
+◇ injected env (12) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+
+
+  PharmaTreeV3 Smart Contract
+    Deployment, Roles & 3-Day DefaultAdminRules Governance
+      ✔ sets forwarder, Safe defaultAdmin, 3-day delay, and initial roles (409ms)
+      ✔ reverts constructor on zero forwarder or zero initial admin
+      ✔ blocks direct grantRole/revokeRole on DEFAULT_ADMIN_ROLE and enforces >= 3 day delay floor
+      ✔ enforces 3-day timelock for default admin transfer and supports cancellation
+      ✔ immediately locks out revoked roles from mutating actions
+    Batch Lifecycle (createBatch, registerUnits, closeBatch, reopenBatch)
+      ✔ creates batch, registers units, closes and reopens batch with exact events and views
+      ✔ enforces all batch validation custom errors
+    Box Lifecycle, Custody Transfer, Receive Exceptions & Selling
+      ✔ executes full create -> add -> seal -> ship -> receive -> re-ship -> remove -> sell flow (45ms)
+      ✔ removeUnits closing box when last unit removed & receiveBox closing box when all units excepted
+      ✔ cancelShipment restores Sealed vs Received preShipStatus cleanly
+    QA Quarantine, Box Emptying, Recall & Delayed Recall Clear
+      ✔ quarantine handles Open (resets batchId=0), Sealed (Closed), Received (Closed), and rejects Shipped
+      ✔ enforces recallBatch + proposeClearRecall (QA) + 1-day delay + clearRecall (Safe) + cancelClearRecall
+    Comprehensive Revert Paths & ERC-2771 Meta-Transactions
+      ✔ exercises remaining revert paths (box errors, expiry, mismatch, signatures, reason length) (39ms)
+      ✔ supports gasless ERC-2771 meta-transactions via PharmaTreeForwarder by zero-role relayer
+    Gas Assertions (SPEC §4.7)
+[V3 GAS] registerUnits(100)=2375255 | receiveBox(10)=100043 | receiveBox(100)=100043 (diff=0.0000%) | sellUnit=49237
+      ✔ meets registerUnits(100) < 3M, receiveBox(10 vs 100) < 5% diff, and sellUnit < 120k
+
+  PharmaTreeV3 Attack & Defence Suite (§3.6 & §5E)
+    ✔ Attack 1 (§3.6): Photo of box QR — single-use + named receiver blocks third party & second use
+    ✔ Attack 2 (§3.6): Photocopied unit QR — first-sale-wins & Sold is terminal
+    ✔ Attack 3 (§3.6 & §5E): Swapped unit inside shipped box — verified receive flags missing member & rejects non-member exception
+    ✔ Attack 4 (§3.6): Manufacturer registers extra units beyond declaredCount or after closeBatch
+    ✔ Attack 5 (§3.6): Selling a unit you do not own reverts NotEffectiveOwner
+    ✔ Attack 6 (§3.6): Double sale race — second sell reverts
+    ✔ Attack 7 (§3.6): Replayed receipt signature across re-shipment or expired deadline
+    ✔ Attack 8 (§3.6): Guessing random box or unit IDs fails uniformly
+    ✔ Attack 9 (§3.6 & §5E): Recalled lot blocked on addUnits, shipBox, receiveBox, and sellUnit until QA+Safe clear
+    ✔ Attack 10 (§3.6): Wrong receiver named — sender cancels before receipt & re-ships
+    ✔ Attack 11–14 (§5E): Sell from Open/Sealed/Shipped box, ship during add / add while Shipped, sell quarantined unit
+
+  PharmaTreeV3 Critic Regression & Boundary Probes
+    ✔ REGRESSION (Finding 3): cancelShipment must invalidate in-flight ReceiveBox signature before re-ship
+    ✔ enforces duplicate unit checks, zero box/unit bounds, UTF-8 reason byte limit, and exact deadline
+    ✔ handles mid-transit sender role revocation and recall/admin delay boundaries
+
+
+  29 passing (820ms)
+

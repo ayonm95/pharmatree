@@ -12,6 +12,7 @@
     "deploy:demo-sepolia": "hardhat run scripts/deploy-demo-sepolia.ts --network sepolia",
     "deploy:fresh-manufacturer": "hardhat run scripts/deploy-fresh-manufacturer.ts --network sepolia",
     "test:integration": "ts-node scripts/run-real-integration-test.ts",
+    "test:integration:v3": "ts-node scripts/run-v3-integration-test.ts",
     "audit:roles": "ts-node scripts/audit-roles-readonly.ts",
     "verify:sepolia-two-wallet": "hardhat run scripts/sepolia-two-wallet-flow.ts --network sepolia",
     "verify:sepolia": "hardhat run scripts/sepolia-one-click-flow.ts --network sepolia"

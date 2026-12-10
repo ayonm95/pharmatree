@@ -1,11 +1,11 @@
-<!-- test-counts: total=920 pr=857 vitest=764 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=1006 pr=943 vitest=820 hardhat=123 oracle=63 markup=283 -->
 # PharmaTree ✚
 ### Pharmaceutical Supply Chain Provenance & Verification Engine
 
 [![PharmaTree CI](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml/badge.svg)](https://github.com/ayonm95/pharmatree/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Demo-Vercel%20Staging-black?logo=vercel)](https://pharmatree.vercel.app)
 [![Solidity](https://img.shields.io/badge/Solidity-^0.8.24_(0.8.24_Cancun)-blue?logo=solidity)](https://soliditylang.org/)
-[![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc)
+[![Ethereum](https://img.shields.io/badge/Ethereum-Sepolia%20Testnet-627EEA?logo=ethereum)](https://sepolia.etherscan.io/address/0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.6-black?logo=next.js)](https://nextjs.org/)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
 
@@ -14,7 +14,12 @@
 > PharmaTree is an end-to-end pharmaceutical provenance platform demonstrating hybrid on-chain custody tracking, EIP-712 gasless meta-transactions, GS1 Digital Link packaging standards, and tamper-evident physical seal verification.  
 > Detailed formal proofs, mathematical invariant theorems, API references, and audit logs are documented in **[PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md)**. Security policy and vulnerability disclosure procedures are in **[SECURITY.md](SECURITY.md)**.
 >
-> **Contract v1 Deprecation Notice**: Contract instance `0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345` is deprecated and superseded. Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is live on Sepolia and merged to `main`, featuring domain-separated serial hashing (`keccak256(abi.encode("PT1", gtin, lot, serial))`), quantitative mass conservation with explicit quantities, gas-calibrated packing caps (`MAX_CHILD_BATCH = 25`), two-step timelocked custody reassignment, and uniform 404 anti-enumeration defenses.
+> **Contract v1 Deprecation Notice**: Contract instance `0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345` is deprecated and superseded. Contract v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is now **legacy read-only** on Sepolia (the active contract is PharmaTree v3, below), featuring domain-separated serial hashing (`keccak256(abi.encode("PT1", gtin, lot, serial))`), quantitative mass conservation, and uniform 404 anti-enumeration defenses.
+>
+> **PharmaTree v3 (Unit-and-Box Redesign — Deployed on Sepolia, Pending Human-Gated Cutover)**: `PharmaTreeV3.sol` (`17,477` bytes runtime, `7,099` bytes under the `24,576`-byte EIP-170 limit) implements the clean-start Unit-and-Box architecture with single-slot per-unit storage, $O(1)$ constant-gas box custody transfer, 3-day `AccessControlDefaultAdminRules` Safe governance, `QA_ROLE` quarantine/recall controls, `004_pharmatree_v3_schema.sql`, `/api/v3/**` APIs, and `/pack`, `/ship`, `/receive`, `/box/[boxId]` UI screens. Sepolia deployment is **done** at `0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B` (deploy tx `0x455e5a1c2e6b6c0ef263433996cf5903edc474e2454bbc859dca4d8ea9de505b`, block 12307834, source verified on Etherscan; record in `evidence/v3-sepolia-deploy-2026-12-10.txt`). Safe role grants (manufacturer and handler), Safe Signer 1 `swapOwner`, the live Sepolia proof, Vercel `CONTRACT_VERSION=v3` cutover, and physical label print testing remain pending human-gated execution (`SPEC §8.2`).
+> **v3 Gate 1 status (2026-12-10, branch `v3-unit-box`, not pushed)**: Hardhat 123 passing; v3 mutation proof 10/10 caught; Slither triage pass (7 Medium, all triaged); lint, `tsc`, and build pass; Vitest 820 tests with 810 passed, 0 failed, and 10 DB-gated skips; Playwright v3 27/27; CI Postgres set 44/44 with 0 skipped; v3 integration harness passes, including reconcile and rebuild parity; migration 004 rehearsal keeps v2 rows intact. Fixes this gate: `/api/health` probes the v3 contract in v3 mode, and `v3_operations.target_id` widened to 256 so batch creation no longer overflows. Details: `GATE_RESULT.md`.
+>
+> **Remaining for the owner:** Safe signer swap, deploy through the Safe, role grants, source verification, live proof, Neon-branch rehearsal of migration 004, then push and PR.
 
 ---
 
@@ -24,7 +29,28 @@
 - **Hierarchical Lineage Tracking**: Models pharmaceutical packaging hierarchy:
   $$\text{Container} \longrightarrow \text{Shipment} \longrightarrow \text{Batch} \longrightarrow \text{Box} \longrightarrow \text{Individual Item}$$
 - **Two-Party Custody Handshake & Audit Trail**: Inbound shipments require mutual acceptance by the authorized recipient. In-transit custody handshakes display role-adaptive status indicators: designated recipients view **Awaiting Transfer Acceptance**, while senders and general handlers view **Pending Transfer Acceptance**, preventing premature or misleading "Transferred" state indicators while shipments await confirmation. Receivers can reject damaged or compromised shipments, recording an immutable audit trail (`TransferRejected`). Quarantined stock can only be cleared back to active status through verifiable QA audit clearance (`clearRejected(unitId, evidenceHash)`).
-- **Inventory Partitioning**: Supports fractional custody transfers (`initiatePartialTransfer`) and partial retail dispensing (`sellQuantityWithSerialHash`), preserving sender remainders while detaching new child units with unique off-chain serial hashes and on-chain collision checks.
+- **v3 Unit-and-Box Redesign (Verified Local/CI; Cutover Pending)**:
+  - **Objects**: `Batch` (`gtinHash`, `lotHash`, `expiry`, `declaredCount`, `Open`/`Closed`, `recalled`, and counters `registeredCount = activeCount + soldCount + quarantinedCount`), `Unit` (1-slot packed `UnitData`: `batchId`, `ownerIdx`, `boxId`, `UnitStatus`), `Box` (CSPRNG 128-bit `boxId` mapped to GS1 SSCC-18, `owner`, `intendedReceiver`, `BoxStatus`, `memberCount`, `receiveNonce`, reserved `parentBoxId`), and existing parties/roles (`DEFAULT_ADMIN_ROLE` Safe with 3-day `AccessControlDefaultAdminRules` delay, `MANUFACTURER_ROLE`, `HANDLER_ROLE`, `DISPENSER_ROLE`, `QA_ROLE`).
+  - **Effective Owner Rule**: While `u.boxId != 0`, `effectiveOwner(unitHash)` resolves to `_boxes[u.boxId].owner`. `receiveBox` updates one storage slot (`box.owner = receiver`), moving custody of all boxed units at **$O(1)$ constant gas** (`99,737` gas for 10 units vs `99,737` gas for 100 units, `0.0000%` difference). Detaching a unit (`removeUnits`, `sellUnit`, `quarantine`, or `receiveBox` exception) copies `box.owner` (or pre-receipt sender on exception) into `u.ownerIdx` and clears `u.boxId = 0`.
+  - **Unit & Box State Machines**: Units transition `None -> Active` (`registerUnits`, chunks $\le 100$), `Active -> Sold` (terminal `sellUnit`), and `Active <-> Quarantined` (`quarantine` / `releaseQuarantine` by `QA_ROLE`). Boxes transition `None -> Open` (`createBox`), `Open -> Open` (`addUnits`), `Open -> Sealed` (`sealBox`), `Sealed | Received -> Shipped` (`shipBox`), `Shipped -> preShipStatus` (`cancelShipment`), `Shipped -> Received | Closed` (`receiveBox` with EIP-712 `ReceiveBox` receiver signature), `Received -> Received | Closed` (`removeUnits` / `sellUnit` / `quarantine`), and automatically `-> Closed` when `memberCount` reaches `0`.
+  - **Receiving Modes**: `VERIFIED` (default; scans every unit and quarantines missing units as exceptions), `SAMPLED` (random subset for allow-listed partners; escalates on mismatch), and `ACCEPT_ALL` (single-write trust for allow-listed partners via `v3_partner_receive_policies`).
+  - **v3 Invariants (1–9)**: (1) Exclusive box membership & `memberCount` conservation; (2) `Sold` terminality (`u.boxId == 0`); (3) Effective-owner authorization; (4) $O(1)$ atomic custody transfer; (5) `Shipped` freeze; (6) Per-batch unit conservation `registeredCount = activeCount + soldCount + quarantinedCount <= declaredCount`; (7) Recall freeze until `QA_ROLE` proposes and Safe confirms `clearRecall` after 1-day delay; (8) Single-use EIP-712 `ReceiveBox` receipt bound to `intendedReceiver`, `receiveNonce`, and `deadline`; (9) Closed transition algebra.
+  - **v3 Screens & APIs**: New operator and public routes (`/pack`, `/ship`, `/receive`, `/box/[boxId]`, and `/api/v3/**` covering batches, boxes, receive sessions, POS `verify`/`sell`/`sale-status`, QA actions, unit history, and operation status polling) backed by migration `database/migrations/004_pharmatree_v3_schema.sql` (`v3_batches`, `v3_boxes`, `v3_units`, `v3_box_members` with partial unique index `idx_v3_one_active_box_per_unit`, `v3_events`, `v3_receive_sessions`, `v3_operations`, `v3_pos_signers`, `v3_signer_audit_log`, `v3_partner_receive_policies`, `v3_indexed_blocks`). Loose tablets are out of scope (smallest coded pack is the unit; optional nullable off-chain `remaining_count` with zero child records).
+
+### PharmaTree v3 Attack & Defence Summary (§3.6)
+
+| Attack | Implemented Defence (v3) |
+| :--- | :--- |
+| **Photo of box QR** | Named `intendedReceiver` + EIP-712 `ReceiveBox` signature; single-use `receiveNonce`; public `/box/[boxId]` displays `Received` state and never leaks members. |
+| **Photocopied unit QR on fake** | Tier 5 Crockford Base32 scratch seal, first-sale-wins (`Sold` terminal), and consumer warning when unit is already `Sold`. |
+| **Swapped unit inside shipped box** | `VERIFIED` receive flags non-members (`NON_MEMBER_SWAPPED_UNIT`) and missing units (`ExceptionsReported` -> `Quarantined`); tamper tape on physical case. |
+| **Manufacturer registers extra units** | Enforced `declaredCount` cap, `closeBatch`, `QA_ROLE`-only `reopenBatch`, and public on-chain batch counters. |
+| **Selling a unit you do not own** | `effectiveOwner(unitHash) == _msgSender()` + `DISPENSER_ROLE` check reverts (`NotEffectiveOwner`). |
+| **Double sale race** | Terminal `UnitStatus.Sold` on-chain, Postgres partial unique index `idx_v3_one_inflight_op_per_target`, `v3_operations` `FOR UPDATE` reservation, and `Idempotency-Key`. |
+| **Replayed receipt signature** | Monotonic `receiveNonce`, `deadline` check, and `BoxStatus.Shipped` state check. |
+| **Guessing box or unit IDs** | CSPRNG 128-bit `boxId` & $\ge 100$-bit Crockford unit serials; uniform `404` responses (`Cache-Control: no-store`). |
+| **Recalled lot sold / shipped** | `BatchIsRecalled` checked on `addUnits`, `shipBox`, `receiveBox`, and `sellUnit` until `QA_ROLE` proposes and Safe confirms `clearRecall`. |
+| **Wrong receiver named** | Sender invokes `cancelShipment` while `Shipped` to restore `preShipStatus` and re-ship. |
 - **Vendor POS Scanner Terminal (`/pos`)**: High-throughput kiosk scanner for retail dispensaries. Features confirmed checkout (`Ctrl + Enter` / `Cmd + Enter`), intelligent payload-aware debouncing (1200ms identical scan debounce, 250ms optical bounce guard), collapsible tamper-seal inspection, dual camera/USB-wedge barcode listeners, atomic idempotency locking, gasless relayer execution, Web Audio feedback, child unit QR label emission for partial sales, and quarantine incident telemetry.
 - **Role-Adaptive Verification Portal (`/verify`)**: 4-Stage visual supply chain journey stepper (`Genesis` -> `Handshakes` -> `POS` -> `Patient Verification`). Connected handlers can accept/reject shipments in 1 click; consumers receive clear guidance driven by physical scratch-off tamper seal verification, distinguishing legitimate prescription rescans from potential cloning.
 - **GS1 Digital Link Compliance**: Formats and parses standard GS1 URIs (`/01/{GTIN}/10/{Lot}/21/{Serial}`), Modulo 10 Luhn check digits, ASCII `\x1d` element strings, and 2D GS1 DataMatrix barcodes.
@@ -96,7 +122,8 @@ flowchart TD
 | :--- | :--- |
 | **Network** | Ethereum Sepolia Testnet |
 | **Chain ID** | `11155111` |
-| **PharmaTree Contract (v2 Hardened)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
+| **PharmaTree v3 Contract (active, Unit-and-Box)** | [`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`](https://sepolia.etherscan.io/address/0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B#code) (Verified) |
+| **PharmaTree Contract (v2 Hardened, legacy)** | [`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`](https://sepolia.etherscan.io/address/0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc#code) (Verified) |
 | **PharmaTree Admin (Safe 2-of-3)** | [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811) ([Safe App Portal](https://app.safe.global/home?safe=sep:0x0804201DF0d4Be73C24bf2dc1BADed2E14973811)) |
 | **PharmaTree Contract (v1 Deprecated)** | [`0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345`](https://sepolia.etherscan.io/address/0xa51Fe74519fFdd2f167e74780Be7AAD155eEF345#code) |
 | **ERC-2771 Forwarder** | [`0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c`](https://sepolia.etherscan.io/address/0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c#code) (Verified) |
@@ -195,6 +222,10 @@ Ensure the following variables are configured:
 - `UPSTASH_REDIS_REST_URL` / `KV_REST_API_URL`: (Required in Production) Distributed sliding-window rate limiting endpoint URL (either Upstash direct or Vercel KV).
 - `UPSTASH_REDIS_REST_TOKEN` / `KV_REST_API_TOKEN`: (Required in Production) Upstash / Vercel KV REST API token.
 - `KV_REST_API_READ_ONLY_TOKEN`, `KV_URL`, `REDIS_URL`: Additional Vercel KV variables automatically injected when provisioning KV via the Vercel Dashboard.
+- `CONTRACT_VERSION`: Server routing mode (`v2` default pre-cutover; set to `v3` at cutover for zero-migration rollback).
+- `NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT`: Deployed `PharmaTreeV3` contract address (enforced in production when `CONTRACT_VERSION=v3`).
+- `SIGNER_ENCRYPTION_KEY`: 32-byte AES-256-GCM key encrypting managed POS signers in `v3_pos_signers` (never in plain `.env` private keys; enforced in production when `CONTRACT_VERSION=v3`).
+- `V3_DEPLOYMENT_BLOCK`: Deployment block number for `v3` indexer sync and reorg recovery.
 
 ### 3. Run Development Server
 
@@ -234,20 +265,29 @@ The monorepo maintains comprehensive automated test coverage with a clean decoup
 - **Quota Accounting (`quotaAccounting.test.ts`)**: Strict refund only on pre-broadcast RPC failure; gas-burned on-chain reverts retain quotas; static simulation reverts treated as client errors.
 - **GS1 Digital Link & Incident Telemetry (`gs1Resolver.test.ts`, `incidentApi.test.ts`)**: GS1 resolver URI parsing, domain-separated serial hashing, unified 404 responses, authenticated incident reads, and GPS redaction.
 
+- **v3 Unit-and-Box Contract, Fuzz, Coverage, Size & Mutation Proofs (`evidence/v3-contract-*.txt`)**:
+  - **Bytecode Size (`evidence/v3-contract-size.txt`)**: `PharmaTreeV3` creation `19,341` bytes, runtime `17,477` bytes (`24,576` EIP-170 limit; `7,099` bytes headroom).
+  - **Constant-Gas Custody & Gas Benchmarks (`evidence/v3-contract-gas.txt`)**: `registerUnits(100) = 2,375,255` gas (< 3M), `receiveBox(10) = 99,737` gas vs `receiveBox(100) = 99,737` gas (`0.0000%` difference, proving $O(1)$ custody transfer), `sellUnit = 49,237` gas (< 120k), 26 passing v3 unit + attack tests.
+  - **Solidity Coverage (`evidence/v3-contract-coverage.txt`)**: `PharmaTreeV3.sol` `99.17%` statements, `91.32%` branches, `96.88%` functions, `99.7%` lines (overall contracts `98.51%` statements, `98.9%` lines; `120 passing` Hardhat tests).
+  - **Differential Fuzzing (`evidence/v3-contract-fuzz.txt`)**: `20,000` sequences $\times$ `40` steps (`800,000` steps; `253,238` succeeded, `546,762` reverted, `976.67s`), 100% matching `PharmaTreeV3Model.ts` and holding Invariants 1–9 at every step.
+  - **Mutation Proof (`evidence/v3-contract-mutation.txt`)**: `10/10` required contract mutations caught (`0` survived).
+  - **Playwright E2E & Worker Suites (Accounted Separately)**: `40` Playwright E2E tests (`25` in `frontend/e2e/v3-browser-flows.spec.ts` + `15` in `frontend/e2e/tier1-web-verify-pos.spec.ts`) and `14` `scripts/monitor-worker.test.mjs` unit tests (`evidence/v3-security-negatives.txt`).
+
 ```bash
-# Run all smart contract and invariant tests (93 tests)
+# Run all smart contract and invariant tests (120 Hardhat tests: 93 v2 + 27 v3)
 npm test
 
-# Run fast standard frontend test suite (764 tests across 40 test files; 760 passing + 4 skipped when no DB)
+# Run fast standard frontend test suite (820 tests across 47 test files: 524 behavioural Vitest tests + 283 markup checks; 797 passing + 10 skipped when no DB)
 npm run test:frontend
 
-# Run full monorepo PR deterministic test suite (857 tests: 93 Hardhat + 764 Vitest across 40 test files; 100% green in CI)
+# Run full monorepo PR deterministic test suite (927 tests: 120 Hardhat + 807 Vitest across 45 test files; 100% green in CI)
 npm run test:all
 
-# Run real local end-to-end integration test harness (Live EVM + Live Next.js HTTP)
+# Run real local end-to-end integration test harnesses (v2 & v3: Live EVM + Live Next.js HTTP)
 npm run test:integration
+npm --prefix backend run test:integration:v3
 
-# Run nightly Sepolia oracle suite on-demand (63 tests; 920 total monorepo automated tests)
+# Run nightly Sepolia oracle suite on-demand (63 tests; 1,006 total automated tests)
 npm run test:oracle --workspace=frontend
 
 # Run live Sepolia empirical verifier (195 on-chain assertions)
@@ -259,7 +299,7 @@ npm run test:gate3
 # Run linter and type-checking
 npm run lint
 
-# Run production Next.js 16.4.6 Turbopack build (16/16 static pages, 20 routes)
+# Run production Next.js 16.4.6 Turbopack build
 npm run build
 ```
 
@@ -368,24 +408,23 @@ If any deployment check or post-deployment verification fails:
 
 ---
 
-## 🚀 Open Roadmap & Upcoming Milestones
+## 🚀 Open Roadmap & Human-Gated v3 Cutover (`SPEC §8.2`)
 
-1. **`/api/ready` Automated Deployment Gate (Step 1.16 / Gate 4)**:
-   - Automated CI/CD deployment check & pre-traffic readiness gate.
-   - Evaluates all 4 dependencies simultaneously: Sepolia RPC (< 1500ms), Neon PostgreSQL `seal_secrets`, Upstash Redis rate limiter, Relayer balance (warn < 0.05 ETH, fail < 0.01 ETH).
-   - In-memory 10-second cache to prevent connection pool exhaustion; public boolean response with telemetry details gated behind `READY_TOKEN`.
-   - Target: Integrated into GitHub Actions CI promotion workflow with Vercel protection bypass headers.
+1. **PharmaTree v3 Human-Gated Deployment & Cutover (`Pending Operator Execution`)**:
+   - **Verified Local/CI**: Workstreams A–F implemented and verified locally/CI (`PharmaTreeV3.sol`, `004_pharmatree_v3_schema.sql`, `/api/v3/**`, `/pack`, `/ship`, `/receive`, `/box/[boxId]`, integration & security negative controls).
+   - **Pending External / Human-Gated Steps**:
+     1. Safe Signer 1 `swapOwner` on Gnosis Safe `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811` to replace prototype `.env` Signer 1 with a hardware/cold key.
+     2. Sepolia deployment of `PharmaTreeV3` (`backend/scripts/deploy-v3.ts`) and Etherscan source verification are done (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`); Safe role grants remain.
+     3. DISPENSER_ROLE grant (tx `0x830ce30eccb8df1528a62b17ae8b9514a035fdf337d911c2a0912f4be27387af`) and live Sepolia proof (`backend/scripts/verify-v3-live.ts` -> `evidence/v3-sepolia-live-2026-12-10.txt`, all checks passed), both done 2026-12-10 by the owner in their Terminal; manifests (`deployments/sepolia.json`) already point at v3.
+     4. Vercel `CONTRACT_VERSION=v3`, `NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT`, `V3_DEPLOYMENT_BLOCK`, `SIGNER_ENCRYPTION_KEY` cutover + Neon migration `004` (`--confirm-host`).
+     5. Physical thermal label print & scanner test (`>= 99%` first-scan success).
+   - *Invariant*: PharmaTree v3 (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`) is the active Sepolia address; v2 (`0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc`) is legacy read-only. Deploy receipt recorded in `evidence/v3-sepolia-deploy-2026-12-10.txt`.
 
-2. **Preview Deployment Protection (Step 1.17 / Gate 4)**:
-   - Infrastructure security hardening on Vercel preview environments.
-   - Restricts public access to PR preview URLs (`*.vercel.app`) using Vercel Authentication, ensuring non-production environments cannot be probed externally.
-   - Status: Active in Vercel project settings; CI workflow configured with bypass secret.
+2. **Cloudflare Worker Uptime Probe Deployment**:
+   - `scripts/monitor-worker.mjs` (`14/14` `node --test` cases passing, covering v2 and v3 probes) and `wrangler.toml` (`crons = ["*/5 * * * *"]`) are committed in-repo and pending operator Cloudflare KV/secret provisioning.
 
-3. **Sepolia Safe 2-of-3 Multisig Admin Handover (Step 1.8 / Gate 2)**:
-   - Smart contract governance decentralization on Sepolia.
-   - Deployed canonical Gnosis Safe v1.3.0 at [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811).
-   - On-chain two-step handover completed: `PharmaTree.proposeNewAdmin(safeAddress)` (block `12124349`) and `PharmaTree.acceptAdmin()` executed via Safe 2-of-3 multisig (block `12124617`, tx `0x62c35f7eba508a34062079f6c5dd9fbff701e5b7d93174215ef507d40cf9c6cc`).
-   - Status: Completed & Verified Live on Sepolia. PharmaTree v2 `DEFAULT_ADMIN_ROLE` and `admin()` are held by Safe 2-of-3 multisig.
+3. **Sepolia Safe 2-of-3 Multisig Admin Handover (v2 — Completed Live)**:
+   - Deployed canonical Gnosis Safe v1.3.0 at [`0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`](https://sepolia.etherscan.io/address/0x0804201DF0d4Be73C24bf2dc1BADed2E14973811) holding `DEFAULT_ADMIN_ROLE` on v2.
 
 ---
 

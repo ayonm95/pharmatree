@@ -6,6 +6,20 @@ import {
   PHARMA_TREE_FORWARDER_CONTRACT,
   getLegacyBareHashMaxUnitId,
 } from "@/lib/pharmaTree";
+import {
+  getContractVersion,
+  getV3ContractAddress,
+  getForwarderAddress,
+  getV3SafeAdminAddress,
+  getV3RoleActors,
+} from "@/lib/v3/contractConfig";
+import {
+  PHARMA_TREE_V3_ABI,
+  MANUFACTURER_ROLE,
+  HANDLER_ROLE,
+  DISPENSER_ROLE,
+  QA_ROLE,
+} from "@/lib/v3/pharmaTreeV3";
 import { getReadonlyProvider } from "@/lib/rpc";
 import { getAppEnv } from "@/lib/env";
 import { evaluateEnvReadiness } from "@/lib/server/envReadiness";
@@ -23,7 +37,21 @@ export const KNOWN_MIGRATIONS = [
   "003_drop_serial_column_safe.sql",
 ];
 
+export const REQUIRED_V3_MIGRATIONS = [
+  "001_initial_schema.sql",
+  "002_composite_key_seal_secrets.sql",
+  "004_pharmatree_v3_schema.sql",
+];
+
+export const KNOWN_V3_MIGRATIONS = [
+  "001_initial_schema.sql",
+  "002_composite_key_seal_secrets.sql",
+  "003_drop_serial_column_safe.sql",
+  "004_pharmatree_v3_schema.sql",
+];
+
 interface CachedReadiness {
+  version: "v2" | "v3";
   timestamp: number;
   statusCode: number;
   commitSha: string;
@@ -57,8 +85,11 @@ export async function GET(req: NextRequest) {
   const authHeader = req.headers.get("x-ready-token") || req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const isAuthorized = Boolean(readyToken && authHeader && authHeader === readyToken);
 
-  // Serve from cache if fresh (< 10 seconds)
-  if (cache && now - cache.timestamp < CACHE_TTL_MS) {
+  const contractVersion = getContractVersion();
+  const isV3 = contractVersion === "v3";
+
+  // Serve from cache if fresh (< 10 seconds) for the active contract version
+  if (cache && cache.version === contractVersion && now - cache.timestamp < CACHE_TTL_MS) {
     const body = isAuthorized
       ? {
           ...cache.publicBody,
@@ -90,6 +121,7 @@ export async function GET(req: NextRequest) {
     env: envCheck.ok ? "ok" : "fail",
   };
   const details: Record<string, any> = {
+    contractVersion,
     env: {
       enforced: envCheck.enforced,
       missingEnv: envCheck.missing,
@@ -116,6 +148,89 @@ export async function GET(req: NextRequest) {
       const network = await provider.getNetwork();
       if (Number(network.chainId) !== configuredChainId) {
         throw new Error(`Chain ID mismatch: expected ${configuredChainId}, got ${network.chainId}`);
+      }
+
+      if (isV3) {
+        const v3Address = getV3ContractAddress();
+        if (!v3Address || !ethers.isAddress(v3Address)) {
+          throw new Error("PharmaTreeV3 contract address is not configured");
+        }
+        const forwarderAddress = getForwarderAddress() || PHARMA_TREE_FORWARDER_CONTRACT;
+
+        const [v3Code, forwarderCode] = await Promise.all([
+          provider.getCode(v3Address),
+          provider.getCode(forwarderAddress),
+        ]);
+
+        if (!v3Code || v3Code === "0x" || v3Code.length <= 2) {
+          throw new Error("PharmaTreeV3 contract bytecode not found on RPC");
+        }
+        if (!forwarderCode || forwarderCode === "0x" || forwarderCode.length <= 2) {
+          throw new Error("Forwarder contract bytecode not found on RPC");
+        }
+
+        const v3Contract = new ethers.Contract(v3Address, PHARMA_TREE_V3_ABI, provider);
+        const defaultAdmin = String((await v3Contract.defaultAdmin()) || "").trim();
+        if (!defaultAdmin || defaultAdmin.toLowerCase() === ethers.ZeroAddress) {
+          throw new Error("PharmaTreeV3 defaultAdmin() is zero address");
+        }
+
+        const configuredSafe = getV3SafeAdminAddress();
+        if (configuredSafe && ethers.isAddress(configuredSafe)) {
+          if (defaultAdmin.toLowerCase() !== configuredSafe.toLowerCase()) {
+            throw new Error(
+              `PharmaTreeV3 defaultAdmin() (${defaultAdmin}) does not match configured Safe admin (${configuredSafe})`
+            );
+          }
+        }
+
+        const actors = getV3RoleActors();
+        const roleChecks: Array<{ label: string; role: string; account: string }> = [];
+        if (actors.manufacturer && ethers.isAddress(actors.manufacturer)) {
+          roleChecks.push({ label: "MANUFACTURER_ROLE", role: MANUFACTURER_ROLE, account: actors.manufacturer });
+        }
+        if (actors.handler && ethers.isAddress(actors.handler)) {
+          roleChecks.push({ label: "HANDLER_ROLE", role: HANDLER_ROLE, account: actors.handler });
+        }
+        if (actors.dispenser && ethers.isAddress(actors.dispenser)) {
+          roleChecks.push({ label: "DISPENSER_ROLE", role: DISPENSER_ROLE, account: actors.dispenser });
+        }
+        if (actors.qa && ethers.isAddress(actors.qa)) {
+          roleChecks.push({ label: "QA_ROLE", role: QA_ROLE, account: actors.qa });
+        }
+
+        const roleResults = await Promise.all(
+          roleChecks.map(async (rc) => ({
+            ...rc,
+            granted: Boolean(await v3Contract.hasRole(rc.role, rc.account)),
+          }))
+        );
+        const missingRoles = roleResults.filter((r) => !r.granted);
+        if (missingRoles.length > 0) {
+          throw new Error(
+            `Missing required v3 role grant(s): ${missingRoles
+              .map((m) => `${m.label}:${m.account}`)
+              .join(", ")}`
+          );
+        }
+
+        let totalBatches: number | undefined;
+        if (typeof v3Contract.batchCounter === "function") {
+          totalBatches = Number(await v3Contract.batchCounter());
+        }
+
+        const latency = Date.now() - t0;
+        checks.rpc = latency > 1500 ? "warn" : "ok";
+        details.rpc = {
+          latencyMs: latency,
+          chainId: Number(network.chainId),
+          contractVersion: "v3",
+          v3Contract: v3Address,
+          defaultAdmin,
+          rolesVerified: roleResults.map((r) => r.label),
+          ...(totalBatches !== undefined ? { totalBatches } : {}),
+        };
+        return;
       }
 
       const [contractCode, forwarderCode] = await Promise.all([
@@ -175,9 +290,12 @@ export async function GET(req: NextRequest) {
       const appliedMigrations = (migrationRes.rows || []).map((r: any) => String(r.name));
       const appliedSet = new Set(appliedMigrations);
 
-      pendingMigrations = KNOWN_MIGRATIONS.filter((m) => !appliedSet.has(m));
+      const knownList = isV3 ? KNOWN_V3_MIGRATIONS : KNOWN_MIGRATIONS;
+      const requiredList = isV3 ? REQUIRED_V3_MIGRATIONS : REQUIRED_MIGRATIONS;
 
-      const missingRequired = REQUIRED_MIGRATIONS.filter((m) => !appliedSet.has(m));
+      pendingMigrations = knownList.filter((m) => !appliedSet.has(m));
+
+      const missingRequired = requiredList.filter((m) => !appliedSet.has(m));
       if (missingRequired.length > 0) {
         throw new Error(
           `Schema migration behind: missing required migration(s): ${missingRequired.join(", ")}`
@@ -193,7 +311,7 @@ export async function GET(req: NextRequest) {
         rowCount: res.rowCount,
         appliedMigrations,
         pendingMigrations,
-        requiredMigrations: REQUIRED_MIGRATIONS,
+        requiredMigrations: requiredList,
       };
     } catch (err: any) {
       checks.database = "fail";
@@ -297,6 +415,7 @@ export async function GET(req: NextRequest) {
   // Cache only positive readiness; never cache 503 not_ready so cold-start retries re-probe Neon
   if (publicBody.ready) {
     cache = {
+      version: contractVersion,
       timestamp: now,
       statusCode,
       commitSha,

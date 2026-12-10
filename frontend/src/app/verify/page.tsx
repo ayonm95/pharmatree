@@ -11,6 +11,8 @@ import {
 } from "../../lib/pharmaTree";
 import { normalizeSerial, computeSerialHash } from "../../lib/serial";
 import { readonlyProvider } from "../../lib/rpc";
+import { isV3Enabled } from "@/lib/v3/contractConfig";
+import { isBytes32Hex, parseScannedUnitInput } from "@/components/v3/v3Client";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -225,14 +227,54 @@ export function LockoutCountdownTimer({
   );
 }
 
+type V3UnitData = {
+  unitHash: string;
+  batchId: number;
+  status: number;
+  statusName: string;
+  effectiveOwner: string;
+  boxId: string | null;
+  boxStatus: string | null;
+  batchRecalled: boolean;
+  expiry: number;
+  isExpired: boolean;
+  packagingSerialVerified: boolean;
+  gtin?: string;
+  lot?: string;
+  serial?: string;
+};
+
+type V3HistoryEvent = {
+  eventName: string;
+  txHash: string;
+  blockNumber: number;
+  logIndex?: number;
+  batchId?: number | null;
+  boxId?: string | null;
+  actorAddress?: string | null;
+  targetAddress?: string | null;
+  createdAt?: string;
+};
+
 function VerifyContent() {
   const searchParams = useSearchParams();
-  const initialId = searchParams.get("id") || searchParams.get("unitId") || "1";
+  const initialHashParam = searchParams.get("unitHash");
+  const rawInitialId = searchParams.get("id") || searchParams.get("unitId");
+  const initialHash =
+    initialHashParam && isBytes32Hex(initialHashParam)
+      ? initialHashParam.toLowerCase()
+      : rawInitialId && isBytes32Hex(rawInitialId)
+      ? rawInitialId.toLowerCase()
+      : null;
+  const initialId = initialHash || rawInitialId || "1";
 
   const [inputUnitId, setInputUnitId] = useState(initialId);
   const [inputSerial, setInputSerial] = useState(searchParams.get("serial") || "");
-  const [activeUnitId, setActiveUnitId] = useState(initialId);
+  const [activeUnitId, setActiveUnitId] = useState(initialHash ? "" : initialId);
+  const [activeUnitHash, setActiveUnitHash] = useState<string | null>(initialHash);
   const [unit, setUnit] = useState<UnitRecord | null>(null);
+  const [v3UnitData, setV3UnitData] = useState<V3UnitData | null>(null);
+  const [v3History, setV3History] = useState<V3HistoryEvent[]>([]);
   const [lineage, setLineage] = useState<UnitRecord[]>([]);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [scanData, setScanData] = useState<ScanRecord | null>(null);
@@ -379,15 +421,41 @@ function VerifyContent() {
   }
 
   useEffect(() => {
+    const hashParam = searchParams.get("unitHash");
     const id = searchParams.get("unitId") || searchParams.get("id");
     const serial = searchParams.get("serial");
     const gtin = searchParams.get("gtin");
     const lot = searchParams.get("lot");
 
+    if (hashParam && isBytes32Hex(hashParam)) {
+      const normalizedHash = hashParam.toLowerCase();
+      setInputUnitId(normalizedHash);
+      setActiveUnitHash(normalizedHash);
+      setActiveUnitId("");
+      return;
+    }
+
+    if (id && isBytes32Hex(id)) {
+      const normalizedHash = id.toLowerCase();
+      setInputUnitId(normalizedHash);
+      setActiveUnitHash(normalizedHash);
+      setActiveUnitId("");
+      return;
+    }
+
     if (id) {
+      setActiveUnitHash(null);
       setInputUnitId(id);
       setActiveUnitId(id);
     } else if (serial) {
+      if (isV3Enabled() && gtin && lot) {
+        const sHash = computeSerialHash(gtin, lot, serial).toLowerCase();
+        setInputUnitId(sHash);
+        setActiveUnitHash(sHash);
+        setActiveUnitId("");
+        return;
+      }
+
       const normalized = normalizeSerial(serial);
       const localMatch =
         typeof window !== "undefined"
@@ -821,6 +889,134 @@ function VerifyContent() {
     };
   }, [activeUnitId, searchParams]);
 
+  useEffect(() => {
+    if (!activeUnitHash) return;
+    let cancelled = false;
+
+    async function loadV3Unit() {
+      setLoading(true);
+      setError(null);
+      setUnit(null);
+      setV3UnitData(null);
+      setV3History([]);
+      setLineage([]);
+      setTimeline([]);
+      setScanData(null);
+      setSealStatus("unverified");
+      setSealMessage(null);
+      setSealStoreDegraded(false);
+
+      const serialParam = searchParams.get("serial") || undefined;
+      const gtinParam = searchParams.get("gtin") || undefined;
+      const lotParam = searchParams.get("lot") || undefined;
+
+      if (typeof window !== "undefined" && window.location.hash.startsWith("#secret=")) {
+        const hashSecret = window.location.hash.replace("#secret=", "").trim().toUpperCase();
+        if (hashSecret) {
+          setScratchInput(hashSecret);
+        }
+      }
+
+      try {
+        const [verifyRes, historyRes] = await Promise.all([
+          fetch("/api/v3/pos/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              unitHash: activeUnitHash,
+              gtin: gtinParam,
+              lot: lotParam,
+              serial: serialParam,
+              audience: "consumer",
+            }),
+          }),
+          fetch(`/api/v3/units/${encodeURIComponent(activeUnitHash!)}/history`, {
+            method: "GET",
+            cache: "no-store",
+          }),
+        ]);
+
+        if (cancelled) return;
+
+        const vData = await verifyRes.json().catch(() => ({}));
+        if (verifyRes.status === 404 || !vData.unit) {
+          setError(`Unit ${activeUnitHash} was not found on PharmaTree v3.`);
+          if (soundEnabledRef.current) playSirenAlarm();
+          return;
+        }
+
+        const historyJson = historyRes.ok ? await historyRes.json().catch(() => ({})) : {};
+        if (Array.isArray(historyJson.history)) {
+          setV3History(historyJson.history);
+        }
+
+        if (vData.scanRecord) {
+          setScanData(vData.scanRecord);
+        }
+
+        if (vData.sealStoreDegraded) {
+          setSealStoreDegraded(true);
+          setSealStatus("unavailable");
+          setSealMessage("Tamper seal database is temporarily offline. Blockchain provenance is cryptographically verified.");
+        } else if (vData.sealProvisioned === false || vData.tamperSealStatus === "not_provisioned") {
+          setSealStatus("not_provisioned");
+          setSealMessage("Seal: not provisioned for this unit.");
+        } else if (vData.tamperSealStatus === "consumed") {
+          setSealStatus("consumed");
+          setSealMessage("✓ Security scratch seal verified authentic against manufacturer cryptographic HMAC.");
+        } else if (vData.tamperSealStatus === "verified") {
+          setSealStatus("verified");
+          setSealMessage("✓ Security scratch seal verified authentic against manufacturer cryptographic HMAC.");
+        } else if (vData.tamperSealStatus === "locked") {
+          setSealStatus("locked");
+          setSealLockedUntil(vData.lockedUntil || vData.sealResult?.lockedUntil || null);
+          setSealMessage("Tamper seal is locked due to multiple failed verification attempts.");
+        }
+
+        const expirySec = Number(vData.unit.expiry || 0);
+        const isExpired = expirySec > 0 && Math.floor(Date.now() / 1000) >= expirySec;
+        const statusNum = Number(vData.unit.status ?? 1);
+
+        setV3UnitData({
+          unitHash: vData.unitHash || activeUnitHash!,
+          batchId: Number(vData.unit.batchId ?? 0),
+          status: statusNum,
+          statusName: String(vData.unit.statusName || "ACTIVE"),
+          effectiveOwner: String(vData.effectiveOwner || vData.unit.effectiveOwner || vData.unit.owner || ""),
+          boxId: vData.boxId ?? vData.unit.boxId ?? null,
+          boxStatus: vData.boxStatus ?? vData.box?.status ?? null,
+          batchRecalled: Boolean(vData.unit.batchRecalled),
+          expiry: expirySec,
+          isExpired,
+          packagingSerialVerified: vData.packagingSerialVerified !== false,
+          gtin: gtinParam,
+          lot: lotParam,
+          serial: serialParam,
+        });
+
+        if (soundEnabledRef.current) {
+          if (statusNum === 2 || statusNum === 3 || vData.unit.batchRecalled || isExpired) {
+            playSirenAlarm();
+          } else {
+            playBeepSuccess();
+          }
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setError(err?.message || "Failed to load PharmaTree v3 unit verification.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    void loadV3Unit();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUnitHash, searchParams]);
+
   const getMedicineName = (metadata?: string) => {
     if (!metadata) return "Medicine";
     return metadata.split(",")[0]?.trim() || metadata;
@@ -829,6 +1025,34 @@ function VerifyContent() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanId = inputUnitId.trim();
+    const parsedV3 = parseScannedUnitInput(cleanId);
+    const shouldResolveV3 =
+      isBytes32Hex(cleanId) ||
+      (parsedV3.unitHash !== null &&
+        (isV3Enabled() ||
+          cleanId.includes("/01/") ||
+          cleanId.includes("(01)") ||
+          cleanId.toLowerCase().includes("unithash=")));
+
+    if (shouldResolveV3 && (parsedV3.unitHash || isBytes32Hex(cleanId))) {
+      const targetHash = (parsedV3.unitHash || cleanId).toLowerCase();
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("id");
+        url.searchParams.delete("unitId");
+        url.searchParams.set("unitHash", targetHash);
+        const effSerial = parsedV3.serial || inputSerial.trim();
+        if (effSerial) url.searchParams.set("serial", effSerial);
+        else url.searchParams.delete("serial");
+        if (parsedV3.gtin) url.searchParams.set("gtin", parsedV3.gtin);
+        if (parsedV3.lot) url.searchParams.set("lot", parsedV3.lot);
+        window.history.replaceState({}, "", url.toString());
+      } catch {}
+      setActiveUnitId("");
+      setActiveUnitHash(targetHash);
+      return;
+    }
+
     if (cleanId && !isNaN(Number(cleanId))) {
       const cleanSerial = inputSerial.trim();
       if (cleanSerial && typeof window !== "undefined") {
@@ -844,6 +1068,7 @@ function VerifyContent() {
       }
       try {
         const url = new URL(window.location.href);
+        url.searchParams.delete("unitHash");
         url.searchParams.set("id", cleanId);
         if (cleanSerial) {
           url.searchParams.set("serial", cleanSerial);
@@ -852,32 +1077,46 @@ function VerifyContent() {
         }
         window.history.replaceState({}, "", url.toString());
       } catch {}
+      setActiveUnitHash(null);
+      setV3UnitData(null);
       setActiveUnitId(cleanId);
     }
   };
 
   async function handleVerifySeal(e: React.FormEvent) {
     e.preventDefault();
-    if (!scratchInput.trim() || !activeUnitId) return;
+    if (!scratchInput.trim() || (!activeUnitId && !activeUnitHash)) return;
     setSealVerifying(true);
     setSealMessage(null);
     try {
-      const knownData = typeof window !== "undefined" ? getKnownUnitData(activeUnitId) : null;
-      const localSerial = knownData?.serial || (typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null);
-      const serialParam = searchParams.get("serial") || localSerial || unit?.serial || undefined;
-      const gtinParam = searchParams.get("gtin") || knownData?.gtin || undefined;
-      const lotParam = searchParams.get("lot") || knownData?.lot || undefined;
-      const res = await fetch("/api/pos/verify", {
+      const isV3Target = Boolean(activeUnitHash);
+      const knownData = !isV3Target && typeof window !== "undefined" ? getKnownUnitData(activeUnitId) : null;
+      const localSerial = knownData?.serial || (!isV3Target && typeof window !== "undefined" ? getKnownSerial(activeUnitId) : null);
+      const serialParam = searchParams.get("serial") || localSerial || unit?.serial || v3UnitData?.serial || undefined;
+      const gtinParam = searchParams.get("gtin") || knownData?.gtin || v3UnitData?.gtin || undefined;
+      const lotParam = searchParams.get("lot") || knownData?.lot || v3UnitData?.lot || undefined;
+      const res = await fetch(isV3Target ? "/api/v3/pos/verify" : "/api/pos/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          unitId: Number(activeUnitId),
-          scratchSecret: scratchInput.trim(),
-          serial: serialParam,
-          gtin: gtinParam,
-          lot: lotParam,
-          audience: "consumer",
-        }),
+        body: JSON.stringify(
+          isV3Target
+            ? {
+                unitHash: activeUnitHash,
+                scratchSecret: scratchInput.trim(),
+                serial: serialParam,
+                gtin: gtinParam,
+                lot: lotParam,
+                audience: "consumer",
+              }
+            : {
+                unitId: Number(activeUnitId),
+                scratchSecret: scratchInput.trim(),
+                serial: serialParam,
+                gtin: gtinParam,
+                lot: lotParam,
+                audience: "consumer",
+              }
+        ),
       });
       const data = await res.json();
       if (data.sealStoreDegraded) {
@@ -1231,9 +1470,8 @@ function VerifyContent() {
                 }}
               />
               <input
-                type="number"
-                min="1"
-                placeholder="Unit ID (e.g. 1)"
+                type="text"
+                placeholder="Unit ID (e.g. 1) or 0x unitHash / GS1"
                 value={inputUnitId}
                 onChange={(e) => setInputUnitId(e.target.value)}
                 style={{
@@ -1339,6 +1577,311 @@ function VerifyContent() {
             </Card>
           </div>
         )}
+
+        {/* v3 Unit-and-Box Provenance View */}
+        {v3UnitData && !loading && (() => {
+          const isV3Recalled = v3UnitData.batchRecalled;
+          const isV3Expired = v3UnitData.isExpired;
+          const isV3Quarantined = v3UnitData.status === 3;
+          const isV3Sold = v3UnitData.status === 2;
+          const isV3Shipped = v3UnitData.boxStatus === "SHIPPED";
+
+          let v3Verdict = {
+            title: "Verified Authentic Pharmaceutical - In Stock",
+            description: v3UnitData.boxId
+              ? `Verified on PharmaTree v3. Unit is inside Box #${v3UnitData.boxId} (${v3UnitData.boxStatus || "UNKNOWN"}).`
+              : "Verified on PharmaTree v3 as a loose serialized unit in active custody.",
+            variant: "success" as "success" | "warning" | "danger" | "info",
+            Icon: CheckCircle2,
+          };
+
+          if (isV3Recalled) {
+            v3Verdict = {
+              title: "CRITICAL RECALL ALERT: Batch Officially Recalled",
+              description: `Batch #${v3UnitData.batchId} has been officially recalled. DO NOT CONSUME.`,
+              variant: "danger",
+              Icon: XCircle,
+            };
+          } else if (isV3Expired) {
+            v3Verdict = {
+              title: "EXPIRY ALERT: Medication Past Safe Shelf Life",
+              description: `This unit expired on ${new Date(v3UnitData.expiry * 1000).toISOString().split("T")[0]} and must not be consumed.`,
+              variant: "danger",
+              Icon: XCircle,
+            };
+          } else if (isV3Quarantined) {
+            v3Verdict = {
+              title: "DANGER: Unit Quarantined",
+              description: "This serialized unit is quarantined on-chain due to an inspection or receipt exception. DO NOT CONSUME.",
+              variant: "danger",
+              Icon: XCircle,
+            };
+          } else if (isV3Shipped) {
+            v3Verdict = {
+              title: "Notice: Medicine Currently In Transit",
+              description: `This unit is inside Shipped Box #${v3UnitData.boxId} awaiting delivery receipt.`,
+              variant: "warning",
+              Icon: AlertTriangle,
+            };
+          } else if (isV3Sold) {
+            if (sealStatus === "verified" || sealStatus === "consumed") {
+              v3Verdict = {
+                title: "Seal Verified Genuine: Single-Use Dispensed Unit",
+                description: `Dispensed on-chain by ${formatAddress(v3UnitData.effectiveOwner)}. Scratch seal HMAC matched.`,
+                variant: "warning",
+                Icon: AlertTriangle,
+              };
+            } else if (sealStatus === "invalid" || sealStatus === "locked") {
+              v3Verdict = {
+                title: sealStatus === "locked" ? "Security Lockout: Tamper Seal Locked" : "Tamper Seal Mismatch: Potential Cloned Packaging",
+                description: "Scratch seal verification failed or is locked. Do not consume; consult your pharmacist.",
+                variant: "danger",
+                Icon: XCircle,
+              };
+            } else {
+              v3Verdict = {
+                title: "Dispensed Unit — Already Sold On-Chain",
+                description: `This unit was already sold by ${formatAddress(v3UnitData.effectiveOwner)}. Verify the physical scratch seal below.`,
+                variant: "warning",
+                Icon: AlertTriangle,
+              };
+            }
+          } else if (sealStoreDegraded || sealStatus === "unavailable") {
+            v3Verdict = {
+              title: "On-Chain Verified (Tier 5 Store Offline)",
+              description: "Blockchain provenance is verified, but the physical scratch-seal store is temporarily offline.",
+              variant: "warning",
+              Icon: AlertTriangle,
+            };
+          }
+
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }} className="fade-in">
+              <Card
+                padding="lg"
+                data-testid="v3-verdict-banner"
+                style={{
+                  border:
+                    v3Verdict.variant === "danger"
+                      ? "1px solid var(--color-danger-border)"
+                      : v3Verdict.variant === "warning"
+                      ? "1px solid var(--color-warning-border)"
+                      : "1px solid var(--color-success-border)",
+                  backgroundColor:
+                    v3Verdict.variant === "danger"
+                      ? "var(--color-danger-subtle)"
+                      : v3Verdict.variant === "warning"
+                      ? "var(--color-warning-subtle)"
+                      : "var(--color-success-subtle)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-4)" }}>
+                  <div
+                    style={{
+                      width: "48px",
+                      height: "48px",
+                      borderRadius: "var(--radius-pill)",
+                      backgroundColor:
+                        v3Verdict.variant === "danger"
+                          ? "#fee2e2"
+                          : v3Verdict.variant === "warning"
+                          ? "#fef3c7"
+                          : "#dcfce7",
+                      color:
+                        v3Verdict.variant === "danger"
+                          ? "var(--color-danger)"
+                          : v3Verdict.variant === "warning"
+                          ? "var(--color-warning)"
+                          : "var(--color-success)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <v3Verdict.Icon size={28} />
+                  </div>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: "var(--text-lg)", fontWeight: 800, color: "var(--color-text-main)" }}>
+                      {v3Verdict.title}
+                    </h2>
+                    <p style={{ margin: "4px 0 0", fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>
+                      {v3Verdict.description}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+
+              {isV3Sold && (
+                <Card
+                  padding="md"
+                  data-testid="v3-sold-consumer-warning"
+                  style={{
+                    border: "2px solid var(--color-warning)",
+                    backgroundColor: "var(--color-warning-subtle)",
+                  }}
+                >
+                  <div role="alert" style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-3)" }}>
+                    <AlertTriangle size={22} style={{ color: "var(--color-warning)", flexShrink: 0, marginTop: "2px" }} />
+                    <div>
+                      <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-warning-fg)" }}>
+                        CONSUMER WARNING: Unit Already Sold (First-Sale-Wins Photocopy Protection)
+                      </strong>
+                      <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-main)", lineHeight: 1.5 }}>
+                        This serialized unit was already dispensed on-chain. If you are inspecting an unpurchased box on a retail shelf, this QR code may be a photocopy on counterfeit packaging. Do not purchase an already-sold unit.
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              {(isV3Sold || sealStatus === "locked" || sealStatus === "invalid" || sealStatus === "verified" || sealStatus === "consumed" || sealStatus === "unverified") && (
+                <Card padding="md" data-testid="v3-scratch-seal-card">
+                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "var(--space-2)" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+                        <ShieldCheck size={20} color="var(--color-primary)" />
+                        <strong style={{ fontSize: "var(--text-sm)" }}>Physical Packaging Scratch-Off Security Seal</strong>
+                      </div>
+                      <span style={{ fontSize: "11px", fontWeight: 700, padding: "2px 8px", borderRadius: "var(--radius-pill)", backgroundColor: "var(--color-bg-muted)" }}>
+                        {sealStatus === "consumed"
+                          ? "Seal Authenticated"
+                          : sealStatus === "verified"
+                          ? "Verified Genuine"
+                          : sealStatus === "not_provisioned"
+                          ? "Seal: Not Provisioned"
+                          : sealStatus === "locked"
+                          ? "Security Lockout"
+                          : sealStatus === "invalid"
+                          ? "Seal Mismatch"
+                          : sealStatus === "unavailable"
+                          ? "Tier 5 Unavailable"
+                          : "Verification Available"}
+                      </span>
+                    </div>
+
+                    {sealMessage && (
+                      <div style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-main)" }}>
+                        {sealMessage}
+                      </div>
+                    )}
+
+                    {sealStatus === "locked" && <LockoutCountdownTimer lockedUntil={sealLockedUntil} />}
+
+                    {sealStatus !== "verified" && sealStatus !== "consumed" && sealStatus !== "locked" && sealStatus !== "not_provisioned" && (
+                      <form onSubmit={handleVerifySeal} style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                        <input
+                          type="text"
+                          placeholder="Enter 12-char scratch seal code"
+                          value={scratchInput}
+                          onChange={(e) => setScratchInput(e.target.value.toUpperCase())}
+                          style={{
+                            flex: 1,
+                            minWidth: "200px",
+                            height: "40px",
+                            padding: "0 var(--space-3)",
+                            borderRadius: "var(--radius-control)",
+                            border: "1px solid var(--color-border-default)",
+                            fontFamily: "var(--font-mono)",
+                            fontSize: "var(--text-sm)",
+                            textTransform: "uppercase",
+                          }}
+                        />
+                        <Button type="submit" variant="primary" size="sm" loading={sealVerifying} disabled={sealVerifying || !scratchInput.trim()}>
+                          Verify Seal Code
+                        </Button>
+                      </form>
+                    )}
+                  </div>
+                </Card>
+              )}
+
+              <Card padding="md" data-testid="v3-unit-details-card">
+                <h3 style={{ margin: "0 0 var(--space-4)", fontSize: "var(--text-base)", fontWeight: 700 }}>
+                  PharmaTree v3 Unit &amp; Box Provenance
+                </h3>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--space-4)", fontSize: "var(--text-sm)" }}>
+                  <div>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block" }}>Unit Hash</span>
+                    <CopyableHash hash={v3UnitData.unitHash} />
+                  </div>
+                  <div>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block" }}>Batch ID</span>
+                    <strong>#{v3UnitData.batchId}</strong>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block" }}>On-Chain Status</span>
+                    <strong>{v3UnitData.statusName}</strong>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block" }}>Box Membership</span>
+                    <strong data-testid="v3-verify-box-membership">
+                      {v3UnitData.boxId ? `Box #${v3UnitData.boxId} (${v3UnitData.boxStatus || "ACTIVE"})` : "Loose (Unboxed)"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block" }}>Effective Owner</span>
+                    <CopyableHash hash={v3UnitData.effectiveOwner} />
+                  </div>
+                  <div>
+                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block" }}>Batch Expiry</span>
+                    <strong>{v3UnitData.expiry ? new Date(v3UnitData.expiry * 1000).toISOString().split("T")[0] : "N/A"}</strong>
+                  </div>
+                </div>
+              </Card>
+
+              <Card padding="md" data-testid="v3-custody-timeline">
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+                  <History size={18} style={{ color: "var(--color-primary)" }} />
+                  <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700 }}>
+                    v3 Box-and-Unit Custody Timeline
+                  </h3>
+                </div>
+                {v3History.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                    Registered on-chain (Batch #{v3UnitData.batchId}). No indexed custody events recorded yet.
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+                    {v3History.map((ev, idx) => (
+                      <div
+                        key={`${ev.txHash}-${ev.logIndex ?? idx}`}
+                        style={{
+                          padding: "var(--space-3)",
+                          borderRadius: "var(--radius-control)",
+                          backgroundColor: "var(--color-bg-subtle)",
+                          border: "1px solid var(--color-border-subtle)",
+                          fontSize: "var(--text-xs)",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                          <strong>{ev.eventName}</strong>
+                          <span style={{ color: "var(--color-text-muted)" }}>Block #{ev.blockNumber}</span>
+                        </div>
+                        <div style={{ marginTop: "4px", color: "var(--color-text-muted)" }}>
+                          {ev.boxId ? `Box #${ev.boxId} · ` : ""}
+                          {ev.actorAddress ? `Actor: ${formatAddress(ev.actorAddress)}` : ""}
+                          {ev.targetAddress ? ` -> ${formatAddress(ev.targetAddress)}` : ""}
+                        </div>
+                        {ev.txHash && (
+                          <a
+                            href={`https://sepolia.etherscan.io/tx/${ev.txHash}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: "inline-flex", alignItems: "center", gap: "4px", marginTop: "4px", color: "var(--color-primary)" }}
+                          >
+                            <span>tx: {formatAddress(ev.txHash)}</span>
+                            <ExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          );
+        })()}
 
         {/* State 2 & 3: Loaded Unit (Authentic, In-Transit, Sold, or Flagged) */}
         {unit && !loading && (

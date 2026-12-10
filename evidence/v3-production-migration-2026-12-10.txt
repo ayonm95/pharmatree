@@ -1,0 +1,40 @@
+Migration 004 on PRODUCTION Neon (record)
+Date: 2026-12-10
+Project: green-sound-46335518
+Branch: br-curly-bonus-azdqhsdk (production, primary, default; restricted as the Vercel production branch)
+Database: neondb
+Owner approval: decision card "Run migration 004 on the production Neon database now?" answered "Yes, run it now" (2026-12-10 08:49 UTC).
+Pre-clean snapshot: snap-red-morning-azf3tlyv (pre-v3-clean-start-2026-12-10)
+
+Before (read-only)
+  schema_migrations rows : 3 (001_initial_schema.sql, 002_composite_key_seal_secrets.sql, 003_drop_serial_column_safe.sql)
+  public tables          : 14 v2 tables + schema_migrations
+  v2 table row counts    : all 0 (tenants 0, units 0, unit_events 0, scans 0, scan_logs 0, client_seal_locks 0,
+                           indexer_state 0, seal_secrets 0, seal_attempts 0, incidents 0, used_reset_nonces 0,
+                           sales 0, tenant_daily_quotas 0, vendor_daily_quotas 0); schema_migrations 3
+  v2 checksums (md5 of ordered row text): every v2 table = d41d8cd98f00b204e9800998ecf8427e (empty); schema_migrations = f2af6a1078043d517bf2376f64267719
+
+Apply
+  One transaction, run_sql_transaction, 27 statements in order:
+    1 DO block widening unit_id to VARCHAR(128) on seal_secrets, seal_attempts, scans, scan_logs, incidents, used_reset_nonces, sales
+    11 CREATE TABLE IF NOT EXISTS (v3_batches, v3_boxes, v3_units, v3_box_members, v3_events, v3_receive_sessions,
+       v3_operations, v3_pos_signers, v3_signer_audit_log, v3_partner_receive_policies, v3_indexed_blocks)
+    14 CREATE (UNIQUE) INDEX IF NOT EXISTS
+    1 INSERT INTO schema_migrations (name) VALUES ('004_pharmatree_v3_schema.sql')  (the runner's bookkeeping row, as in database/migrate.ts)
+  Result: all 27 returned without error. The transaction committed.
+
+After (read-only)
+  schema_migrations rows : 4 (adds 004_pharmatree_v3_schema.sql)
+  v3 tables              : 11 (v3_batches, v3_box_members, v3_boxes, v3_events, v3_indexed_blocks, v3_operations,
+                           v3_partner_receive_policies, v3_pos_signers, v3_receive_sessions, v3_signer_audit_log, v3_units)
+  v3_operations.target_id: VARCHAR(256)
+  seal_secrets.unit_id   : VARCHAR(128)
+  active-box index       : idx_v3_one_active_box_per_unit present
+  v2 checksums           : IDENTICAL to the before values for all 14 v2 tables
+
+Observations for the owner
+  - tenants has 0 rows on production. The clean-start note said tenants were kept, and the snapshot
+    snap-red-morning-azf3tlyv exists to check that. Tenant rows were not changed by this migration.
+  - No row data was written except schema_migrations.
+
+Not done here: PR #31 merge, Vercel environment changes, Safe role grants, live proof.

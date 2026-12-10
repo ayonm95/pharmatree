@@ -1,0 +1,35 @@
+PharmaTreeV3 Sepolia role grants (testnet only)
+Date: 2026-12-10
+Contract: PharmaTreeV3 0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B (Sepolia, chainId 11155111)
+Safe: 0x0804201DF0d4Be73C24bf2dc1BADed2E14973811 (threshold 2 of 3)
+Safe owners that signed: manufacturer/deployer 0x65371f0ddFa0AD6e7655243cD2A2567328EA1537 and handler 0xe88a5608B536BCc9d557823234BacA9a00F2540B
+Owner approval: owner card answer "3 yes keep deployer and manufacturer key same and handler second one" (2026-12-10 08:50 UTC).
+
+Grants (each is one Safe execTransaction, status 1)
+  MANUFACTURER_ROLE -> 0x65371f0ddFa0AD6e7655243cD2A2567328EA1537
+    Safe nonce 2, tx 0xfae7d0172f0ffae646d2990f3c806fe8e52db7156e35fc698119472527cb2407, hasRole = true
+  HANDLER_ROLE      -> 0xe88a5608B536BCc9d557823234BacA9a00F2540B
+    Safe nonce 3, tx 0xdd9518d94bcd76813eecda1eef40878f282294a44ffaaab625af58c671752c27, hasRole = true
+
+Live proof (scripts/verify-v3-live.ts)
+  NOT COMPLETED. The script stopped at its precondition check:
+    "Missing on-chain roles (mfr=true, rxHandler=true, rxDispenser=false)"
+  The proof expects DISPENSER_ROLE on the receiver/dispenser address 0xe88a5608B536BCc9d557823234BacA9a00F2540B.
+  That grant was not in the approved scope (MANUFACTURER and HANDLER only), so it was not made.
+  No proof transcript has been saved. evidence/v3-sepolia-live-2026-12-10.txt does not exist yet.
+
+Not done
+  - Production merge of PR #31: blocked on a branch/main mismatch between the local origin remote and the PR base (see the status report).
+  - SIGNER_ENCRYPTION_KEY on Vercel: the Vercel CLI is not installed on this machine; nothing generated or set.
+
+DISPENSER_ROLE grant (owner ran in their own Terminal, 2026-12-10)
+  Safe nonce: 4
+  Transaction: 0x830ce30eccb8df1528a62b17ae8b9514a035fdf337d911c2a0912f4be27387af
+  Status: 1 (success), hasRole(DISPENSER_ROLE, 0xe88a5608B536BCc9d557823234BacA9a00F2540B) = true
+  Source: owner's pasted Terminal output. Not independently re-checked from this session.
+
+Live proof (owner's Terminal, verify-v3-live.ts), as far as the pasted output shows:
+  Roles verified: MANUFACTURER_ROLE, HANDLER_ROLE, DISPENSER_ROLE
+  Batch #1 created via Forwarder: tx 0x1ccce9ad86266c9cca7b6d2e540b299ef5533e2c7770ad75a1acb22a7de0747e
+  10 PT1 units registered into Batch #1: tx 0x687a91b963d9b03dfc10877cc3a70bd0bba31ffe2d7e341de20c65b5d5a0df76
+  Full transcript written: evidence/v3-sepolia-live-2026-12-10.txt (10 checks, ending with the batch and box conservation invariant check).

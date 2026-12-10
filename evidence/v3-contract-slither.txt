@@ -1,0 +1,69 @@
+PharmaTree v3 Slither Static Analysis & Triage Report
+=====================================================
+Command (Slither) : uvx --from slither-analyzer slither . --compile-force-framework hardhat --filter-paths "node_modules" --json /tmp/pharmatree-slither/slither-report.json
+Command (Triage)  : python3 scripts/check-slither-triage.py /tmp/pharmatree-slither/slither-report.json backend/slither-triage.json
+Triage Exit Code  : 0
+
+Detector Summary (All Analyzed Contracts):
+  Total findings  : 79
+  Critical        : 0
+  High            : 0
+  Medium          : 7 (all 7 in legacy v2 PharmaTree.sol; 100% triaged in backend/slither-triage.json)
+  Low             : 19
+  Informational   : 53
+
+Triage Verification Output:
+  [check-slither-triage] Total detectors analyzed: 79
+  [check-slither-triage] Triaged Medium+ findings verified: 7
+  [check-slither-triage] PASS: All Medium+ findings triaged with verified 64-char hex fingerprints and state-machine justifications.
+
+PharmaTreeV3.sol & PharmaTreeForwarder.sol Findings:
+  Critical / High / Medium count : 0
+  Total V3/Forwarder findings    : 9
+
+  - [Low] timestamp (id: 48300033a77c39a45257c6c640f891b2ce2268c8132a35e9e8feec83c4289fdd)
+      PharmaTreeV3.addUnits(uint128,bytes32[]) (contracts/PharmaTreeV3.sol#353-392) uses timestamp for comparisons
+      	Dangerous comparisons:
+      	- block.timestamp >= b.expiry (contracts/PharmaTreeV3.sol#378)
+  - [Low] timestamp (id: 6a6a38c80b8c03936f424aea23097dec015d23d9aeb0849b11a66dee31230c46)
+      PharmaTreeV3.sellUnit(bytes32) (contracts/PharmaTreeV3.sol#561-599) uses timestamp for comparisons
+      	Dangerous comparisons:
+      	- block.timestamp >= b.expiry (contracts/PharmaTreeV3.sol#569)
+  - [Low] timestamp (id: 7b1cabe510b71c4091aee7442584f16ae8c6726be8249f1f82342977ee8828b2)
+      PharmaTreeV3.receiveBox(uint128,bytes32[],string,uint256,bytes) (contracts/PharmaTreeV3.sol#479-557) uses timestamp for comparisons
+      	Dangerous comparisons:
+      	- block.timestamp > deadline (contracts/PharmaTreeV3.sol#497)
+  - [Low] timestamp (id: 915e1fdc74c3d530d97632522cdc754050dcbad93fd7f710406c0428e2a7c70f)
+      PharmaTreeV3.createBatch(bytes32,bytes32,uint48,uint32) (contracts/PharmaTreeV3.sol#261-283) uses timestamp for comparisons
+      	Dangerous comparisons:
+      	- expiry <= block.timestamp (contracts/PharmaTreeV3.sol#268)
+  - [Low] timestamp (id: 9830e0ad97a8eb97b0c7a39e78b3eabf3a94d11cfaab534a459da99112a419bc)
+      PharmaTreeV3.clearRecall(uint32) (contracts/PharmaTreeV3.sol#695-710) uses timestamp for comparisons
+      	Dangerous comparisons:
+      	- block.timestamp < b.recallClearAfter (contracts/PharmaTreeV3.sol#699)
+  - [Low] timestamp (id: f77dcad5b00685e44663b6afc004d503f2abf2877761b7029672cafe7e3a18b3)
+      PharmaTreeV3.shipBox(uint128,address) (contracts/PharmaTreeV3.sol#438-462) uses timestamp for comparisons
+      	Dangerous comparisons:
+      	- block.timestamp >= b.expiry (contracts/PharmaTreeV3.sol#454)
+  - [Informational] cyclomatic-complexity (id: 3c0865206a6b642ff5c8032093ee6ea9fa975da08d9ca6703fa2bf0a0e5a33e2)
+      PharmaTreeV3.receiveBox(uint128,bytes32[],string,uint256,bytes) (contracts/PharmaTreeV3.sol#479-557) has a high cyclomatic complexity (16).
+  - [Informational] cyclomatic-complexity (id: 90a6590bdea103deec5dd84a9f202635a618ceedc13d173af5835d322ebc7d4e)
+      PharmaTreeV3.addUnits(uint128,bytes32[]) (contracts/PharmaTreeV3.sol#353-392) has a high cyclomatic complexity (13).
+  - [Informational] dead-code (id: 38a86b49e8dc2d3d542e5d8fd463d9069cb8496162d0b65d491f72e739eb2ac7)
+      PharmaTreeV3._msgData() (contracts/PharmaTreeV3.sol#223-225) is never used and should be removed
+
+All Medium+ Findings Across Repo (with Triage Match):
+  - [Medium] incorrect-equality (id: 2a15a249e67a442b045b8be6fcb8a68cb686d26bb710da3c2b864f16a56b7683)
+      PharmaTree.dispensable(uint256) (contracts/PharmaTree.sol#101-107) uses a dangerous strict equality:
+  - [Medium] incorrect-equality (id: 3e779a2e52e836bcea3f45439270aadca3ce27add3928f67cccc6cdbc192fdd4)
+      PharmaTree.unrecallRoot(uint256,bytes32) (contracts/PharmaTree.sol#211-225) uses a dangerous strict equality:
+  - [Medium] incorrect-equality (id: 5f8c39cf638b88927ae373673f741eba9e6609be938f99ccfd349f86de1f982b)
+      PharmaTree.dispensable(uint256) (contracts/PharmaTree.sol#101-107) uses a dangerous strict equality:
+  - [Medium] incorrect-equality (id: 68e89e72c88eb7e4f5ba473e2651784fcd24e6ce613389da3764219cb33b5235)
+      PharmaTree.acceptTransfer(uint256) (contracts/PharmaTree.sol#421-436) uses a dangerous strict equality:
+  - [Medium] incorrect-equality (id: 9615319003c9fdc7c6c00d0ad3b4f8ab03a1351ff108eec77500a8871198ad42)
+      PharmaTree._sellQuantity(uint256,uint256,bytes32) (contracts/PharmaTree.sol#548-584) uses a dangerous strict equality:
+  - [Medium] incorrect-equality (id: b0e075de326f88a7145fa8900c4a2436bfc94c028471b1fffc0aab227d377ad4)
+      PharmaTree.rejectTransfer(uint256) (contracts/PharmaTree.sol#438-450) uses a dangerous strict equality:
+  - [Medium] incorrect-equality (id: bc0f1619b1a20beae6f5ca02fa8a88a4b9b4112d8408ec85a286e50a050504ba)
+      PharmaTree.recallRoot(uint256,bytes32) (contracts/PharmaTree.sol#193-209) uses a dangerous strict equality:

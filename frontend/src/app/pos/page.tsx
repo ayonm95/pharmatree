@@ -12,6 +12,8 @@ import {
 } from "@/lib/pharmaTree";
 import { parseGs1DigitalLink, parseGs1ElementString, buildGs1DigitalLink } from "@/lib/gs1";
 import { computeSerialHash, generateClientSerial, normalizeSerial } from "@/lib/serial";
+import { isV3Enabled } from "@/lib/v3/contractConfig";
+import { isBytes32Hex, parseScannedUnitInput, signForwardRequestWithBrowserWallet } from "@/components/v3/v3Client";
 import { getKnownSerial, getKnownUnitData, getAllKnownSerials, saveKnownSerial } from "@/lib/clientUnits";
 import {
   dispenseReducer,
@@ -64,6 +66,20 @@ import {
 } from "lucide-react";
 
 type VerificationResult = {
+  isV3?: boolean;
+  v3Status?: number;
+  unitHash?: string;
+  effectiveOwner?: string;
+  boxId?: string | null;
+  boxStatus?: string | null;
+  box?: {
+    boxId: string;
+    owner: string;
+    intendedReceiver?: string | null;
+    status: string;
+    memberCount: number;
+    batchId: number;
+  } | null;
   authentic: boolean;
   canDispense?: boolean;
   dispensable?: boolean;
@@ -74,6 +90,9 @@ type VerificationResult = {
   error?: string;
   unit?: {
     id: number;
+    unitHash?: string;
+    batchId?: number;
+    boxId?: string | null;
     parentId?: string;
     rootId?: string;
     level?: number;
@@ -382,9 +401,13 @@ export default function VendorPosPage() {
     dispatchDispense(event);
   }, []);
   const attemptIdRef = useRef<number>(0);
+  const lastIdempotencyKeyRef = useRef<string>("");
+  const [v3Mode, setV3Mode] = useState<boolean>(() => isV3Enabled());
+  const [v3UseManagedSigner, setV3UseManagedSigner] = useState<boolean>(true);
   const pendingAttemptMetaRef = useRef<{
     attemptId: number;
     unitId: number;
+    unitHash?: string;
     preQuantity: number;
     attemptedQty: number;
   } | null>(null);
@@ -470,6 +493,10 @@ export default function VendorPosPage() {
       const existing = sessionStorage.getItem("pharma_tenant_key") || "";
       setTenantKeyInput(existing);
       setHasTenantKey(Boolean(existing.trim()));
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("v3") === "1" || params.get("version") === "v3") {
+        setV3Mode(true);
+      }
     }
   }, []);
 
@@ -508,7 +535,211 @@ export default function VendorPosPage() {
       lastScannedPayloadRef.current = rawCode;
       lastScannedTimeRef.current = now;
 
-      let cleanId = rawCode.trim();
+      const trimmedRaw = rawCode.trim();
+      const parsedV3 = parseScannedUnitInput(trimmedRaw);
+      const hasExplicitUnitHash =
+        isBytes32Hex(trimmedRaw) || /(?:\?|&)unitHash=0x[0-9a-fA-F]{64}/i.test(trimmedRaw);
+      const shouldUseV3 = hasExplicitUnitHash || (v3Mode && parsedV3.unitHash !== null);
+
+      if (shouldUseV3 && parsedV3.unitHash) {
+        setV3Mode(true);
+        const unitHash = parsedV3.unitHash.toLowerCase();
+        setScannedUnitId(null);
+        setManualInput(unitHash);
+        setScannedSerial(parsedV3.serial || "");
+        setScannedGtin(parsedV3.gtin || "");
+        setScannedLot(parsedV3.lot || "");
+        setManualSerialInput(parsedV3.serial || "");
+        setManualGtinInput(parsedV3.gtin || "");
+        setManualLotInput(parsedV3.lot || "");
+        setDispenseQty(1);
+        setDispenseResult(null);
+        setIncidentLoggedId(null);
+        setScratchSecret(parsedV3.scratchSecret || "");
+        setIsVerifying(true);
+
+        try {
+          const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
+          const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+          if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
+
+          const res = await fetch("/api/v3/pos/verify", {
+            method: "POST",
+            headers: reqHeaders,
+            body: JSON.stringify({
+              unitHash,
+              gtin: parsedV3.gtin || undefined,
+              lot: parsedV3.lot || undefined,
+              serial: parsedV3.serial || undefined,
+              gs1Payload: parsedV3.gs1Payload || undefined,
+              scratchSecret: parsedV3.scratchSecret || undefined,
+              vendorAddress: activeVendorAddress,
+              audience: "pos",
+            }),
+          });
+
+          const tId = res.headers.get("x-tenant-id");
+          const tTier = res.headers.get("x-tenant-tier");
+          const tQuota = res.headers.get("x-tenant-quota-remaining");
+          if (tId) {
+            setTenantInfo({
+              id: tId,
+              tier: tTier || "standard",
+              quotaRemaining: tQuota !== null ? Number(tQuota) : undefined,
+            });
+          }
+
+          const data = await res.json().catch(() => ({}));
+          const rawStatus = Number(data.unit?.status ?? 0);
+          const isSold = rawStatus === 2;
+          const isQuarantined = rawStatus === 3;
+          const isShipped =
+            data.boxStatus === "SHIPPED" || data.blockReason === "IN_TRANSIT_PENDING_ACCEPTANCE";
+          const mappedStatus = isSold ? 2 : isQuarantined ? 3 : isShipped ? 1 : 0;
+          const batchIdNum = Number(data.unit?.batchId ?? 0);
+          const boxIdStr = data.boxId ?? data.unit?.boxId ?? null;
+          const boxStatusStr = data.boxStatus ?? data.box?.status ?? null;
+          const boxSummary = boxIdStr
+            ? `Box #${boxIdStr} (${boxStatusStr || "UNKNOWN"})`
+            : "Loose (Unboxed)";
+          const lotSummary = parsedV3.lot ? `Lot ${parsedV3.lot}` : `Batch #${batchIdNum}`;
+
+          const adapted: VerificationResult = {
+            ...data,
+            isV3: true,
+            v3Status: rawStatus,
+            unitHash: data.unitHash || unitHash,
+            effectiveOwner: data.effectiveOwner || data.unit?.effectiveOwner || data.unit?.owner,
+            boxId: boxIdStr,
+            boxStatus: boxStatusStr,
+            box: data.box ?? null,
+            error: !res.ok && res.status >= 500 ? data.error || `HTTP_${res.status}` : data.error,
+            unit: data.unit
+              ? {
+                  id: batchIdNum,
+                  unitHash: data.unitHash || unitHash,
+                  batchId: batchIdNum,
+                  boxId: boxIdStr,
+                  rootId: String(batchIdNum),
+                  levelName: boxIdStr ? "Boxed Unit (v3)" : "Loose Unit (v3)",
+                  manufacturer: data.unit.owner || "",
+                  currentOwner: data.effectiveOwner || data.unit.effectiveOwner || data.unit.owner || "",
+                  pendingReceiver: data.box?.intendedReceiver || ethers.ZeroAddress,
+                  status: mappedStatus,
+                  statusName:
+                    data.unit.statusName ||
+                    (isSold ? "SOLD" : isQuarantined ? "QUARANTINED" : "ACTIVE"),
+                  quantity: isSold ? "0" : "1",
+                  metadata: `${lotSummary} · ${boxSummary}`,
+                  expiry: data.unit.expiry,
+                }
+              : undefined,
+          };
+
+          setCurrentVerification(adapted);
+          setDispenseQty(1);
+
+          if (!res.ok && !data.unit) {
+            if (soundEnabled) playSirenAlarm();
+            setScanHistory((prev) => [
+              {
+                id: `${now}-${unitHash}`,
+                unitId: batchIdNum,
+                type: "COUNTERFEIT",
+                title: `ALERT: ${data.reason || data.error || "UNIT_NOT_FOUND"}`,
+                timestamp: now,
+                details: data.message || `Unit ${unitHash.slice(0, 14)}… not found on PharmaTreeV3.`,
+              },
+              ...prev.slice(0, 19),
+            ]);
+          } else if (adapted.authentic && (adapted.canDispense ?? adapted.dispensable)) {
+            if (soundEnabled) playBeepSuccess();
+            triggerHaptic(60);
+            setScanHistory((prev) => [
+              {
+                id: `${now}-${unitHash}`,
+                unitId: batchIdNum,
+                type: "VERIFIED",
+                title: `Unit ${unitHash.slice(0, 14)}… (${boxSummary})`,
+                timestamp: now,
+                details: `Active 1 unit. Effective Owner: ${formatAddress(adapted.effectiveOwner || "")}`,
+              },
+              ...prev.slice(0, 19),
+            ]);
+          } else if (adapted.blockReason === "IN_TRANSIT_PENDING_ACCEPTANCE" || isShipped) {
+            if (soundEnabled) playClickSound();
+            triggerHaptic(40);
+            setScanHistory((prev) => [
+              {
+                id: `${now}-${unitHash}`,
+                unitId: batchIdNum,
+                type: "NOTICE",
+                title: `IN-TRANSIT: Box #${boxIdStr || "?"} Shipped`,
+                timestamp: now,
+                details: data.message || "Unit is inside a Shipped box awaiting delivery receipt.",
+              },
+              ...prev.slice(0, 19),
+            ]);
+          } else if (adapted.blockReason === "BOX_NOT_RECEIVED" || adapted.blockReason === "BOX_CLOSED") {
+            if (soundEnabled) playClickSound();
+            triggerHaptic(40);
+            setScanHistory((prev) => [
+              {
+                id: `${now}-${unitHash}`,
+                unitId: batchIdNum,
+                type: "NOTICE",
+                title: `BOX LOCKED: ${boxSummary}`,
+                timestamp: now,
+                details: data.message || `Unit inside ${boxStatusStr} box cannot be sold until Received.`,
+              },
+              ...prev.slice(0, 19),
+            ]);
+          } else if (adapted.blockReason === "REJECTED_QUARANTINE" || isQuarantined) {
+            if (soundEnabled) playClickSound();
+            triggerHaptic([100, 100]);
+            setScanHistory((prev) => [
+              {
+                id: `${now}-${unitHash}`,
+                unitId: batchIdNum,
+                type: "QUARANTINE",
+                title: "QUARANTINE: Unit Isolated",
+                timestamp: now,
+                details: data.message || "Unit is quarantined on-chain.",
+              },
+              ...prev.slice(0, 19),
+            ]);
+          } else {
+            if (soundEnabled) playSirenAlarm();
+            triggerHaptic([200, 100, 200, 100, 300]);
+            setScanHistory((prev) => [
+              {
+                id: `${now}-${unitHash}`,
+                unitId: batchIdNum,
+                type: "COUNTERFEIT",
+                title: `ALERT: ${adapted.reason || adapted.blockReason || "BLOCKED"}`,
+                timestamp: now,
+                details: data.message || `Unit ${unitHash.slice(0, 14)}… failed v3 audit.`,
+              },
+              ...prev.slice(0, 19),
+            ]);
+          }
+        } catch (err: any) {
+          console.error("v3 verification failed:", err);
+          if (soundEnabled) playClickSound();
+          setCurrentVerification({
+            isV3: true,
+            unitHash,
+            authentic: false,
+            error: "NETWORK_ERROR",
+            message: err?.message || "Failed to reach v3 verification endpoint.",
+          });
+        } finally {
+          setIsVerifying(false);
+        }
+        return;
+      }
+
+      let cleanId = trimmedRaw;
       let extractedSerial: string | undefined = undefined;
       let extractedSecret: string | undefined = undefined;
       let extractedGtin = "";
@@ -751,7 +982,7 @@ export default function VendorPosPage() {
         setIsVerifying(false);
       }
     },
-    [activeVendorAddress, soundEnabled]
+    [activeVendorAddress, soundEnabled, v3Mode]
   );
 
   // Hook hardware USB/Bluetooth barcode scanner gun
@@ -831,6 +1062,143 @@ export default function VendorPosPage() {
     const currentState = dispenseStateRef.current;
     if (currentState.kind !== "unknown") return;
     const attemptId = currentState.attemptId;
+
+    if (currentVerification?.isV3 && currentVerification.unitHash) {
+      const unitHash = currentVerification.unitHash;
+      const idemKey = lastIdempotencyKeyRef.current;
+      setIsResolvingStatus(true);
+      setResolveStatusNotice(null);
+      try {
+        const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
+        const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+        if (tenantKey) reqHeaders["X-Tenant-Key"] = tenantKey;
+
+        if (idemKey) {
+          const statusRes = await fetch(
+            `/api/v3/pos/sale-status?idempotencyKey=${encodeURIComponent(idemKey)}`,
+            { method: "GET", headers: reqHeaders }
+          );
+          if (dispenseStateRef.current.kind !== "unknown" || dispenseStateRef.current.attemptId !== attemptId) {
+            return;
+          }
+          const statusJson = await statusRes.json().catch(() => ({}));
+          if (statusRes.ok) {
+            if (statusJson.outcome === "confirmed" || statusJson.status === "MINED") {
+              setCurrentVerification((prev) =>
+                prev?.unit
+                  ? {
+                      ...prev,
+                      v3Status: 2,
+                      canDispense: false,
+                      dispensable: false,
+                      unit: { ...prev.unit, status: 2, statusName: "SOLD", quantity: "0" },
+                      tiers: prev.tiers ? { ...prev.tiers, tier2_unsold: false } : prev.tiers,
+                    }
+                  : prev
+              );
+              setDispenseResult({
+                txHash: statusJson.txHash || null,
+                dispensedQty: 1,
+                remainingQty: 0,
+                soldUnitId: currentVerification.unit?.id || 0,
+                isFractional: false,
+                isMined: true,
+              });
+              pendingAttemptMetaRef.current = null;
+              setResolveStatusNotice(null);
+              dispatchDispenseSync({
+                type: "STATUS_RESOLVED",
+                attemptId,
+                outcome: "confirmed",
+                txHash: statusJson.txHash,
+              });
+              if (soundEnabled) playDispensedSuccess();
+              triggerHaptic([100, 50, 150]);
+              return;
+            }
+            if (statusJson.outcome === "failed" || statusJson.status === "FAILED") {
+              pendingAttemptMetaRef.current = null;
+              setResolveStatusNotice(null);
+              dispatchDispenseSync({
+                type: "STATUS_RESOLVED",
+                attemptId,
+                outcome: "failed",
+                code: statusJson.error || "NOT_EXECUTED",
+              });
+              return;
+            }
+          }
+        }
+
+        // Fallback to /api/v3/pos/verify on-chain state inspection
+        const verifyRes = await fetch("/api/v3/pos/verify", {
+          method: "POST",
+          headers: reqHeaders,
+          body: JSON.stringify({
+            unitHash,
+            gtin: scannedGtin || undefined,
+            lot: scannedLot || undefined,
+            serial: scannedSerial || undefined,
+            vendorAddress: activeVendorAddress,
+            audience: "pos",
+          }),
+        });
+        if (dispenseStateRef.current.kind !== "unknown" || dispenseStateRef.current.attemptId !== attemptId) {
+          return;
+        }
+        if (!verifyRes.ok) {
+          setResolveStatusNotice(
+            `Could not confirm on-chain status (HTTP ${verifyRes.status}). Re-dispensing remains locked.`
+          );
+          return;
+        }
+        const vJson = await verifyRes.json().catch(() => ({}));
+        if (Number(vJson.unit?.status) === 2) {
+          setCurrentVerification((prev) =>
+            prev?.unit
+              ? {
+                  ...prev,
+                  ...vJson,
+                  isV3: true,
+                  v3Status: 2,
+                  unit: { ...prev.unit, status: 2, statusName: "SOLD", quantity: "0" },
+                  tiers: vJson.tiers ?? prev.tiers,
+                }
+              : prev
+          );
+          setDispenseResult({
+            txHash: null,
+            dispensedQty: 1,
+            remainingQty: 0,
+            soldUnitId: currentVerification.unit?.id || 0,
+            isFractional: false,
+            isMined: true,
+          });
+          pendingAttemptMetaRef.current = null;
+          setResolveStatusNotice(null);
+          dispatchDispenseSync({
+            type: "STATUS_RESOLVED",
+            attemptId,
+            outcome: "confirmed",
+          });
+          if (soundEnabled) playDispensedSuccess();
+          triggerHaptic([100, 50, 150]);
+        } else {
+          setResolveStatusNotice(
+            "Unit is still Active or transaction is pending confirmation. Re-dispensing remains locked."
+          );
+        }
+      } catch (err) {
+        console.error("v3 status resolution failed:", err);
+        setResolveStatusNotice(
+          "On-chain status check failed due to a network error. Re-dispensing remains locked."
+        );
+      } finally {
+        setIsResolvingStatus(false);
+      }
+      return;
+    }
+
     const unitId = currentVerification?.unit?.id ?? scannedUnitId;
     if (!unitId) {
       setResolveStatusNotice(
@@ -1008,27 +1376,36 @@ export default function VendorPosPage() {
 
     attemptIdRef.current += 1;
     const currentAttempt = attemptIdRef.current;
+    const isV3Sale = Boolean(currentVerification.isV3 && currentVerification.unitHash);
+    const v3UnitHash = currentVerification.unitHash || "";
     const unitId = currentVerification.unit.id;
-    const preQuantity = Number(currentVerification.unit.quantity);
+    const preQuantity = isV3Sale ? 1 : Number(currentVerification.unit.quantity);
+    const effectiveAttemptQty = isV3Sale ? 1 : dispenseQty;
     pendingAttemptMetaRef.current = {
       attemptId: currentAttempt,
       unitId: Number(unitId),
+      ...(v3UnitHash ? { unitHash: v3UnitHash } : {}),
       preQuantity,
-      attemptedQty: dispenseQty,
+      attemptedQty: effectiveAttemptQty,
     };
     setResolveStatusNotice(null);
     dispenseInFlightRef.current = true;
     dispatchDispenseSync({ type: "START", attemptId: currentAttempt });
 
+    const timeoutOverride =
+      typeof window !== "undefined" && typeof (window as any).__PHARMA_V3_OP_TIMEOUT_MS === "number"
+        ? (window as any).__PHARMA_V3_OP_TIMEOUT_MS
+        : 30_000;
     const abortController = new AbortController();
     const timeoutId = setTimeout(() => {
       abortController.abort();
-    }, 30000);
+    }, timeoutOverride);
 
     try {
       const tenantKey = typeof window !== "undefined" ? sessionStorage.getItem("pharma_tenant_key") : null;
       const clientChildSerial = generateClientSerial(20);
-      const idempotencyKey = createIdempotencyKey(unitId);
+      const idempotencyKey = createIdempotencyKey(isV3Sale ? v3UnitHash : unitId);
+      lastIdempotencyKeyRef.current = idempotencyKey;
 
       const reqHeaders: Record<string, string> = {
         "Content-Type": "application/json",
@@ -1059,8 +1436,72 @@ export default function VendorPosPage() {
       // Build EIP-712 ForwardRequest automatically when custodian wallet is connected for third-party relayer execution
       let forwardRequest: Record<string, unknown> | undefined = undefined;
       const relayerAddr = (process.env.NEXT_PUBLIC_RELAYER_ADDRESS || "").toLowerCase();
-      const ownerAddr = String(currentVerification.unit.currentOwner || "").toLowerCase();
-      if (
+      const ownerAddr = String(currentVerification.effectiveOwner || currentVerification.unit.currentOwner || "").toLowerCase();
+      if (isV3Sale) {
+        if (!v3UseManagedSigner) {
+          const hasEthereum = typeof window !== "undefined" && Boolean((window as any).ethereum);
+          if (!hasEthereum || !account || account.toLowerCase() !== ownerAddr || account.toLowerCase() === relayerAddr) {
+            clearTimeout(timeoutId);
+            const reasonMsg =
+              !hasEthereum || !account
+                ? `CUSTODY_MISMATCH_REQUIRES_SIGNATURE: MetaMask wallet is required when managed signer vault is disabled. Connect owner wallet (${formatAddress(ownerAddr)}) or enable tenant managed signer vault.`
+                : account.toLowerCase() === relayerAddr
+                ? "CUSTODY_MISMATCH_REQUIRES_SIGNATURE: Connected wallet matches relayer address; switch to the unit owner wallet or enable tenant managed signer vault."
+                : `CUSTODY_MISMATCH_REQUIRES_SIGNATURE: Connected wallet (${formatAddress(account)}) does not match unit effective owner (${formatAddress(ownerAddr)}). Switch MetaMask account or enable tenant managed signer vault.`;
+            pendingAttemptMetaRef.current = null;
+            dispatchDispenseSync({
+              type: "SERVER_ERROR",
+              attemptId: currentAttempt,
+              status: 400,
+              code: reasonMsg,
+              outcome: "not_executed",
+            });
+            if (soundEnabled) playSirenAlarm();
+            triggerHaptic([300, 100, 300]);
+            return;
+          }
+
+          try {
+            forwardRequest = await signForwardRequestWithBrowserWallet({
+              actorAddress: ownerAddr,
+              method: "sellUnit",
+              args: [v3UnitHash],
+            });
+          } catch (fwdErr: any) {
+            clearTimeout(timeoutId);
+            const msg =
+              fwdErr?.code === 4001 || fwdErr?.code === "ACTION_REJECTED"
+                ? "MetaMask EIP-712 ForwardRequest signature was rejected."
+                : fwdErr?.message || "MetaMask EIP-712 ForwardRequest signing failed.";
+            pendingAttemptMetaRef.current = null;
+            dispatchDispenseSync({
+              type: "SERVER_ERROR",
+              attemptId: currentAttempt,
+              status: 400,
+              code: msg,
+              outcome: "not_executed",
+            });
+            if (soundEnabled) playSirenAlarm();
+            triggerHaptic([300, 100, 300]);
+            return;
+          }
+
+          if (!forwardRequest) {
+            clearTimeout(timeoutId);
+            pendingAttemptMetaRef.current = null;
+            dispatchDispenseSync({
+              type: "SERVER_ERROR",
+              attemptId: currentAttempt,
+              status: 400,
+              code: "CUSTODY_MISMATCH_REQUIRES_SIGNATURE: MetaMask EIP-712 ForwardRequest signing unavailable or returned no signature.",
+              outcome: "not_executed",
+            });
+            if (soundEnabled) playSirenAlarm();
+            triggerHaptic([300, 100, 300]);
+            return;
+          }
+        }
+      } else if (
         tenantKey &&
         typeof window !== "undefined" &&
         (window as any).ethereum &&
@@ -1092,22 +1533,41 @@ export default function VendorPosPage() {
       }, 1000);
 
       while (true) {
-        res = await fetch("/api/pos/sell", {
-          method: "POST",
-          headers: reqHeaders,
-          signal: abortController.signal,
-          body: JSON.stringify({
-            unitId,
-            quantity: dispenseQty,
-            vendorAddress: activeVendorAddress,
-            scratchSecret,
-            serial: serialToSend,
-            gtin: gtinToSend,
-            lot: lotToSend,
-            childSerial: clientChildSerial,
-            ...(forwardRequest ? { forwardRequest } : {}),
-          }),
-        });
+        if (isV3Sale) {
+          res = await fetch("/api/v3/pos/sell", {
+            method: "POST",
+            headers: reqHeaders,
+            signal: abortController.signal,
+            body: JSON.stringify({
+              unitHash: v3UnitHash,
+              vendorAddress: activeVendorAddress,
+              scratchSecret: scratchSecret || undefined,
+              serial: serialToSend,
+              gtin: gtinToSend,
+              lot: lotToSend,
+              ...(forwardRequest
+                ? { forwardRequest, useManagedSigner: false }
+                : { useManagedSigner: v3UseManagedSigner }),
+            }),
+          });
+        } else {
+          res = await fetch("/api/pos/sell", {
+            method: "POST",
+            headers: reqHeaders,
+            signal: abortController.signal,
+            body: JSON.stringify({
+              unitId,
+              quantity: dispenseQty,
+              vendorAddress: activeVendorAddress,
+              scratchSecret,
+              serial: serialToSend,
+              gtin: gtinToSend,
+              lot: lotToSend,
+              childSerial: clientChildSerial,
+              ...(forwardRequest ? { forwardRequest } : {}),
+            }),
+          });
+        }
 
         const tId = res.headers.get("x-tenant-id");
         const tTier = res.headers.get("x-tenant-tier");
@@ -1120,10 +1580,10 @@ export default function VendorPosPage() {
           });
         }
 
-        data = await res.json();
+        data = await res.json().catch(() => ({}));
 
-        // Step 1.4: Retry on 409 (concurrency lock / in-flight transaction) with exponential backoff
-        if (res.status === 409 && attempt < maxRetries) {
+        // Step 1.4: Retry on 409 (concurrency lock / in-flight transaction) with exponential backoff for v2
+        if (!isV3Sale && res.status === 409 && attempt < maxRetries) {
           const retryAfterSec = Number(res.headers.get("Retry-After")) || delays[attempt] / 1000;
           await new Promise((resolve) => setTimeout(resolve, retryAfterSec * 1000));
           attempt++;
@@ -1159,7 +1619,7 @@ export default function VendorPosPage() {
         return;
       }
 
-      if (data.success) {
+      if (res.ok && data.success) {
         pendingAttemptMetaRef.current = null;
         dispatchDispenseSync({
           type: "SERVER_OK",
@@ -1169,64 +1629,126 @@ export default function VendorPosPage() {
         if (soundEnabled) playDispensedSuccess();
         triggerHaptic([100, 50, 150]);
 
-        const totalAvail = Number(currentVerification.unit.quantity);
-        const soldUnitId = data.soldUnitId || data.unitId || unitId;
-        const isFractional = data.isFractional || dispenseQty < totalAvail;
-        const nextRemaining = data.remainingQuantity ?? Math.max(0, totalAvail - dispenseQty);
+        if (isV3Sale) {
+          setDispenseResult({
+            txHash: data.txHash || null,
+            dispensedQty: 1,
+            remainingQty: 0,
+            soldUnitId: unitId,
+            isFractional: false,
+            isMined: true,
+          });
 
-        if (isFractional && soldUnitId && (data.childSerial || clientChildSerial)) {
-          const finalChildSerial = data.childSerial || clientChildSerial;
-          const medName = (currentVerification.unit?.metadata || "Medicine").split(",")[0]?.trim() || "Medicine";
-          saveKnownSerial(
-            soldUnitId,
-            finalChildSerial,
-            medName,
-            childPt1Hash,
-            effectiveChildGtin,
-            effectiveChildLot
-          );
-        }
+          setCurrentVerification((prev) => {
+            if (!prev?.unit) return prev;
+            return {
+              ...prev,
+              v3Status: 2,
+              canDispense: false,
+              dispensable: false,
+              boxId: null,
+              boxStatus: data.boxClosed ? "CLOSED" : prev.boxStatus,
+              unit: {
+                ...prev.unit,
+                boxId: null,
+                status: 2,
+                statusName: "SOLD",
+                quantity: "0",
+              },
+              tiers: {
+                ...prev.tiers!,
+                tier2_unsold: false,
+              },
+            };
+          });
 
-        setDispenseResult({
-          txHash: data.txHash || null,
-          dispensedQty: data.dispensedQuantity || dispenseQty,
-          remainingQty: nextRemaining,
-          soldUnitId,
-          isFractional,
-          childSerial: data.childSerial,
-          isMined: true,
-        });
-
-        setCurrentVerification((prev) => {
-          if (!prev?.unit) return prev;
-          return {
+          setScanHistory((prev) => [
+            {
+              id: `${Date.now()}-${v3UnitHash}-sold`,
+              unitId,
+              type: "DISPENSED",
+              title: `Sold 1x v3 Unit (${v3UnitHash.slice(0, 14)}…)`,
+              timestamp: Date.now(),
+              details: `Tx: ${formatAddress(data.txHash)}`,
+              txHash: data.txHash || undefined,
+            },
             ...prev,
-            unit: {
-              ...prev.unit,
-              status: nextRemaining === 0 ? 2 : 0,
-              statusName: nextRemaining === 0 ? "Sold" : "Active",
-              quantity: String(nextRemaining),
-            },
-            tiers: {
-              ...prev.tiers!,
-              tier2_unsold: nextRemaining > 0,
-            },
-          };
-        });
+          ]);
+        } else {
+          const totalAvail = Number(currentVerification.unit.quantity);
+          const soldUnitId = data.soldUnitId || data.unitId || unitId;
+          const isFractional = data.isFractional || dispenseQty < totalAvail;
+          const nextRemaining = data.remainingQuantity ?? Math.max(0, totalAvail - dispenseQty);
 
-        setScanHistory((prev) => [
-          {
-            id: `${Date.now()}-${unitId}-sold`,
-            unitId,
-            type: "DISPENSED",
-            title: `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
-            timestamp: Date.now(),
-            details: `Tx: ${formatAddress(data.txHash)} (Rem: ${nextRemaining})`,
-            txHash: data.txHash || undefined,
-          },
-          ...prev,
-        ]);
-      } else if (data.requiresClientSigning && (window as any).ethereum) {
+          if (isFractional && soldUnitId && (data.childSerial || clientChildSerial)) {
+            const finalChildSerial = data.childSerial || clientChildSerial;
+            const medName = (currentVerification.unit?.metadata || "Medicine").split(",")[0]?.trim() || "Medicine";
+            saveKnownSerial(
+              soldUnitId,
+              finalChildSerial,
+              medName,
+              childPt1Hash,
+              effectiveChildGtin,
+              effectiveChildLot
+            );
+          }
+
+          setDispenseResult({
+            txHash: data.txHash || null,
+            dispensedQty: data.dispensedQuantity || dispenseQty,
+            remainingQty: nextRemaining,
+            soldUnitId,
+            isFractional,
+            childSerial: data.childSerial,
+            isMined: true,
+          });
+
+          setCurrentVerification((prev) => {
+            if (!prev?.unit) return prev;
+            return {
+              ...prev,
+              unit: {
+                ...prev.unit,
+                status: nextRemaining === 0 ? 2 : 0,
+                statusName: nextRemaining === 0 ? "Sold" : "Active",
+                quantity: String(nextRemaining),
+              },
+              tiers: {
+                ...prev.tiers!,
+                tier2_unsold: nextRemaining > 0,
+              },
+            };
+          });
+
+          setScanHistory((prev) => [
+            {
+              id: `${Date.now()}-${unitId}-sold`,
+              unitId,
+              type: "DISPENSED",
+              title: `Dispensed: ${dispenseQty}x ${currentVerification.unit?.metadata}`,
+              timestamp: Date.now(),
+              details: `Tx: ${formatAddress(data.txHash)} (Rem: ${nextRemaining})`,
+              txHash: data.txHash || undefined,
+            },
+            ...prev,
+          ]);
+        }
+      } else if (isV3Sale && data?.requiresClientSigning) {
+        const msg = `CUSTODY_MISMATCH_REQUIRES_SIGNATURE: ${
+          data?.message ||
+          "Connect the unit owner's MetaMask wallet or enable the tenant managed signer vault before selling."
+        }`;
+        dispatchDispenseSync({
+          type: "SERVER_ERROR",
+          attemptId: currentAttempt,
+          status: 400,
+          code: msg,
+          outcome: "not_executed",
+        });
+        pendingAttemptMetaRef.current = null;
+        if (soundEnabled) playSirenAlarm();
+        triggerHaptic([300, 100, 300]);
+      } else if (!isV3Sale && data.requiresClientSigning && (window as any).ethereum) {
         await executeDirectWalletSale({
           currentAttempt,
           unitId,
@@ -1520,18 +2042,31 @@ export default function VendorPosPage() {
       const pinSerial = scannedSerial || (currentVerification.unit as any)?.serial || pinKnown?.serial || undefined;
       const pinGtin = scannedGtin || pinKnown?.gtin || undefined;
       const pinLot = scannedLot || pinKnown?.lot || undefined;
-      const res = await fetch("/api/pos/verify", {
+      const isV3Verify = Boolean(currentVerification.isV3 && currentVerification.unitHash);
+      const res = await fetch(isV3Verify ? "/api/v3/pos/verify" : "/api/pos/verify", {
         method: "POST",
         headers: reqHeaders,
-        body: JSON.stringify({
-          unitId: currentVerification.unit.id,
-          scratchSecret: scratchSecret.trim(),
-          serial: pinSerial,
-          gtin: pinGtin,
-          lot: pinLot,
-          vendorAddress: activeVendorAddress,
-          audience: pinSerial ? "pos" : "consumer",
-        }),
+        body: JSON.stringify(
+          isV3Verify
+            ? {
+                unitHash: currentVerification.unitHash,
+                scratchSecret: scratchSecret.trim(),
+                serial: pinSerial,
+                gtin: pinGtin,
+                lot: pinLot,
+                vendorAddress: activeVendorAddress,
+                audience: pinSerial ? "pos" : "consumer",
+              }
+            : {
+                unitId: currentVerification.unit.id,
+                scratchSecret: scratchSecret.trim(),
+                serial: pinSerial,
+                gtin: pinGtin,
+                lot: pinLot,
+                vendorAddress: activeVendorAddress,
+                audience: pinSerial ? "pos" : "consumer",
+              }
+        ),
       });
       const data = await res.json();
       if (data.tamperSealStatus === "verified" || data.tamperSealStatus === "consumed") {
@@ -1717,6 +2252,24 @@ export default function VendorPosPage() {
           >
             POS Scanner
           </span>
+          <button
+            type="button"
+            data-testid="pos-v3-mode-toggle"
+            onClick={() => setV3Mode((m) => !m)}
+            style={{
+              backgroundColor: v3Mode ? "var(--color-primary)" : "transparent",
+              color: v3Mode ? "#ffffff" : "var(--color-text-muted)",
+              border: "1px solid var(--color-border-default)",
+              fontSize: "var(--text-xs)",
+              padding: "2px 8px",
+              borderRadius: "var(--radius-pill)",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+            title="Toggle v3 Unit-and-Box per-unit POS mode"
+          >
+            {v3Mode ? "v3 Per-Unit" : "v2"}
+          </button>
           <button
             type="button"
             onClick={() => setShowTenantPrompt((v) => !v)}
@@ -2194,7 +2747,9 @@ export default function VendorPosPage() {
                               variant="secondary"
                               size="sm"
                               onClick={() => {
-                                const idToRetry = scannedUnitId || currentVerification?.unit?.id;
+                                const idToRetry = currentVerification?.isV3
+                                  ? currentVerification.unitHash
+                                  : scannedUnitId || currentVerification?.unit?.id;
                                 if (idToRetry) processScannedCode(String(idToRetry));
                               }}
                               icon={<RotateCcw size={16} />}
@@ -2463,7 +3018,11 @@ export default function VendorPosPage() {
                         )}
                         <div>
                           <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-main)" }}>
-                            Unit #{currentVerification.unit?.id || scannedUnitId}
+                            {currentVerification.isV3 && currentVerification.unitHash
+                              ? `Unit ${currentVerification.unitHash.slice(0, 14)}…`
+                              : currentVerification.unit?.id || scannedUnitId
+                              ? `Unit #${currentVerification.unit?.id || scannedUnitId}`
+                              : "Unverified Unit"}
                           </h3>
                           <span
                             style={{
@@ -2708,75 +3267,129 @@ export default function VendorPosPage() {
                             Point-of-Sale Dispensing Action
                           </h4>
 
-                          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
-                            <div>
-                              <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block", marginBottom: "4px" }}>
-                                Dispense Quantity:
-                              </span>
-                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  aria-label="Decrease dispense quantity"
-                                  onClick={() => {
-                                    playClickSound();
-                                    setDispenseQty((q) => Math.max(1, q - 1));
-                                  }}
-                                >
-                                  -
-                                </Button>
+                          {currentVerification.isV3 ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+                              <div
+                                data-testid="v3-pos-custody-summary"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  flexWrap: "wrap",
+                                  gap: "var(--space-2)",
+                                  padding: "8px 12px",
+                                  borderRadius: "var(--radius-control)",
+                                  backgroundColor: "var(--color-bg-surface)",
+                                  border: "1px solid var(--color-border-default)",
+                                  fontSize: "var(--text-xs)",
+                                }}
+                              >
+                                <span>
+                                  <strong>Per-Unit Custody:</strong>{" "}
+                                  {currentVerification.boxId
+                                    ? `Inside Received Box #${currentVerification.boxId} (${currentVerification.boxStatus || "RECEIVED"})`
+                                    : "Loose (Unboxed) Unit"}
+                                </span>
+                                <span style={{ fontWeight: 700, color: "var(--color-primary)" }}>
+                                  1 Serialized Unit = 1 Sale
+                                </span>
+                              </div>
+
+                              <label
+                                htmlFor="v3-pos-managed-signer-toggle"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  fontSize: "var(--text-xs)",
+                                  color: "var(--color-text-main)",
+                                  cursor: "pointer",
+                                  padding: "4px 2px",
+                                }}
+                              >
                                 <input
-                                  type="number"
-                                  aria-label="Dispense quantity"
-                                  min={1}
-                                  max={Number(currentVerification.unit.quantity)}
-                                  value={dispenseQty}
-                                  onChange={(e) =>
-                                    setDispenseQty(
-                                      Math.min(Number(currentVerification.unit?.quantity || 1), Math.max(1, Number(e.target.value)))
-                                    )
-                                  }
-                                  style={{
-                                    width: "56px",
-                                    textAlign: "center",
-                                    backgroundColor: "var(--color-bg-surface)",
-                                    border: "1px solid var(--color-border-default)",
-                                    borderRadius: "var(--radius-control)",
-                                    padding: "6px",
-                                    color: "var(--color-text-main)",
-                                    fontWeight: 700,
-                                    fontSize: "var(--text-sm)",
-                                  }}
+                                  id="v3-pos-managed-signer-toggle"
+                                  type="checkbox"
+                                  checked={v3UseManagedSigner}
+                                  onChange={(e) => setV3UseManagedSigner(e.target.checked)}
+                                  data-testid="v3-pos-managed-signer-toggle"
                                 />
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  aria-label="Increase dispense quantity"
-                                  onClick={() => {
-                                    playClickSound();
-                                    setDispenseQty((q) =>
-                                      Math.min(Number(currentVerification.unit?.quantity || 1), q + 1)
-                                    );
-                                  }}
-                                >
-                                  +
+                                <span>
+                                  Sign v3 sale with tenant managed signer vault (uncheck to sign via MetaMask)
+                                </span>
+                              </label>
+                            </div>
+                          ) : (
+                            <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
+                              <div>
+                                <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block", marginBottom: "4px" }}>
+                                  Dispense Quantity:
+                                </span>
+                                <div style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    aria-label="Decrease dispense quantity"
+                                    onClick={() => {
+                                      playClickSound();
+                                      setDispenseQty((q) => Math.max(1, q - 1));
+                                    }}
+                                  >
+                                    -
+                                  </Button>
+                                  <input
+                                    type="number"
+                                    aria-label="Dispense quantity"
+                                    min={1}
+                                    max={Number(currentVerification.unit.quantity)}
+                                    value={dispenseQty}
+                                    onChange={(e) =>
+                                      setDispenseQty(
+                                        Math.min(Number(currentVerification.unit?.quantity || 1), Math.max(1, Number(e.target.value)))
+                                      )
+                                    }
+                                    style={{
+                                      width: "56px",
+                                      textAlign: "center",
+                                      backgroundColor: "var(--color-bg-surface)",
+                                      border: "1px solid var(--color-border-default)",
+                                      borderRadius: "var(--radius-control)",
+                                      padding: "6px",
+                                      color: "var(--color-text-main)",
+                                      fontWeight: 700,
+                                      fontSize: "var(--text-sm)",
+                                    }}
+                                  />
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    aria-label="Increase dispense quantity"
+                                    onClick={() => {
+                                      playClickSound();
+                                      setDispenseQty((q) =>
+                                        Math.min(Number(currentVerification.unit?.quantity || 1), q + 1)
+                                      );
+                                    }}
+                                  >
+                                    +
+                                  </Button>
+                                </div>
+                              </div>
+
+                              {/* Presets */}
+                              <div style={{ display: "flex", gap: "var(--space-1)", alignItems: "flex-end" }}>
+                                <Button variant="outline" size="sm" aria-label="Dispense 1 unit" onClick={() => setDispenseQty(1)}>
+                                  1 Unit
+                                </Button>
+                                <Button variant="outline" size="sm" aria-label="Dispense 10 units" onClick={() => setDispenseQty(Math.min(10, Number(currentVerification.unit?.quantity || 1)))}>
+                                  10 Units
+                                </Button>
+                                <Button variant="outline" size="sm" aria-label={`Dispense full pack of ${currentVerification.unit.quantity} units`} onClick={() => setDispenseQty(Number(currentVerification.unit?.quantity || 1))}>
+                                  Full Pack ({currentVerification.unit.quantity})
                                 </Button>
                               </div>
                             </div>
-
-                            {/* Presets */}
-                            <div style={{ display: "flex", gap: "var(--space-1)", alignItems: "flex-end" }}>
-                              <Button variant="outline" size="sm" aria-label="Dispense 1 unit" onClick={() => setDispenseQty(1)}>
-                                1 Unit
-                              </Button>
-                              <Button variant="outline" size="sm" aria-label="Dispense 10 units" onClick={() => setDispenseQty(Math.min(10, Number(currentVerification.unit?.quantity || 1)))}>
-                                10 Units
-                              </Button>
-                              <Button variant="outline" size="sm" aria-label={`Dispense full pack of ${currentVerification.unit.quantity} units`} onClick={() => setDispenseQty(Number(currentVerification.unit?.quantity || 1))}>
-                                Full Pack ({currentVerification.unit.quantity})
-                              </Button>
-                            </div>
-                          </div>
+                          )}
 
                           {/* Step 1.10: Pre-Sale Card: Drug, Quantity, Lot, Expiry, Seal State */}
                           <div
@@ -2802,7 +3415,9 @@ export default function VendorPosPage() {
                                   {currentVerification.unit.metadata || "Pharmaceutical Item"}
                                 </span>
                                 <span style={{ fontSize: "10px", color: "var(--color-text-muted)" }}>
-                                  (Unit #{currentVerification.unit.id})
+                                  {currentVerification.isV3 && currentVerification.unitHash
+                                    ? `(${currentVerification.unitHash.slice(0, 12)}…)`
+                                    : `(Unit #${currentVerification.unit.id})`}
                                 </span>
                               </div>
                               <span
@@ -2977,7 +3592,7 @@ export default function VendorPosPage() {
                               </a>
                             )}
 
-                            {dispenseResult.soldUnitId && dispenseResult.isMined && (
+                            {dispenseResult.soldUnitId && dispenseResult.isMined && !currentVerification.isV3 && (
                               <Link
                                 href={
                                   scannedGtin && scannedLot && dispenseResult.childSerial
@@ -3001,6 +3616,23 @@ export default function VendorPosPage() {
                                 }}
                               >
                                 View Patient QR Label (#{dispenseResult.soldUnitId}) <ExternalLink size={12} />
+                              </Link>
+                            )}
+                            {currentVerification.isV3 && currentVerification.unitHash && dispenseResult.isMined && (
+                              <Link
+                                href={`/verify?unitHash=${encodeURIComponent(currentVerification.unitHash)}`}
+                                target="_blank"
+                                style={{
+                                  color: "var(--color-primary)",
+                                  fontSize: "var(--text-xs)",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  textDecoration: "none",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                View Patient Verification Portal <ExternalLink size={12} />
                               </Link>
                             )}
                           </div>
@@ -3046,6 +3678,28 @@ export default function VendorPosPage() {
                               </div>
                               <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                                 This unit was rejected during transit or flagged for quality defects. Dispensing remains locked until cleared by an authorized QA auditor.
+                              </p>
+                            </div>
+                          ) : currentVerification.isV3 &&
+                            (currentVerification.blockReason === "BOX_NOT_RECEIVED" ||
+                              currentVerification.blockReason === "BOX_CLOSED") ? (
+                            <div
+                              data-testid="v3-box-blocked-notice"
+                              style={{
+                                backgroundColor: "var(--color-warning-bg)",
+                                border: "1px solid var(--color-warning-border)",
+                                borderRadius: "var(--radius-control)",
+                                padding: "var(--space-4)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "var(--space-2)",
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", color: "var(--color-warning-fg)", fontWeight: 700, fontSize: "var(--text-sm)" }}>
+                                <Lock size={16} /> Sale Blocked: Box #{currentVerification.boxId} is {currentVerification.boxStatus || "Not Received"}
+                              </div>
+                              <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                                {currentVerification.message || "Units inside an Open, Sealed, or Closed box cannot be sold. Ship and receive the box first."}
                               </p>
                             </div>
                           ) : (

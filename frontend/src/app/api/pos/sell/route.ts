@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import nodeCrypto from "crypto";
 import { isLive } from "@/lib/env";
+import { isV3Enabled } from "@/lib/v3/contractConfig";
 import {
   PHARMA_TREE_ABI,
   PHARMA_TREE_CONTRACT,
@@ -185,6 +186,21 @@ export async function POST(req: NextRequest) {
   const tenant = tenantResolution.tenant;
   rateHeaders["X-Tenant-ID"] = tenant.id;
   rateHeaders["X-Tenant-Tier"] = tenant.tier;
+
+  if (isV3Enabled()) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "V2_READ_ONLY",
+        outcome: "not_executed",
+        message: "PharmaTree v2 is read-only under CONTRACT_VERSION=v3. Use /api/v3/pos/sell.",
+      },
+      {
+        status: 410,
+        headers: rateHeaders,
+      }
+    );
+  }
 
   // Tenant-Level Sliding Window Rate Limit: Max 120 dispense requests/minute per tenant
   const tenantRateLimit = await checkRateLimitAsync(req, {

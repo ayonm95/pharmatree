@@ -1,0 +1,30 @@
+PharmaTreeV3 Sepolia deploy record (testnet only)
+Date: 2026-12-10 (UTC, deploy at 2026-12-10T08:31:17Z)
+Network: Sepolia (chainId 11155111)
+
+Contract
+  PharmaTreeV3 address : 0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B
+  Deployment tx        : 0x455e5a1c2e6b6c0ef263433996cf5903edc474e2454bbc859dca4d8ea9de505b
+  Deployment block     : 12307834
+  Constructor args     : forwarder 0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c, admin 0x0804201DF0d4Be73C24bf2dc1BADed2E14973811
+  Etherscan            : https://sepolia.etherscan.io/address/0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B#code (source verified)
+
+On-chain checks (read after deploy)
+  defaultAdmin()           : 0x0804201DF0d4Be73C24bf2dc1BADed2E14973811 (Safe, as the script defaults)
+  defaultAdminDelay()      : 259200 seconds (3 days)
+  MANUFACTURER_ROLE held by 0x65371f0ddFa0AD6e7655243cD2A2567328EA1537 : false (grant not yet done)
+
+Deployer
+  0x65371f0ddFa0AD6e7655243cD2A2567328EA1537 (the manufacturer wallet, reused as deployer), about 0.90 Sepolia ETH before the deploy.
+  It is not the admin, so it cannot grant roles.
+
+Still open (needs the owner)
+  1. Role grants. grantRole must be signed by the admin Safe 0x0804201DF0d4Be73C24bf2dc1BADed2E14973811.
+     Calldata is produced by scripts/deploy-v3.ts and recorded in its receipt:
+       MANUFACTURER_ROLE -> 0x65371f0ddFa0AD6e7655243cD2A2567328EA1537
+       HANDLER_ROLE      -> 0xe88a5608B536BCc9d557823234BacA9a00F2540B
+  2. Live proof (verify-v3-live.ts) is not run here. It needs the role grants first.
+  3. deployments/sepolia.json, frontend and backend deployment manifests are NOT updated.
+     They hold the v2 address. Update them after the grants, with an explicit owner yes.
+
+Not touched: the Safe signer, deployments/*.json, the Neon production branch, mainnet.

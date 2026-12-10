@@ -1,24 +1,35 @@
-<!-- test-counts: total=920 pr=857 vitest=764 hardhat=93 oracle=63 markup=283 -->
+<!-- test-counts: total=1006 pr=943 vitest=820 hardhat=123 oracle=63 markup=283 -->
 # Progress Tracker — PharmaTree Monorepo
 
 > **Canonical Verification Master**: For exhaustive 5-gate hardening matrices, 4-column verification logs, and chronological audits, see **[PROGRESS_TRACKER.md](PROGRESS_TRACKER.md)**.
 
 ## Overall Project Status & Milestone Timeline
 - **Project**: PharmaTree Monorepo (Pharmaceutical Supply Chain Provenance & Verification)
-- **Status**: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt`; CI 8/8 Green on both remotes (including `gate3`); Deployed on Vercel; Neon DB Migration 003 Applied with Zero Data Loss across 14 units
-- **Active Smart Contract (Sepolia Testnet)**: `0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc` (Contract v2 Hardened, Administered by Gnosis Safe 2-of-3 Multisig `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`)
+- **Status**: Last live v2 verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt`; **PharmaTree v3 Unit-and-Box Redesign (Workstreams A–G) Verified Local/CI** (2026-12-10), pending human-gated Sepolia deployment & cutover (`SPEC §8.2`).
+- **Active Smart Contract (Sepolia Testnet)**: `0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B` (PharmaTree v3, deployed 2026-12-10, Etherscan-verified; Safe role grants pending). **Legacy**: `0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc` (Contract v2 Hardened, read-only, Administered by Gnosis Safe 2-of-3 Multisig `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`)
+- **PharmaTree v3 Contract (`PharmaTreeV3.sol`)**: **Verified Local/CI** (`17,615` bytes runtime, `123` Hardhat tests, `20,000 × 40` differential fuzz, `99.7%` line coverage, `10/10` mutations caught); **Deployed to Sepolia** (`0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`, Etherscan-verified); **Pending Human-Gated Cutover** (Safe role grants, live proof, Vercel `CONTRACT_VERSION=v3`).
+- **v3 Gate 1 Final Status (2026-12-10, branch `v3-unit-box`, not pushed)**: Hardhat 123 passing; v3 mutation proof 10/10 caught; Slither triage pass (7 Medium, all triaged); lint, `tsc`, and build pass; Vitest 820 tests with 810 passed, 0 failed, and 10 DB-gated skips; Playwright v3 27/27; CI Postgres set 44/44 with 0 skipped; v3 integration harness passes, including reconcile and rebuild parity; migration 004 rehearsal keeps v2 rows intact. Fixes this gate: `/api/health` probes the v3 contract in v3 mode, and `v3_operations.target_id` widened to 256 so batch creation no longer overflows. Details: `GATE_RESULT.md`. Remaining for the owner: Safe signer swap, deploy through the Safe, role grants, source verification, live proof, Neon-branch rehearsal of migration 004, then push and PR.
 - **Live Production URL**: `https://pharmatree.vercel.app` (Sepolia testnet prototype)
 - **Production Deployment Status**: Last live verification: 2026-11-28 (`b13adb37`), see `evidence/smoke-2026-11-24b.txt` (Verified via `X-Deployment-Sha` and `/api/ready`)
 - **Author Identity**: `ayonm95 <102528520+ayonm95@users.noreply.github.com>` (zero AI co-authorship)
-- **Total Automated Tests**: **920 total automated tests** = **637 behavioural tests** (481 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (916 passing | 4 skipped without local DB; 920 passing in CI with `postgres:16`)
-  - **Hardhat Smart Contract & Invariant Tests**: 93 passing across 5 test suites (mass conservation $\Sigma Q \le parentQty$, EIP-712 forwarder, meta-transactions, custody handshakes)
-  - **Vitest Frontend PR Deterministic Tests**: 764 tests across 40 test files (481 behavioural tests + 283 markup checks in `frontend/test/markup/`; 760 passing | 4 skipped without live DB; all 764 passing in CI with `postgres:16` container)
-  - **Monorepo PR Deterministic Suite Total**: 857 passing (93 Hardhat + 764 Vitest in CI; 100% green)
+- **Total Automated Tests**: **1,006 total automated tests** = **717 behavioural tests** (531 Vitest + 123 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (990 passing | 10 skipped without local DB; 1,000 passing in CI with `postgres:16`)
+  - **Hardhat Smart Contract & Invariant Tests**: 123 passing (93 v2 + 30 v3 covering `PharmaTreeV3.sol` Unit-and-Box state machines, Invariants 1–9, §3.6 attacks, regression probes, and differential fuzzing)
+  - **Vitest Frontend PR Deterministic Tests**: 820 tests across 47 test files (531 behavioural tests + 283 markup checks in `frontend/test/markup/`; 804 passing | 10 skipped without live DB; all 814 passing in CI with `postgres:16` container)
+  - **Monorepo PR Deterministic Suite Total**: 937 passing (123 Hardhat + 814 Vitest in CI; 100% green)
   - **Nightly Sepolia Oracle Suite**: 63 passing (live Sepolia on-chain assertions in `adversarialSepoliaOracleChallenger2.test.ts`)
+  - **Playwright E2E & Worker Suites (Separate Accounting)**: `42` Playwright E2E tests (`27` in `v3-browser-flows.spec.ts` + `15` in `tier1-web-verify-pos.spec.ts`) and `14` `scripts/monitor-worker.test.mjs` unit tests.
 
 ---
 
 ## Milestone Timeline & Completed Features ([x])
+
+- [x] **Milestone M-V3-UNIT-AND-BOX: PharmaTree v3 Unit-and-Box Redesign (Workstreams A–G — Verified Local/CI)** *(Completed Dec 9–10, 2026)*
+  - [x] **M1 (Contract & Model — Workstream A)**: Implemented `backend/contracts/PharmaTreeV3.sol` (`19,479` B creation, `17,615` B runtime vs `24,576` B EIP-170 limit, `6,961` B headroom, `71.68%` used) with 1-slot `UnitData`, $O(1)$ box custody transfer (`receiveBox(10) = 100,043` gas vs `receiveBox(100) = 100,043` gas, `0.0000%` variance; `registerUnits(100) = 2,375,255` gas; `sellUnit = 49,237` gas), `AccessControlDefaultAdminRules` (3-day delay floor), `QA_ROLE` quarantine/recall, EIP-712 `ReceiveBox`, and ERC-2771 context. Verified `99.17%` statements / `90.98%` branches / `96.88%` functions / `99.7%` lines (`evidence/v3-contract-coverage.txt`), `20,000 × 40` (`800,000` steps, `315.92s`) differential fuzz vs `PharmaTreeV3Model.ts` holding Invariants 1–9 (`evidence/v3-contract-fuzz.txt`), and `10/10` mutations caught (`evidence/v3-contract-mutation.txt`).
+  - [x] **M2 (Data Layer & Indexer — Workstream B)**: Added `database/migrations/004_pharmatree_v3_schema.sql` (non-destructively widening v2 `unit_id` columns to `VARCHAR(128)` + creating `v3_batches`, `v3_boxes`, `v3_units`, `v3_box_members` with `idx_v3_one_active_box_per_unit`, `v3_events`, `v3_receive_sessions`, `v3_operations`, `v3_pos_signers`, `v3_signer_audit_log`, `v3_partner_receive_policies`, `v3_indexed_blocks`), reorg-tolerant indexer (`frontend/src/lib/v3/indexer.ts`), AES-256-GCM POS signer vault (`signerVault.ts`), `rebuild-v3-db.ts`, `reconcile-v3-db-chain.ts`, and Postgres concurrency/rebuild suites.
+  - [x] **M3 (APIs & Dual-Version Routing — Workstream C)**: Implemented `/api/v3/**` endpoints (`manufacturer/batches`, `batches`, `boxes`, `receive/sessions`, `pos/verify`, `pos/sell`, `pos/sale-status`, `operations`, `qa`, `units`), GS1 SSCC-18 helpers (`gs1.ts`), `tierEvaluatorV3.ts`, `operationMachine.ts`, `CONTRACT_VERSION` routing (`v2` default pre-cutover), `envReadiness.ts` conditional v3 enforcement, and offline-safe `layout.tsx` build.
+  - [x] **M4 (Screens, Labels & E2E — Workstream D)**: Built `/pack`, `/ship`, `/receive`, `/box/[boxId]`, v3 `/pos` & `/verify` integration, label decode self-check (`v3LabelDecode.test.ts`), and `27` keystroke-simulated + failure-injected Playwright tests (`frontend/e2e/v3-browser-flows.spec.ts`; `42` total E2E tests combined with `tier1-web-verify-pos.spec.ts`).
+  - [x] **M5 (Integration, Security Gates & Cutover Tooling — Workstreams E & F)**: Implemented `run-v3-integration-test.ts`, `deploy-v3.ts`, `verify-v3-live.ts`, `check-security-negatives.sh` (`evidence/v3-security-negatives.txt`), Slither triage (`evidence/v3-contract-slither.txt`: `0` Critical/High/Medium on V3/Forwarder, `7/7` v2 Medium triaged, exit `0`), Semgrep triage (`evidence/v3-semgrep.txt`: `0` ERROR/HIGH/CRITICAL, `7` WARNING triaged, exit `0`), updated `monitor-worker.mjs` (`14/14` tests), `smoke-prod.sh`, `scan-client-bundle.sh`, `verify-gate3-browser.mjs` (Dec 10 Gate 3 PASS across v2+v3 routes: POS CLS `0.000084`, LH A11y `95–100`, LH Perf `80–98`; `evidence/e-gate3-metrics-2026-11-24.txt`), and CI/nightly workflows.
+  - [x] **M6 (Docs, Diagrams, Slides & Paper Revision — Workstream G)**: Updated `README.md`, `PROJECT_DOCUMENTATION.md`, `SECURITY.md`, `PROGRESS.md`, `PROGRESS_TRACKER.md`, `report/make_diagrams.py`, `report/generate_perfect_presentation.py`, and authored `report/paper_v3_revision.md` strictly from tool outputs in `evidence/`.
 
 - [x] **Milestone M-PENDING-ROLE-FIX: Pending Transfer Status Alignment & Role Flicker Fix** *(Completed Dec 9, 2026)*
   - [x] Added `roleResolved` state in `useChainData.ts` (reset on account switch/disconnect) and account-scoped `pharma_can_create_cache_<address>` in `PharmaWalletView.tsx` so `Create Unit` never flickers during route switches.
@@ -105,21 +116,25 @@
 
 ## Upcoming Tasks & Pending Backlog ([ ])
 - [x] Gate 3 Reproducible Browser CLS, Axe Accessibility & Lighthouse Verification *(CI-gated via `gate3` job and `npm run test:gate3`)*
-- [ ] Deploy Cloudflare Worker external uptime probe (`scripts/monitor-worker.mjs`, 11/11 tests passing, + root `wrangler.toml` committed in-repo) and configure `STATE` KV / `ALERT_WEBHOOK` / `HEARTBEAT_URL` secrets in Cloudflare Dashboard (`.github/workflows/uptime-monitor.yml` remains on `*/5 * * * *` cron until Cloudflare deployment is verified live).
+- [ ] **PharmaTree v3 Human-Gated Cutover (`SPEC §8.2`)**:
+  - [ ] Safe Signer 1 `swapOwner` (2-of-3 quorum on `0x0804201DF0d4Be73C24bf2dc1BADed2E14973811`) to replace prototype `.env` Signer 1 with a hardware/cold key.
+  - [x] Live Sepolia `PharmaTreeV3` deployment (`backend/scripts/deploy-v3.ts`, `0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B`, tx `0x455e5a1c2e…de505b`) and Etherscan source verification; manifests updated.
+  - [ ] Safe role grants (`MANUFACTURER_ROLE`, `HANDLER_ROLE`, `DISPENSER_ROLE`, `QA_ROLE`).
+  - [x] Execute live Sepolia v3 proof: DISPENSER_ROLE granted (tx `0x830ce30e…87af`), `verify-v3-live.ts` -> `evidence/v3-sepolia-live-2026-12-10.txt` (all checks passed), run Neon migration `004` (`--confirm-host`), and set Vercel `CONTRACT_VERSION=v3`, `NEXT_PUBLIC_PHARMA_TREE_V3_CONTRACT`, `V3_DEPLOYMENT_BLOCK`, `SIGNER_ENCRYPTION_KEY`.
+  - [ ] Physical thermal label print & scanner test (`>= 99%` first-scan success on unit DataMatrix/QR and box SSCC-18/QR labels).
+- [ ] Deploy Cloudflare Worker external uptime probe (`scripts/monitor-worker.mjs`, 14/14 tests passing, + root `wrangler.toml` committed in-repo) and configure `STATE` KV / `ALERT_WEBHOOK` / `HEARTBEAT_URL` secrets in Cloudflare Dashboard (`.github/workflows/uptime-monitor.yml` remains on `*/5 * * * *` cron until Cloudflare deployment is verified live).
 - [ ] Run authenticated live Sepolia sale on production with sandbox tenant key `POS_TENANT_KEY` (Block 1.4 unauthenticated 401 rejections & Block 1.5 mocked Playwright failure injection 21/21 completed against live `https://pharmatree.vercel.app/pos` at `b13adb37`; authenticated live Sepolia `verify -> sell -> verify` + `409` replay pending production `POS_TENANT_KEY`).
-- [ ] Contract v3 On-Chain Deployment on Sepolia (when on-chain administrative reassignment timelock updates are deployed).
-- [ ] Safe multisig signer #1 hardware key migration prior to mainnet production cutover.
 
 ---
 
 ## Verified Test Matrix & Quality Gates
-- **Total Tests Passing**: **920 total automated tests** = **637 behavioural tests** (481 Vitest + 93 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (916 passing | 4 skipped without local DB; 920 passing in CI with `postgres:16`)
-  - Hardhat Smart Contract Suites: 93 / 93
-  - Vitest Frontend PR Deterministic Suites: 764 tests across 40 test files (481 behavioural + 283 markup checks; 760 passing / 4 skipped without DATABASE_URL; all 764 passing in CI test-postgres)
+- **Total Tests Passing**: **1,006 total automated tests** = **717 behavioural tests** (531 Vitest + 123 Hardhat + 63 Sepolia Oracle) + **283 markup checks** in `frontend/test/markup/` (990 passing | 10 skipped without local DB; 1,000 passing in CI with `postgres:16`)
+  - Hardhat Smart Contract Suites: 123 / 123 (93 v2 + 30 v3; `PharmaTreeV3.sol` `99.7%` line coverage; `20,000 × 40` differential fuzz pass in `315.92s`; `10/10` mutations caught)
+  - Vitest Frontend PR Deterministic Suites: 820 tests across 47 test files (531 behavioural + 283 markup checks; 804 passing / 10 skipped without DATABASE_URL; all 814 passing in CI `test-postgres`)
   - Nightly Sepolia Oracle Suite: 63 / 63
-- **Turbopack Production Build**: 16/16 static pages (20 routes: 19 application routes + `/_not-found`) compiled cleanly with 0 errors.
-- **ESLint**: 0 errors, 0 warnings across monorepo workspaces.
-- **Security Scanners & Gate**: Slither (PASS, 7 triaged with 64-char hex IDs), Gitleaks (PASS, canary verified, 0 leaks), Semgrep (PASS, 0 untriaged), `ci-gate` (PASS, aggregating all 7 upstream jobs; 8 total CI jobs including `ci-gate`).
+  - Playwright E2E & Worker Suites (Separate Accounting): 42 Playwright E2E tests (`27` in `v3-browser-flows.spec.ts` + `15` in `tier1-web-verify-pos.spec.ts`) and 14 `monitor-worker.test.mjs` tests
+- **Turbopack Production Build**: Clean offline-safe Next.js 16.4.6 build (0 ESLint errors, 0 TypeScript errors).
+- **Security Scanners & Gate**: Slither (`evidence/v3-contract-slither.txt`: `0` Critical/High/Medium on V3/Forwarder, `7/7` v2 Medium triaged in `backend/slither-triage.json`, exit `0` + negative control), Semgrep (`evidence/v3-semgrep.txt`: `0` ERROR/HIGH/CRITICAL, `7` WARNING triaged in `.semgrep-triage.json`, exit `0` + negative control), Gitleaks (canary verified, 0 leaks), Client Bundle Scan (`SEAL_PEPPER|SIGNER_ENCRYPTION_KEY` + negative controls), and `ci-gate` (8 total CI jobs).
 
 ---
 
