@@ -1,15 +1,15 @@
 # Progress
 
 ## Now
-- Branch `feat/v3-wallet-only` (not pushed): wallet-only v3 app, built and verified on a local chain.
+- Wallet-only v3 app: PR #37 to `pharmatree/main`, owner approved merge; owner checks the Vercel deployment.
 - New contract on Sepolia `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934), verified, roles granted, live walkthrough passed.
-- Production (pharmatree.vercel.app, `39db6aa`) is unchanged and its dashboard actions still fail.
+- `report/`, remote `origin` (ayonm95/Pharma) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
-- [ ] Owner checks the localhost preview; push and PR only when told.
+- [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] After merge: remove unused Vercel env vars, disconnect Neon and Upstash (needs owner approval).
-- [ ] Update `report/` (paper, slides) for the wallet-only design.
+- [ ] Later: update `report/` (paper, slides) for the wallet-only design.
 
 ## Decisions
 - 2026-12-11 · owner · wallet-only v3 with v2-style actions; no tenant keys, sandbox, GS1 or server keys — simpler to test and showcase.
@@ -23,7 +23,8 @@
 - Keep the CI job name "CI Security & Test Gate": branch protection requires it.
 - Local browser testing needs `NEXT_PUBLIC_CHAIN_ID=31337` (the CSP allows the local node only then).
 - `frontend/package-lock.json` needs `--legacy-peer-deps` to regenerate on its own.
-- Remote `public-repo` is public; the 2026-12-11 audit doc describes weaknesses of the current production site.
+- Production deploys from `ayonm95/pharmatree` main (remotes `pharmatree`/`public-repo`, private). `git push origin` also pushes there.
+- That repo does not allow auto-merge; merge after "CI Security & Test Gate" passes.
 
 ## Log
 ### Recent
