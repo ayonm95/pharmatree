@@ -2,11 +2,11 @@
 
 ## Now
 - Branch `feat/v3-wallet-only` (not pushed): wallet-only v3 app, built and verified on a local chain.
-- Sepolia still runs the old v3 contract; this app needs the new one (redeploy pending).
+- New contract on Sepolia `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934), verified, roles granted, live walkthrough passed.
 - Production (pharmatree.vercel.app, `39db6aa`) is unchanged and its dashboard actions still fail.
 
 ## Next
-- [ ] Redeploy PharmaTreeV3 to Sepolia, grant roles, verify on Etherscan, run the live walkthrough.
+- [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the localhost preview; push and PR only when told.
 - [ ] After merge: remove unused Vercel env vars, disconnect Neon and Upstash (needs owner approval).
 - [ ] Update `report/` (paper, slides) for the wallet-only design.
@@ -17,6 +17,7 @@
 - 2026-12-11 · claude · app reads the address only from `frontend/src/deployments/sepolia.json` — stale env vars cannot redirect it.
 
 ## Gotchas
+- `deploy-v3.ts --update-manifests` overwrites the active v3 entry; record the old address as `PharmaTreeV3Previous` by hand.
 - Regenerate `frontend/src/lib/chain/abi.json` from the Hardhat artifact after any contract change.
 - `deploy-v3.ts` defaults the admin to the old Safe on Sepolia; set `SAFE_ADMIN_ADDRESS` to the deployer to grant roles directly.
 - Keep the CI job name "CI Security & Test Gate": branch protection requires it.
@@ -26,6 +27,8 @@
 
 ## Log
 ### Recent
+- 2026-12-11 · claude · feat/v3-wallet-only · deploy commit
+  What: redeployed v3 to Sepolia, granted roles, updated manifests (owner approved) | Files: deployments, evidence | Verified: Etherscan source; live create/send/accept/sell/reject/cancel receipts. Not run live: QA release, recall.
 - 2026-12-11 · claude · feat/v3-wallet-only · a62e1a7 and later
   What: one-transaction contract changes; chain layer; screens; removed server, DB, keys, GS1, sandbox; slimmer CI; docs | Files: backend/contracts, frontend/src, .github, docs | Verified: 110 Hardhat, 30 Vitest, lint, build, Slither triage, bundle scan, browser click-through on local chain. Not verified: Sepolia, CI run on GitHub, Semgrep.
 - 2026-12-11 · claude · docs/v3-operations-audit · d018445

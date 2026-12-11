@@ -7,6 +7,8 @@ Medicine pack tracking on Ethereum Sepolia. A manufacturer registers packs, they
 
 > Testnet showcase, not a production or regulated system.
 
+Contract: [`0x6827E72fa500b682e5954535269F2b85E3A3196F`](https://sepolia.etherscan.io/address/0x6827E72fa500b682e5954535269F2b85E3A3196F#code) (Sepolia, source verified). Live walkthrough: [evidence/v3-showcase-2026-12-11.md](evidence/v3-showcase-2026-12-11.md).
+
 ## How it works
 
 ```
@@ -70,7 +72,7 @@ To click through the app on that local node, deploy the contract to it and start
 Set the values in `backend/.env.example`, then:
 
 ```bash
-cd backend && npx hardhat compile && npm run deploy:v3
+cd backend && npx hardhat compile && HARDHAT_NETWORK=sepolia npm run deploy:v3
 ```
 
 `SAFE_ADMIN_ADDRESS` sets the admin (on Sepolia it defaults to the old Safe). `MANUFACTURER_ADDRESS`, `HANDLER_ADDRESS`, `DISPENSER_ADDRESS` and `QA_ADDRESS` grant roles when the admin is the deployer. After a contract change, copy the new ABI into `frontend/src/lib/chain/abi.json`.

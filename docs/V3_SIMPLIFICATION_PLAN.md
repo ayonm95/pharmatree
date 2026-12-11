@@ -25,6 +25,8 @@ Browser             <──events/views──  public RPC
 
 No server API, database, Redis, relayer or secret. Contract `0xbdD3260cA27e36A53B418B64a63F9DECE753bC92`, deployment block `12309978` (both already in `deployments/sepolia.json`). Each actor pays gas from their own Sepolia ETH.
 
+> **Done 2026-12-11**: deployed as `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). The older address above is superseded. Walkthrough results: `evidence/v3-showcase-2026-12-11.md`.
+
 ### Decided: one wallet confirmation per action (redeploy)
 
 Owner decision, 2026-12-11. `PharmaTreeV3` is changed and redeployed:
