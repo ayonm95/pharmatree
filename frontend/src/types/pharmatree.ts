@@ -31,6 +31,7 @@ export type UnitRecord = {
 
 export type HistoryEntry = {
   id: string;
+  batchId?: string;
   type: string;
   from?: string;
   to?: string;
