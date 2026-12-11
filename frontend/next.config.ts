@@ -49,7 +49,8 @@ const nextConfig: NextConfig = {
               "style-src 'self' 'unsafe-inline' https:",
               "img-src 'self' data: blob: https:",
               "font-src 'self' data: https:",
-              "connect-src 'self' https: wss:",
+              // A local Hardhat node is plain http; allow it only when testing against one.
+              `connect-src 'self' https: wss:${process.env.NEXT_PUBLIC_CHAIN_ID === "31337" ? " http://127.0.0.1:8545" : ""}`,
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

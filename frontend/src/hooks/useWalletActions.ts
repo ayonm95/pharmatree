@@ -53,7 +53,7 @@ export function useWalletActions({ account, reload, notify }: Options) {
         notify(done);
         return true;
       } catch (error) {
-        console.error(error);
+        console.warn("Action refused or failed", error);
         notify(describeError(error), "error");
         return false;
       } finally {
