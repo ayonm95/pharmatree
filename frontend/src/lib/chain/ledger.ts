@@ -12,6 +12,8 @@ export type ChainEvent = {
   txHash: string;
 };
 
+export type TrailStep = { label: string; by: string; to?: string; time?: number; txHash: string };
+
 export type PackStatus = "active" | "sold" | "quarantined";
 
 export type Pack = {
@@ -25,6 +27,8 @@ export type Pack = {
   soldAt?: number;
   quarantinedBy?: string;
   quarantinedAt?: number;
+  /** What happened to this pack, oldest first. */
+  trail: TrailStep[];
 };
 
 export type BoxStatus = "open" | "sealed" | "shipped" | "received" | "closed";
@@ -112,6 +116,9 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
       ledger.history.push(entry);
     };
 
+    const step = (code: string, label: string, by: string, to?: string) =>
+      packs.get(code)!.trail.push({ label, by, to, time, txHash: ev.txHash });
+
     switch (ev.name) {
       case "RoleGranted": {
         const role = ROLE_BY_HASH.get(a.role);
@@ -140,8 +147,9 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
       case "UnitsRegistered": {
         const batchId = Number(a.batchId);
         for (const code of a.unitHashes as string[]) {
-          packs.set(code, { code, batchId, owner: a.manufacturer, boxId: 0n, status: "active" });
+          packs.set(code, { code, batchId, owner: a.manufacturer, boxId: 0n, status: "active", trail: [] });
           batches.get(batchId)!.packs.push(code);
+          step(code, "Made", a.manufacturer);
         }
         log("UnitCreated", String(batchId), batchId, a.unitHashes.length, { from: a.manufacturer });
         break;
@@ -188,12 +196,14 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
         box.status = "shipped";
         box.receiver = a.receiver;
         box.shippedAt = time;
+        for (const code of box.packs) step(code, "Sent", a.from, a.receiver);
         log("TransferInitiated", shipmentRowId(box), box.batchId, box.packs.size, { from: a.from, to: a.receiver });
         break;
       }
       case "ShipmentCancelled": {
         const box = boxes.get(BigInt(a.boxId))!;
         log("TransferCancelled", shipmentRowId(box), box.batchId, box.packs.size, { from: a.actor, to: box.receiver });
+        for (const code of box.packs) step(code, "Send cancelled", a.actor);
         box.status = BOX_STATUS[Number(a.restoredStatus)];
         box.receiver = ethers.ZeroAddress;
         box.nonce += 1;
@@ -209,6 +219,7 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
           pack.quarantinedBy = a.receiver;
           pack.quarantinedAt = time;
           box.packs.delete(code);
+          step(code, "Rejected on delivery", a.receiver, a.sender);
         }
         log("TransferRejected", shipmentRowId(box), box.batchId, a.exceptionUnits.length, {
           from: a.sender,
@@ -223,6 +234,7 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
         box.receiver = ethers.ZeroAddress;
         box.status = box.packs.size ? "received" : "closed";
         box.nonce += 1;
+        for (const code of box.packs) step(code, "Received", a.receiver);
         if (box.packs.size) {
           log("TransferCompleted", shipmentRowId(box), box.batchId, box.packs.size, { from: a.from, to: a.receiver });
         }
@@ -239,6 +251,7 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
         pack.status = "sold";
         pack.soldBy = a.soldBy;
         pack.soldAt = time;
+        step(pack.code, "Sold", a.soldBy);
         log("UnitSold", `${pack.batchId}-S${holderSuffix(a.soldBy)}`, pack.batchId, 1, { from: a.soldBy });
         break;
       }
@@ -253,12 +266,14 @@ export function buildLedger(events: ChainEvent[], blockTimes: Map<number, number
         pack.status = "quarantined";
         pack.quarantinedBy = a.by;
         pack.quarantinedAt = time;
+        step(pack.code, "Put on hold", a.by);
         break;
       }
       case "UnitReleased": {
         const pack = packs.get(a.unitHash)!;
         pack.status = "active";
         pack.quarantinedBy = undefined;
+        step(pack.code, "Hold released", a.by);
         log("UnitReclaimed", String(pack.batchId), pack.batchId, 1, { from: a.by });
         break;
       }

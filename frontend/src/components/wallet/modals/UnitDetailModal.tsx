@@ -6,10 +6,9 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CopyableHash } from "@/components/ui/CopyableHash";
 import { UnitRecord } from "@/types/pharmatree";
-import { unitLevelToName } from "@/lib/pharmaTree";
+import { unitLevelToName } from "@/lib/format";
 import { formatDate } from "@/lib/format";
 import { getTransferBadgeState } from "@/lib/statusFormatters";
-import { getKnownSerial } from "@/lib/clientUnits";
 import { QrCode, CheckCircle, XCircle, RotateCcw } from "lucide-react";
 
 interface UnitDetailModalProps {
@@ -17,11 +16,11 @@ interface UnitDetailModalProps {
   onClose: () => void;
   unit: UnitRecord | null;
   account: string;
-  role: { manufacturer: boolean; handler: boolean };
+  role: { manufacturer: boolean; handler: boolean; qa?: boolean };
   loading?: boolean;
-  onAccept?: (unitId: string) => Promise<void>;
-  onReject?: (unitId: string) => Promise<void>;
-  onReclaim?: (unitId: string) => Promise<void>;
+  onAccept?: (unitId: string) => Promise<unknown>;
+  onReject?: (unitId: string) => Promise<unknown>;
+  onReclaim?: (unitId: string) => Promise<unknown>;
   onOpenQr?: (unit: UnitRecord) => void;
 }
 
@@ -40,16 +39,11 @@ export function UnitDetailModal({
   if (!unit) return null;
 
   const medicineName = (unit.metadata || "").split(",")[0]?.trim() || "Medicine";
-  const resolvedSerial =
-    unit.serial ||
-    getKnownSerial(unit.id) ||
-    null;
   const lowerAccount = account.toLowerCase();
   const isPendingReceiver =
     unit.status === 1 &&
     unit.pendingReceiver &&
     unit.pendingReceiver.toLowerCase() === lowerAccount;
-  const isOwner = unit.currentOwner.toLowerCase() === lowerAccount;
   const isRejected = unit.status === 3;
   const canAct = Boolean(account) && (role.manufacturer || role.handler);
 
@@ -174,14 +168,6 @@ export function UnitDetailModal({
               <span style={valueStyle}>{formatDate(unit.rejectedAt)}</span>
             </div>
           ) : null}
-          {resolvedSerial && (
-            <div style={rowStyle}>
-              <span style={labelStyle}>Packaging Serial</span>
-              <span style={{ ...valueStyle, fontFamily: "var(--font-mono)" }}>
-                {resolvedSerial}
-              </span>
-            </div>
-          )}
         </div>
 
         {/* Action Buttons */}
@@ -209,14 +195,14 @@ export function UnitDetailModal({
             </div>
           )}
 
-          {isOwner && isRejected && onReclaim && (
+          {isRejected && role.qa && onReclaim && (
             <Button
               variant="primary"
               onClick={() => onReclaim(unit.id)}
               loading={loading}
               icon={<RotateCcw size={16} />}
             >
-              Reclaim Rejected Unit to Active Stock
+              Release hold (Quality only)
             </Button>
           )}
 
@@ -229,7 +215,7 @@ export function UnitDetailModal({
               }}
               icon={<QrCode size={16} />}
             >
-              View Verification QR Code
+              View pack labels (QR)
             </Button>
           )}
         </div>

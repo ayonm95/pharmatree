@@ -19,9 +19,10 @@ interface TransferActionFormProps {
   history?: HistoryEntry[];
   availableStockUnits: UnitRecord[];
   canTransact: boolean;
+  canSell: boolean;
   loading: boolean;
   onInitiateTransfer: (unitId: string, receiver: string, quantity: number) => Promise<boolean | void>;
-  onMarkAsSold: (unitId: string, quantity: number) => Promise<void>;
+  onMarkAsSold: (unitId: string, quantity: number) => Promise<unknown>;
 }
 
 export function TransferActionForm({
@@ -29,6 +30,7 @@ export function TransferActionForm({
   history = [],
   availableStockUnits,
   canTransact,
+  canSell,
   loading,
   onInitiateTransfer,
   onMarkAsSold,
@@ -44,6 +46,12 @@ export function TransferActionForm({
   useEffect(() => {
     setRecipients(mergeRecipientsWithHistory({ history, account }));
   }, [history, account, recipientRevision]);
+
+  useEffect(() => {
+    if (!availableStockUnits.some((u) => u.id === selectedUnitId)) {
+      setSelectedUnitId(availableStockUnits[0]?.id || "");
+    }
+  }, [availableStockUnits, selectedUnitId]);
 
   const selectedUnit = availableStockUnits.find((u) => u.id === selectedUnitId);
 
@@ -62,7 +70,7 @@ export function TransferActionForm({
   };
 
   const handleSell = () => {
-    if (!canTransact || loading || !selectedUnitId) return;
+    if (!canSell || loading || !selectedUnitId) return;
     const qtyNum = Number(quantity);
     if (!Number.isInteger(qtyNum) || qtyNum <= 0) return;
     void onMarkAsSold(selectedUnitId, qtyNum);
@@ -297,7 +305,7 @@ export function TransferActionForm({
               variant="secondary"
               size="md"
               loading={loading}
-              disabled={loading || !canTransact}
+              disabled={loading || !canSell}
               onClick={handleSell}
               icon={<ShoppingCart size={18} />}
             >

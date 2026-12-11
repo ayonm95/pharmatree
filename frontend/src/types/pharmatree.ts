@@ -61,4 +61,4 @@ export type UnitActivity = {
   isExpired?: boolean;
 };
 
-export type ViewMode = "overview" | "transfers" | "inventory" | "create" | "admin";
+export type ViewMode = "overview" | "transfers" | "inventory" | "create" | "admin" | "pos" | "qa";

@@ -5,19 +5,13 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PackagePlus, ShieldAlert, Sparkles, Wallet } from "lucide-react";
+import { inputStyle, labelStyle, mutedStyle } from "../fields";
 
 interface CreateTabProps {
   account: string;
-  role: { manufacturer: boolean; handler: boolean };
-  isAdmin: boolean;
+  role: { manufacturer: boolean };
   loading: boolean;
-  onCreateMedicine: (
-    name: string,
-    quantity: string,
-    gtin?: string,
-    lot?: string,
-    verificationPolicy?: "standard" | "high_risk"
-  ) => Promise<void>;
+  onCreateMedicine: (name: string, quantity: string, expiryDate: string) => Promise<boolean>;
   onConnectWallet: () => void;
 }
 
@@ -25,27 +19,28 @@ const SAMPLE_MEDICINES = [
   { name: "Paracetamol", quantity: "100" },
   { name: "Amoxicillin", quantity: "50" },
   { name: "Ibuprofen", quantity: "75" },
-  { name: "Vitamin D", quantity: "120" },
+  { name: "Vitamin D", quantity: "60" },
 ];
 
 export function CreateTab({
   account,
   role,
-  isAdmin,
   loading,
   onCreateMedicine,
   onConnectWallet,
 }: CreateTabProps) {
   const [name, setName] = useState("Paracetamol");
   const [quantity, setQuantity] = useState("100");
-  const [verificationPolicy, setVerificationPolicy] = useState<"standard" | "high_risk">("standard");
+  const [expiry, setExpiry] = useState(() =>
+    new Date(Date.now() + 730 * 86400_000).toISOString().slice(0, 10)
+  );
 
-  const canCreate = Boolean(account) && (role.manufacturer || isAdmin);
+  const canCreate = Boolean(account) && role.manufacturer;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreate || loading) return;
-    void onCreateMedicine(name, quantity, undefined, undefined, verificationPolicy);
+    void onCreateMedicine(name, quantity, expiry);
   };
 
   if (!account) {
@@ -68,7 +63,7 @@ export function CreateTab({
         <EmptyState
           icon={<ShieldAlert size={28} />}
           title="Access Restricted"
-          description="Only verified Manufacturer or Admin wallets are authorized to mint and register root medicine batches."
+          description="Only wallets with the Manufacturer role can create batches. The admin can grant it on the Admin page."
         />
       </Card>
     );
@@ -142,12 +137,13 @@ export function CreateTab({
                 htmlFor="med-quantity"
                 style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-main)", textTransform: "uppercase", letterSpacing: "0.05em" }}
               >
-                Quantity (Tablets / Units)
+                Quantity (packs)
               </label>
               <input
                 id="med-quantity"
                 type="number"
                 min="1"
+                max="100"
                 step="1"
                 required
                 value={quantity}
@@ -167,51 +163,19 @@ export function CreateTab({
             </div>
           </div>
 
-          {/* Verification policy selector before selling */}
           <div>
-            <span style={{ display: "block", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-main)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "var(--space-2)" }}>
-              POS Verification Policy Before Selling
-            </span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--space-2)" }}>
-              <button
-                type="button"
-                onClick={() => setVerificationPolicy("standard")}
-                style={{
-                  textAlign: "left",
-                  padding: "var(--space-3)",
-                  borderRadius: "var(--radius-control)",
-                  border: verificationPolicy === "standard" ? "2px solid var(--color-primary)" : "1px solid var(--color-border-default)",
-                  backgroundColor: verificationPolicy === "standard" ? "var(--color-primary-subtle)" : "var(--color-bg-surface)",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: verificationPolicy === "standard" ? "var(--color-primary)" : "var(--color-text-main)" }}>
-                  Standard (Serial Optional)
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px" }}>
-                  Custodian can dispense via on-chain custody without mandatory serial scan.
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setVerificationPolicy("high_risk")}
-                style={{
-                  textAlign: "left",
-                  padding: "var(--space-3)",
-                  borderRadius: "var(--radius-control)",
-                  border: verificationPolicy === "high_risk" ? "2px solid var(--color-primary)" : "1px solid var(--color-border-default)",
-                  backgroundColor: verificationPolicy === "high_risk" ? "var(--color-primary-subtle)" : "var(--color-bg-surface)",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: verificationPolicy === "high_risk" ? "var(--color-primary)" : "var(--color-text-main)" }}>
-                  High-Risk (Strict Barcode / Serial)
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px" }}>
-                  Enforces physical GS1 barcode &amp; PT1 serial verification before POS sale.
-                </div>
-              </button>
-            </div>
+            <label htmlFor="med-expiry" style={labelStyle}>Expiry date</label>
+            <input
+              id="med-expiry"
+              type="date"
+              required
+              value={expiry}
+              onChange={(e) => setExpiry(e.target.value)}
+              style={{ ...inputStyle, maxWidth: "240px" }}
+            />
+            <p style={{ ...mutedStyle, marginBottom: 0 }}>
+              Each pack gets its own QR code. A lot number is assigned automatically. Up to 100 packs per batch.
+            </p>
           </div>
 
           {/* Quick presets */}

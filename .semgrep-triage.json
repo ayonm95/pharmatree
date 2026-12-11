@@ -5,11 +5,6 @@
       "rule_id": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
       "path_pattern": "backend/scripts/.*",
       "rationale": "Offline deployment scripts parse env file patterns safely during setup."
-    },
-    {
-      "rule_id": "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal",
-      "path_pattern": "frontend/src/lib/db.ts",
-      "rationale": "Filesystem backup persistence paths are internal fixed directory locations."
     }
   ]
 }

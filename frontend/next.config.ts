@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname, ".."),
   },
+  async redirects() {
+    return ["/pack", "/ship", "/receive"].map((source) => ({ source, destination: "/transfers", permanent: false }));
+  },
   async headers() {
     return [
       {
@@ -51,19 +54,6 @@ const nextConfig: NextConfig = {
               "base-uri 'self'",
               "form-action 'self'",
             ].join("; "),
-          },
-        ],
-      },
-      {
-        source: "/01/:path*",
-        headers: [
-          {
-            key: "Referrer-Policy",
-            value: "no-referrer",
-          },
-          {
-            key: "Cache-Control",
-            value: "no-store",
           },
         ],
       },

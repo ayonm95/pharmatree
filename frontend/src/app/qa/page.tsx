@@ -1,5 +1,5 @@
-import { QaWorkspace } from "@/components/v3/QaWorkspace";
+import { PharmaWalletView } from "@/components/PharmaWalletView";
 
 export default function QaPage() {
-  return <QaWorkspace />;
+  return <PharmaWalletView mode="qa" />;
 }

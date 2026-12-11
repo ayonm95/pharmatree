@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CopyableHash } from "@/components/ui/CopyableHash";
 import { UnitRecord, HistoryEntry } from "@/types/pharmatree";
-import { unitLevelToName } from "@/lib/pharmaTree";
+import { unitLevelToName } from "@/lib/format";
 import { formatDate } from "@/lib/format";
 import { getPartitionBranchStats } from "@/lib/lineage";
 import { getTransferBadgeState } from "@/lib/statusFormatters";
@@ -21,7 +21,7 @@ interface InventoryTabProps {
   isAdmin?: boolean;
   onOpenQr: (unit: UnitRecord) => void;
   onSelectUnitDetail: (unit: UnitRecord) => void;
-  onReclaim?: (unitId: string) => Promise<void>;
+  onReclaim?: (unitId: string) => Promise<unknown>;
 }
 
 export function InventoryTab({
@@ -55,7 +55,7 @@ export function InventoryTab({
             (unit.currentOwner.toLowerCase() === lowerAccount && unit.status !== 2) ||
             (unit.status === 1 && unit.pendingReceiver.toLowerCase() === lowerAccount)
         )
-        .sort((left, right) => Number(left.id) - Number(right.id));
+        .sort((left, right) => left.id.localeCompare(right.id, "en", { numeric: true }));
       const handlerIds = new Set(handlerUnits.map((u) => u.id));
       return handlerUnits
         .filter((unit) => !handlerIds.has(unit.parentId))
@@ -226,7 +226,9 @@ export function InventoryTab({
               }
 
               const batchUnitIds = new Set([unit.id, ...partitions.map((p) => p.id)]);
-              const unitHistoryLogs = history.filter((h) => batchUnitIds.has(h.id));
+              const unitHistoryLogs = history.filter(
+                (h) => batchUnitIds.has(h.id) || h.batchId === (unit.rootId === "0" ? unit.id : unit.rootId)
+              );
 
               return (
                 <div
@@ -404,6 +406,10 @@ export function InventoryTab({
                                 ? "Transfer Accepted"
                                 : log.type === "UnitSold"
                                 ? "Dispensed / Sold"
+                                : log.type === "TransferCancelled"
+                                ? "Transfer Cancelled"
+                                : log.type === "UnitReclaimed"
+                                ? "Hold Released"
                                 : log.type === "UnitCreated"
                                 ? "Unit Created"
                                 : log.type;
@@ -494,13 +500,13 @@ export function InventoryTab({
                                       variant={stats.variant}
                                       label={stats.statusText}
                                     />
-                                    {stats.statusText === "Rejected" && part.currentOwner.toLowerCase() === lowerAccount && onReclaim && (
+                                    {stats.statusText === "Rejected" && onReclaim && (
                                       <Button
                                         variant="primary"
                                         size="sm"
                                         onClick={() => void onReclaim(part.id)}
                                       >
-                                        Reclaim
+                                        Release
                                       </Button>
                                     )}
                                     <Button

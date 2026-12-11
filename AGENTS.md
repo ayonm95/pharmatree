@@ -7,8 +7,10 @@ Use **npm**: `npm install`, `npm run dev`, `npm test`, `npm run test:frontend`, 
 | Task | Scope | Command |
 |------|-------|---------|
 | Smart Contract Tests | Single File | `cd backend && npx hardhat test test/PharmaTree.test.ts` |
-| Frontend Unit Tests | Single File | `cd frontend && npx vitest run test/tierEvaluator.test.ts` |
-| Full Test Suite | Monorepo | `npm run test:all` (857 PR tests in CI: 93 Hardhat, 764 Vitest across 40 test files; 920 total with 63 nightly oracle) |
+| Frontend Unit Tests | Single File | `cd frontend && npx vitest run test/chainUnit.test.ts` |
+| Full Test Suite | Monorepo | `npm run test:all` |
+| App chain flows | Local node | `cd backend && npx hardhat node`, then `cd frontend && CHAIN_INT=1 npx vitest run` |
+| App chain flows | Local node | `cd backend && npx hardhat node`, then `cd frontend && CHAIN_INT=1 npx vitest run` |
 | Linter | Frontend | `npm run lint --workspace=frontend` |
 | Turbopack Build | Frontend | `npm run build --workspace=frontend` |
 | Codebase Memory | Graph | MCP `codebase-memory-mcp` (`index_repository`, `detect_changes`) |
@@ -19,8 +21,8 @@ Use **npm**: `npm install`, `npm run dev`, `npm test`, `npm run test:frontend`, 
 - **Git Push Verification**: If tests pass and features are confirmed, update `README.md`, `PROJECT_DOCUMENTATION.md`, and push to both `origin main` and `public-repo main`.
 - **Zero Secrets**: Never stage `.env`, private keys, or credentials.
 - **Zero AI Co-Authorship Invariant**: Antigravity, Copilot, or any AI assistant must NEVER be added as an author, co-author, contributor, or git trailer in any commit message (e.g. no `Co-Authored-By: ...`), commit header, PR description, or documentation. All commits pushed to GitHub or remote repositories must exclusively be authored and committed by the user (`ayonm95`).
-- **Invariant Conservation**: Strictly conserve $\Sigma Q \le parentQty$ and ensure all 5-tier checks pass before claiming task completion.
-- **Server-Side Credential Durability**: Any newly minted units or generated assets must have backing rows registered in durable server stores (`seal_secrets`) before relying on client cache.
-- **Platform Environment Gating**: Use `process.env.VERCEL_ENV === "production"` for production-exclusive security gates (e.g. rate limit fail-closed, demo bypass disallowance) rather than `NODE_ENV`.
+- **Invariant Conservation**: registered packs never exceed a batch's declared count and a pack sells once; both are enforced by the contract and its tests.
+- **Wallet-only design**: no server, database, API keys or server signer. Every action is one wallet transaction; state is read from contract events (`frontend/src/lib/chain`).
+- **Contract address**: the app reads it from `frontend/src/deployments/sepolia.json`. After changing the contract, redeploy, update the manifests and regenerate `frontend/src/lib/chain/abi.json`.
 - **Post-Push Memory Synchronization**: Immediately following git push to both remotes, run `index_repository` on `codebase-memory-mcp` and save task milestones in `claude-mem` (`save_memory`, `work_state_write`).
 
