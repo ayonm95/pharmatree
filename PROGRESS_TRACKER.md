@@ -1,5 +1,6 @@
-<!-- test-counts: total=1010 pr=947 vitest=824 hardhat=123 oracle=63 markup=283 -->
 # PharmaTree Project Progress Tracker & Verification Master
+
+> **Wallet-only v3 (2026-12-11, claude, branch `feat/v3-wallet-only`, not pushed)**: server, database, tenant keys, seals, GS1 and sandbox removed; create, send, accept, reject, cancel, sell and roles are one wallet transaction each. Contract adds `multicall`, `createBatchWithUnits`, `confirmReceipt`, split of sealed boxes (19,781 bytes). Verified: 110 Hardhat, 30 Vitest (6 against a local node), lint, build, Slither triage, full click-through in the browser on a local chain. Not yet: Sepolia redeploy, push. Sections below describe the system before this change.
 
 > **v3 operations audit (2026-12-11, claude, no code changes)**: v2 dashboard actions call v2 functions on the v3 contract (create, transfer, accept, sell, roles all fail); v2 units no longer verify in production; v3 has no batch/unit creation screen; relayed gas limits are too low for bulk calls. Findings and fix order: [docs/V3_OPERATIONS_AUDIT_2026-12-11.md](docs/V3_OPERATIONS_AUDIT_2026-12-11.md). Fixes not started.
 > **Decision (2026-12-11, owner)**: wallet-only v3 with v2-style actions; drop tenant keys, sandbox, GS1 and all server keys. Plan, testing and verification: [docs/V3_SIMPLIFICATION_PLAN.md](docs/V3_SIMPLIFICATION_PLAN.md).
