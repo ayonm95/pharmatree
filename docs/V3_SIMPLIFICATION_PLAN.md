@@ -25,24 +25,20 @@ Browser             <──events/views──  public RPC
 
 No server API, database, Redis, relayer or secret. Contract `0xbdD3260cA27e36A53B418B64a63F9DECE753bC92`, deployment block `12309978` (both already in `deployments/sepolia.json`). Each actor pays gas from their own Sepolia ETH.
 
-### One decision for you: how many wallet confirmations
+### Decided: one wallet confirmation per action (redeploy)
 
-The deployed contract does one step per transaction.
+Owner decision, 2026-12-11. `PharmaTreeV3` is changed and redeployed:
 
-| Action | A: keep this contract | B: add `Multicall` and redeploy |
-|---|---|---|
-| Create (up to 100 packs) | 2 | 1 |
-| Send loose packs | 4 | 1 |
-| Send part of a received box | 5 | 1 |
-| Send a whole received box | 1 | 1 |
-| Accept or reject | 2 (sign, then send) | 2 |
-| Sell | 1 per pack | 1 per sale |
-| Cancel, release, grant role | 1 | 1 |
+1. Inherit OpenZeppelin `Multicall`, so several steps go in one transaction.
+2. Add `createBatchWithUnits`, so create is one call with no batch-id guessing.
+3. `receiveBox` with an empty signature is allowed when the receiver sends it.
+4. `removeUnits` also works on the owner's sealed box, so a cancelled send can be split or sold.
 
-- **A (default in this plan):** no redeploy, the address stays.
-- **B:** inherit OpenZeppelin `Multicall` in the contract. Tested locally: it compiles with three override functions, create and send each ran in one transaction, and runtime size is 18,475 of 24,576 bytes. It needs a new address, redeploy, role grants and Etherscan verification.
+| Action | Confirmations |
+|---|---|
+| Create (up to 100 packs), send, accept, reject, cancel, sell, release, grant | 1 |
 
-Everything below is the same for both; B only changes how `actions.ts` submits the steps.
+The sections below were written for the old contract. Where they differ: pack IDs are random (labels reprint from the `UnitsRegistered` event), there are no half-finished boxes, and a cancelled box can be split.
 
 ## 3. Operation mapping
 
@@ -257,7 +253,7 @@ Needs your explicit approval when reached: push and merge, any redeploy or role 
 
 ## 10. Choices made for you (change any)
 
-1. Keep the deployed contract (option A).
+1. Redeploy with one-confirmation functions.
 2. Remove the server entirely rather than keep read-only APIs.
 3. Keep v2's screen names; fold pack, ship and receive into Transfers.
 4. One batch per box, 100 packs per box.
