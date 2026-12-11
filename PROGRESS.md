@@ -18,6 +18,7 @@
 
 ## Gotchas
 - `deploy-v3.ts --update-manifests` overwrites the active v3 entry; record the old address as `PharmaTreeV3Previous` by hand.
+- `backend/scripts/run-v3-mutation-proof.ts` matches exact source text; run it after contract edits (not in CI).
 - Regenerate `frontend/src/lib/chain/abi.json` from the Hardhat artifact after any contract change.
 - `deploy-v3.ts` defaults the admin to the old Safe on Sepolia; set `SAFE_ADMIN_ADDRESS` to the deployer to grant roles directly.
 - Keep the CI job name "CI Security & Test Gate": branch protection requires it.
