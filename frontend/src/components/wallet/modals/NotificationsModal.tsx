@@ -13,8 +13,8 @@ interface NotificationsModalProps {
   onClose: () => void;
   pendingIncoming: UnitRecord[];
   loading: boolean;
-  onAcceptTransfer: (unitId: string) => Promise<void>;
-  onRejectTransfer: (unitId: string) => Promise<void>;
+  onAcceptTransfer: (unitId: string) => Promise<unknown>;
+  onRejectTransfer: (unitId: string) => Promise<unknown>;
   onSelectUnitDetail: (unit: UnitRecord) => void;
 }
 

@@ -1,0 +1,73 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "deployedAt": "2026-12-11T06:19:13.325Z",
+  "contracts": {
+    "PharmaTreeV3": {
+      "address": "0x6827E72fa500b682e5954535269F2b85E3A3196F",
+      "deploymentBlock": 12313934,
+      "deploymentTx": "0x2709c4200937747cab1f186779059d160d10d7df9d75941ecba821bbe690dbac"
+    },
+    "PharmaTreeForwarder": {
+      "address": "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c",
+      "deployedByScript": false
+    }
+  },
+  "deployer": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+  "safeAdmin": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+  "defaultAdminOnChain": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+  "defaultAdminDelaySeconds": 259200,
+  "trustedForwarderVerified": true,
+  "actors": {
+    "manufacturer": [
+      "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537"
+    ],
+    "handler": [
+      "0xe88a5608B536BCc9d557823234BacA9a00F2540B"
+    ],
+    "dispenser": [
+      "0xe88a5608B536BCc9d557823234BacA9a00F2540B"
+    ],
+    "qa": [
+      "0x1589df48e9F04926E260Bf813c42dFb4a71893A3"
+    ]
+  },
+  "roleGrantCalldata": [
+    {
+      "roleName": "MANUFACTURER_ROLE",
+      "roleHash": "0xeefb95e842a3287179d933b4460be539a1d5af11aa8b325bb45c5c8dc92de4ed",
+      "account": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
+      "to": "0x6827E72fa500b682e5954535269F2b85E3A3196F",
+      "value": "0",
+      "data": "0x2f2ff15deefb95e842a3287179d933b4460be539a1d5af11aa8b325bb45c5c8dc92de4ed00000000000000000000000065371f0ddfa0ad6e7655243cd2a2567328ea1537",
+      "executedTxHash": "0x45b857ca4f8544fae249848c5a728c32c642c4e21bcc79fc235260fd7f13991b"
+    },
+    {
+      "roleName": "HANDLER_ROLE",
+      "roleHash": "0x8ee6ed50dc250dbccf4d86bd88d4956ab55c7de37d1fed5508924b70da11fe8b",
+      "account": "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
+      "to": "0x6827E72fa500b682e5954535269F2b85E3A3196F",
+      "value": "0",
+      "data": "0x2f2ff15d8ee6ed50dc250dbccf4d86bd88d4956ab55c7de37d1fed5508924b70da11fe8b000000000000000000000000e88a5608b536bcc9d557823234baca9a00f2540b",
+      "executedTxHash": "0xc0c513ffcbb21ed380dce896b9a77b6d17fab116cbf392946e5d3338a7b7a40a"
+    },
+    {
+      "roleName": "DISPENSER_ROLE",
+      "roleHash": "0xc0a3fdeb22f82e6e47cfde896ca67be016ebe09cd3356295369c06431c208532",
+      "account": "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
+      "to": "0x6827E72fa500b682e5954535269F2b85E3A3196F",
+      "value": "0",
+      "data": "0x2f2ff15dc0a3fdeb22f82e6e47cfde896ca67be016ebe09cd3356295369c06431c208532000000000000000000000000e88a5608b536bcc9d557823234baca9a00f2540b",
+      "executedTxHash": "0x3fcaa18184b355dbd5247405f545643a02ef654a59ae1883c19f4bdd9a1e4dc7"
+    },
+    {
+      "roleName": "QA_ROLE",
+      "roleHash": "0xea1e5b735e1f53c084cb4c6d36a3d1c10ad47b94665f4082bd36fa22ad75ec3a",
+      "account": "0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
+      "to": "0x6827E72fa500b682e5954535269F2b85E3A3196F",
+      "value": "0",
+      "data": "0x2f2ff15dea1e5b735e1f53c084cb4c6d36a3d1c10ad47b94665f4082bd36fa22ad75ec3a0000000000000000000000001589df48e9f04926e260bf813c42dfb4a71893a3",
+      "executedTxHash": "0x638364ed7e2a8e86e3bf04df5160b17cb4a2e5d66fb7c723eda59225cdab8e51"
+    }
+  ]
+}

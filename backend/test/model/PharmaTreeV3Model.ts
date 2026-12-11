@@ -348,7 +348,7 @@ export class PharmaTreeV3Model {
   public removeUnits(caller: string, boxId: bigint, unitHashes: string[]): void {
     const c = this.requireOperator(caller);
     const box = this.requireExistingBox(boxId);
-    if (box.status !== BoxStatus.Received) throw new ModelError("InvalidBoxState");
+    if (box.status !== BoxStatus.Received && box.status !== BoxStatus.Sealed) throw new ModelError("InvalidBoxState");
     if (box.owner !== c) throw new ModelError("NotBoxOwner");
     const len = unitHashes.length;
     if (len === 0 || len > MAX_CHUNK_SIZE) throw new ModelError("ChunkSizeInvalid");

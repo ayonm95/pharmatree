@@ -31,6 +31,7 @@ export type UnitRecord = {
 
 export type HistoryEntry = {
   id: string;
+  batchId?: string;
   type: string;
   from?: string;
   to?: string;
@@ -60,4 +61,4 @@ export type UnitActivity = {
   isExpired?: boolean;
 };
 
-export type ViewMode = "overview" | "transfers" | "inventory" | "create" | "admin";
+export type ViewMode = "overview" | "transfers" | "inventory" | "create" | "admin" | "pos" | "qa";

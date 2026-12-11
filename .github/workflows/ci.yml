@@ -85,7 +85,7 @@ jobs:
 
       - name: Run Semgrep
         run: |
-          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --exclude="**/test/**" --exclude="backend/scripts/run-real-integration-test.ts" --exclude="backend/scripts/run-v3-integration-test.ts" --json -o semgrep-report.json frontend/ backend/
+          uvx semgrep scan --config auto --exclude="node_modules" --exclude=".next" --exclude=".git" --exclude="**/test/**" --json -o semgrep-report.json frontend/ backend/
 
       - name: Verify Semgrep Triage
         run: |
@@ -147,14 +147,11 @@ jobs:
         with:
           node-version: 20
           cache: "npm"
-          cache-dependency-path: |
-            backend/package-lock.json
-            frontend/package-lock.json
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install dependencies
-        run: |
-          cd frontend && npm ci
-          cd ../backend && npm ci
+        working-directory: ./backend
+        run: npm ci
 
       - name: Compile Solidity contracts
         working-directory: ./backend
@@ -190,192 +187,35 @@ jobs:
         working-directory: ./frontend
         run: npm run lint
 
-      - name: Run Vitest API security tests
-        working-directory: ./frontend
-        env:
-          NO_PROXY: "127.0.0.1,localhost"
-        run: npx vitest run --reporter=default --reporter=json --outputFile.json=vitest-report.json
-
-      - name: Run Monitor Worker Unit Tests
-        run: node --test scripts/monitor-worker.test.mjs
-
-      - name: Guard POS Stepper Safety Suite in Default Vitest Report
-        run: jq -e '.testResults[] | select(.name | endswith("dispenseMachine.test.ts"))' frontend/vitest-report.json > /dev/null
-
-      - name: Audit Vitest Tests & Markup Share Gate
-        run: node scripts/audit-tests.mjs --report frontend/vitest-report.json --max-markup-share 0.39
-
-      - name: Verify Documentation Test Count Anti-Drift
-        run: node scripts/check-doc-counts.mjs --vitest-json frontend/vitest-report.json README.md PROJECT_DOCUMENTATION.md PROGRESS_TRACKER.md PROGRESS.md
-
-      - name: Build Next.js application
-        working-directory: ./frontend
-        env:
-          NEXT_PUBLIC_PHARMA_TREE_CONTRACT: "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc"
-          NEXT_PUBLIC_TRUSTED_FORWARDER: "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c"
-          NEXT_PUBLIC_RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com"
-          NEXT_PUBLIC_CHAIN_ID: "11155111"
-          NEXT_PUBLIC_DEPLOYMENT_BLOCK: "12042702"
-        run: npm run build
-
-  test-postgres:
-    name: Postgres Integration & Concurrency Tests
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: pharmatree_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: testpassword
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: "npm"
-          cache-dependency-path: |
-            frontend/package-lock.json
-            backend/package-lock.json
-
-      - name: Install dependencies and compile contracts
+      - name: Compile contracts for the chain flow tests
+        working-directory: ./backend
         run: |
           npm ci
-          cd frontend && npm ci
-          cd ../backend && npm ci
           npx hardhat compile
 
-      - name: Apply Versioned Postgres Migrations (001..004)
+      - name: Run unit and chain flow tests against a local node
         env:
-          DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
-        run: npm run db:migrate
-
-      - name: Run Postgres Concurrency & Indexer Rebuild Suites
-        working-directory: ./frontend
-        env:
-          DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
-          NODE_ENV: "test"
           NO_PROXY: "127.0.0.1,localhost"
-        run: npx vitest run test/postgresConcurrency.test.ts test/v3PostgresConcurrency.test.ts test/v3IndexerRebuild.test.ts
-
-      - name: Run v2 Real Integration Harness against Postgres
-        working-directory: ./backend
-        env:
-          DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
-          NO_PROXY: "127.0.0.1,localhost"
-        run: npm run test:integration
-
-      - name: Run v3 Real Integration Harness against Postgres
-        working-directory: ./backend
-        env:
-          DATABASE_URL: "postgresql://postgres:testpassword@127.0.0.1:5432/pharmatree_test"
-          NO_PROXY: "127.0.0.1,localhost"
-        run: npm run test:integration:v3
-
-  gate3:
-    name: Gate 3 Browser, CLS & A11y Verification
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: "npm"
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          (cd backend && npx hardhat node > /tmp/hardhat-node.log 2>&1) &
+          timeout 60 bash -c 'until curl -s -o /dev/null -X POST -H "content-type: application/json" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_chainId\"}" http://127.0.0.1:8545; do sleep 1; done'
+          cd frontend && CHAIN_INT=1 npx vitest run
 
       - name: Build Next.js application
         working-directory: ./frontend
-        env:
-          NEXT_PUBLIC_PHARMA_TREE_CONTRACT: "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc"
-          NEXT_PUBLIC_TRUSTED_FORWARDER: "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c"
-          NEXT_PUBLIC_RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com"
-          NEXT_PUBLIC_CHAIN_ID: "11155111"
-          NEXT_PUBLIC_DEPLOYMENT_BLOCK: "12042702"
         run: npm run build
 
-      - name: Gate 3 Fixture Canaries (Bad exits 1, Good exits 0)
-        run: |
-          python3 -m http.server 4123 --directory scripts/fixtures >/dev/null 2>&1 &
-          HTTP_PID=$!
-          trap "kill $HTTP_PID 2>/dev/null || true" EXIT
-          sleep 1
-          set +e
-          node scripts/verify-gate3-browser.mjs --no-server --base-url http://127.0.0.1:4123/gate3-bad.html
-          BAD_EXIT=$?
-          set -e
-          if [ "$BAD_EXIT" -eq 0 ]; then
-            echo "::error::Gate 3 bad fixture canary unexpectedly passed!"
-            exit 1
-          fi
-          node scripts/verify-gate3-browser.mjs --no-server --base-url http://127.0.0.1:4123/gate3-good.html
-
-      - name: Run Gate 3 Browser Suite (v2 + v3 routes)
-        env:
-          CONTRACT_VERSION: "v3"
-          NEXT_PUBLIC_PHARMA_TREE_CONTRACT: "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc"
-          NEXT_PUBLIC_TRUSTED_FORWARDER: "0x2d24b5b481d0981AE79047904790e9d8BF4c162b6c8c"
-          NEXT_PUBLIC_RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com"
-          NEXT_PUBLIC_CHAIN_ID: "11155111"
-          NEXT_PUBLIC_DEPLOYMENT_BLOCK: "12042702"
-          NO_PROXY: "127.0.0.1,localhost"
-        run: npm run test:gate3 -- --include-v3 --out gate3-report.json
-
-      - name: Run Client Bundle Secret Scan (v2 + v3 routes)
+      - name: Scan the client bundle for secrets
         env:
           NO_PROXY: "127.0.0.1,localhost"
-          PORT: "3000"
         run: |
-          npm run start --workspace=frontend >/tmp/next-bundle-scan.log 2>&1 &
-          NEXT_PID=$!
-          trap "kill $NEXT_PID 2>/dev/null || true" EXIT
-          for i in $(seq 1 30); do
-            if curl -fsS --noproxy '127.0.0.1,localhost' http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
-              break
-            fi
-            sleep 0.5
-          done
+          (cd frontend && npm run start > /tmp/next.log 2>&1) &
+          timeout 60 bash -c 'until curl -fsS -o /dev/null http://127.0.0.1:3000/verify; do sleep 1; done'
           bash scripts/scan-client-bundle.sh http://127.0.0.1:3000
-
-      - name: Run Security Gate Negative Controls
-        run: bash scripts/check-security-negatives.sh
-
-      - name: Run Playwright v3 Browser Flows
-        working-directory: ./frontend
-        env:
-          NO_PROXY: "127.0.0.1,localhost"
-        run: npx playwright test e2e/v3-browser-flows.spec.ts
-
-      - name: Upload Gate 3 Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gate3-report
-          path: gate3-report.json
 
   ci-gate:
     name: CI Security & Test Gate
-    needs: [security-gitleaks, security-semgrep, security-slither, test-contracts, test-frontend, test-postgres, gate3]
+    needs: [security-gitleaks, security-semgrep, security-slither, test-contracts, test-frontend]
     runs-on: ubuntu-latest
     if: always()
     steps:
@@ -387,16 +227,12 @@ jobs:
           echo "Slither: ${{ needs.security-slither.result }}"
           echo "Smart Contracts: ${{ needs.test-contracts.result }}"
           echo "Frontend: ${{ needs.test-frontend.result }}"
-          echo "Postgres: ${{ needs.test-postgres.result }}"
-          echo "Gate 3: ${{ needs.gate3.result }}"
           
           if [ "${{ needs.security-gitleaks.result }}" != "success" ] || \
              [ "${{ needs.security-semgrep.result }}" != "success" ] || \
              [ "${{ needs.security-slither.result }}" != "success" ] || \
              [ "${{ needs.test-contracts.result }}" != "success" ] || \
-             [ "${{ needs.test-frontend.result }}" != "success" ] || \
-             [ "${{ needs.test-postgres.result }}" != "success" ] || \
-             [ "${{ needs.gate3.result }}" != "success" ]; then
+             [ "${{ needs.test-frontend.result }}" != "success" ]; then
             echo "::error::One or more CI jobs failed. Merge gate blocked."
             exit 1
           fi

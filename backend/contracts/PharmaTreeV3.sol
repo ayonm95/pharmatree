@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {Multicall} from "@openzeppelin/contracts/utils/Multicall.sol";
 import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
@@ -12,9 +13,10 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
  * @notice Unit-and-Box pharmaceutical supply chain tracking contract.
  * @dev Implements 1-slot packed unit records, O(1) custody transfer via boxes,
  *      batch-level unit count conservation, 3-day admin timelock, QA recall/quarantine
- *      controls, EIP-712 receiver-signed delivery, and ERC-2771 meta-transactions.
+ *      controls, receiver-confirmed delivery (direct or EIP-712 signed), ERC-2771
+ *      meta-transactions and multicall for one-transaction actions.
  */
-contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 {
+contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712, Multicall {
     bytes32 public constant MANUFACTURER_ROLE = keccak256("MANUFACTURER_ROLE");
     bytes32 public constant HANDLER_ROLE = keccak256("HANDLER_ROLE");
     bytes32 public constant DISPENSER_ROLE = keccak256("DISPENSER_ROLE");
@@ -194,6 +196,7 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
     error InvalidReceiverSignature();
     error UnauthorizedCaller(address caller);
     error ReasonTooLong();
+    error StaleShipment(uint64 expectedNonce, uint64 currentNonce);
 
     constructor(
         address trustedForwarder_,
@@ -263,7 +266,7 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
         bytes32 lotHash,
         uint48 expiry,
         uint32 declaredCount
-    ) external onlyRole(MANUFACTURER_ROLE) returns (uint32 batchId) {
+    ) public onlyRole(MANUFACTURER_ROLE) returns (uint32 batchId) {
         if (gtinHash == bytes32(0) || lotHash == bytes32(0)) revert ZeroHash();
         if (expiry <= block.timestamp) revert InvalidExpiry();
         if (declaredCount == 0) revert InvalidCount();
@@ -282,7 +285,7 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
         emit BatchCreated(batchId, caller, gtinHash, lotHash, expiry, declaredCount);
     }
 
-    function registerUnits(uint32 batchId, bytes32[] calldata unitHashes) external onlyRole(MANUFACTURER_ROLE) {
+    function registerUnits(uint32 batchId, bytes32[] calldata unitHashes) public onlyRole(MANUFACTURER_ROLE) {
         BatchData storage b = _requireExistingBatch(batchId);
         address caller = _msgSender();
         if (caller != b.manufacturer) revert UnauthorizedCaller(caller);
@@ -309,6 +312,17 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
         b.activeCount += added;
 
         emit UnitsRegistered(batchId, caller, unitHashes);
+    }
+
+    /// @notice Create a batch and register all of its units (1 to MAX_CHUNK_SIZE) in one call.
+    function createBatchWithUnits(
+        bytes32 gtinHash,
+        bytes32 lotHash,
+        uint48 expiry,
+        bytes32[] calldata unitHashes
+    ) external returns (uint32 batchId) {
+        batchId = createBatch(gtinHash, lotHash, expiry, uint32(unitHashes.length));
+        registerUnits(batchId, unitHashes);
     }
 
     function closeBatch(uint32 batchId) external {
@@ -395,7 +409,10 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
         address caller = _msgSender();
         _requireOperator(caller);
         BoxData storage box = _requireExistingBox(boxId);
-        if (box.status != BoxStatus.Received) revert InvalidBoxState(boxId, BoxStatus.Received, box.status);
+        // Sealed is allowed so a cancelled shipment can be split instead of being stuck whole.
+        if (box.status != BoxStatus.Received && box.status != BoxStatus.Sealed) {
+            revert InvalidBoxState(boxId, BoxStatus.Received, box.status);
+        }
         if (box.owner != caller) revert NotBoxOwner(boxId, box.owner, caller);
 
         uint256 len = unitHashes.length;
@@ -476,6 +493,7 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
         emit ShipmentCancelled(boxId, caller, restored);
     }
 
+    /// @notice Accept a delivery with the receiver's EIP-712 signature (anyone may submit it).
     function receiveBox(
         uint128 boxId,
         bytes32[] calldata exceptionUnits,
@@ -483,27 +501,14 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
         uint256 deadline,
         bytes calldata sig
     ) external {
-        BoxData storage box = _requireExistingBox(boxId);
-        if (box.status != BoxStatus.Shipped) revert InvalidBoxState(boxId, BoxStatus.Shipped, box.status);
-
-        address receiver = box.intendedReceiver;
-        if (receiver == address(0)) revert InvalidReceiver(address(0));
-        if (!hasRole(MANUFACTURER_ROLE, receiver) && !hasRole(HANDLER_ROLE, receiver)) {
-            revert UnauthorizedCaller(receiver);
-        }
-
-        BatchData storage b = _batches[box.batchId];
-        if (b.recalled) revert BatchIsRecalled(box.batchId);
+        (BoxData storage box, address receiver) = _requireReceivable(boxId, exceptionUnits.length, reason);
         if (block.timestamp > deadline) revert SignatureExpired(deadline, block.timestamp);
-        if (bytes(reason).length > MAX_REASON_BYTES) revert ReasonTooLong();
-        if (exceptionUnits.length > MAX_CHUNK_SIZE) revert ChunkSizeInvalid();
 
-        bytes32 reasonHash = keccak256(bytes(reason));
         uint64 nonce = box.receiveNonce;
         {
             bytes32 exceptionUnitsHash = keccak256(abi.encodePacked(exceptionUnits));
             bytes32 structHash = keccak256(
-                abi.encode(RECEIVE_BOX_TYPEHASH, boxId, exceptionUnitsHash, reasonHash, nonce, deadline)
+                abi.encode(RECEIVE_BOX_TYPEHASH, boxId, exceptionUnitsHash, keccak256(bytes(reason)), nonce, deadline)
             );
             (address recovered, ECDSA.RecoverError err, bytes32 errArg) = ECDSA.tryRecover(
                 _hashTypedDataV4(structHash),
@@ -514,6 +519,52 @@ contract PharmaTreeV3 is AccessControlDefaultAdminRules, ERC2771Context, EIP712 
             }
         }
 
+        _completeReceipt(boxId, box, receiver, exceptionUnits, reason);
+    }
+
+    /// @notice The intended receiver accepts (or reports exceptions) in their own transaction.
+    /// @param expectedNonce boxInfo().receiveNonce the receiver saw. A cancel bumps it, so a
+    ///        shipment changed after the receiver looked at it cannot be accepted by mistake.
+    function confirmReceipt(
+        uint128 boxId,
+        uint64 expectedNonce,
+        bytes32[] calldata exceptionUnits,
+        string calldata reason
+    ) external {
+        (BoxData storage box, address receiver) = _requireReceivable(boxId, exceptionUnits.length, reason);
+        if (_msgSender() != receiver) revert UnauthorizedCaller(_msgSender());
+        if (box.receiveNonce != expectedNonce) revert StaleShipment(expectedNonce, box.receiveNonce);
+
+        _completeReceipt(boxId, box, receiver, exceptionUnits, reason);
+    }
+
+    function _requireReceivable(
+        uint128 boxId,
+        uint256 exceptionCount,
+        string calldata reason
+    ) internal view returns (BoxData storage box, address receiver) {
+        box = _requireExistingBox(boxId);
+        if (box.status != BoxStatus.Shipped) revert InvalidBoxState(boxId, BoxStatus.Shipped, box.status);
+
+        receiver = box.intendedReceiver;
+        if (receiver == address(0)) revert InvalidReceiver(address(0));
+        if (!hasRole(MANUFACTURER_ROLE, receiver) && !hasRole(HANDLER_ROLE, receiver)) {
+            revert UnauthorizedCaller(receiver);
+        }
+        if (_batches[box.batchId].recalled) revert BatchIsRecalled(box.batchId);
+        if (bytes(reason).length > MAX_REASON_BYTES) revert ReasonTooLong();
+        if (exceptionCount > MAX_CHUNK_SIZE) revert ChunkSizeInvalid();
+    }
+
+    function _completeReceipt(
+        uint128 boxId,
+        BoxData storage box,
+        address receiver,
+        bytes32[] calldata exceptionUnits,
+        string calldata reason
+    ) internal {
+        BatchData storage b = _batches[box.batchId];
+        uint64 nonce = box.receiveNonce;
         box.receiveNonce = nonce + 1;
         address preReceiptOwner = box.owner;
 

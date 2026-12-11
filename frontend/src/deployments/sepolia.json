@@ -3,16 +3,16 @@
   "chainId": 11155111,
   "contracts": {
     "PharmaTreeV3": {
-      "address": "0xbdD3260cA27e36A53B418B64a63F9DECE753bC92",
-      "deploymentBlock": 12309978,
-      "deploymentTx": "0xeff14dff6aedc0e96becc32cfff99aacb7dc0d4f191722bee511ae812f47c4c5",
+      "address": "0x6827E72fa500b682e5954535269F2b85E3A3196F",
+      "deploymentBlock": 12313934,
+      "deploymentTx": "0x2709c4200937747cab1f186779059d160d10d7df9d75941ecba821bbe690dbac",
       "status": "active"
     },
     "PharmaTreeV3Previous": {
-      "address": "0xD656ac2d6888fBa8e84b71cDecCE0c72264f5e9B",
-      "deploymentBlock": 12307834,
-      "deploymentTx": "0x455e5a1c2e6b6c0ef263433996cf5903edc474e2454bbc859dca4d8ea9de505b",
-      "status": "superseded-2026-12-10"
+      "address": "0xbdD3260cA27e36A53B418B64a63F9DECE753bC92",
+      "deploymentBlock": 12309978,
+      "deploymentTx": "0xeff14dff6aedc0e96becc32cfff99aacb7dc0d4f191722bee511ae812f47c4c5",
+      "status": "superseded-2026-12-11"
     },
     "PharmaTree": {
       "address": "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc",
@@ -30,8 +30,8 @@
   "qaAuditor": "0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
   "relayer": "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
   "seededUnitsCount": 10,
-  "legacyBareHashMaxUnitId": 14,
   "deployedAt": "2026-11-01T18:13:50.264Z",
   "v3DefaultAdmin": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
-  "v3DeployedAt": "2026-12-10T16:13:09.047Z"
+  "v3DeployedAt": "2026-12-11T06:19:13.325Z",
+  "safeAdmin": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537"
 }

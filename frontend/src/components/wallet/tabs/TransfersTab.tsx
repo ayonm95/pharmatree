@@ -22,9 +22,11 @@ interface TransfersTabProps {
   units: UnitRecord[];
   loading: boolean;
   onInitiateTransfer: (unitId: string, receiver: string, quantity: number) => Promise<boolean | void>;
-  onMarkAsSold: (unitId: string, quantity: number) => Promise<void>;
-  onAcceptTransfer: (unitId: string) => Promise<void>;
-  onRejectTransfer: (unitId: string) => Promise<void>;
+  canSell: boolean;
+  onMarkAsSold: (unitId: string, quantity: number) => Promise<unknown>;
+  onAcceptTransfer: (unitId: string) => Promise<unknown>;
+  onRejectTransfer: (unitId: string) => Promise<unknown>;
+  onCancelTransfer: (unitId: string) => Promise<unknown>;
   onSelectUnitDetail: (unit: UnitRecord) => void;
 }
 
@@ -41,6 +43,8 @@ export function TransfersTab({
   onMarkAsSold,
   onAcceptTransfer,
   onRejectTransfer,
+  onCancelTransfer,
+  canSell,
   onSelectUnitDetail,
 }: TransfersTabProps) {
   const lowerAccount = account.toLowerCase();
@@ -51,7 +55,7 @@ export function TransfersTab({
     // Collect all units that reached a resolved transfer state
     const resolvedUnits = new Set<string>();
     for (const entry of history) {
-      if (entry.type === "TransferCompleted" || entry.type === "TransferRejected" || entry.type === "UnitSold") {
+      if (entry.type === "TransferCompleted" || entry.type === "TransferRejected" || entry.type === "TransferCancelled" || entry.type === "UnitSold") {
         resolvedUnits.add(entry.id);
       }
     }
@@ -81,7 +85,7 @@ export function TransfersTab({
 
       // Manufacturer can inspect activity for their manufactured batches
       if (isManufacturer) {
-        const unit = units.find((u) => u.id === entry.id);
+        const unit = units.find((u) => u.id === (entry.batchId ?? entry.id));
         if (unit && unit.manufacturer.toLowerCase() === lowerAccount) {
           return true;
         }
@@ -132,7 +136,7 @@ export function TransfersTab({
                       <strong style={{ fontSize: "var(--text-base)", color: "var(--color-text-main)" }}>{medName}</strong>
                       <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                         Unit #{unit.displayId}
-                        {unit.parentId !== "0" ? ` (Batch #${unit.rootId})` : ""} · {unit.quantity} tablets
+                        {unit.parentId !== "0" ? ` (Batch #${unit.rootId})` : ""} · {unit.quantity} packs
                       </div>
                     </div>
                     <StatusBadge
@@ -173,9 +177,14 @@ export function TransfersTab({
                         </Button>
                       </>
                     ) : (
-                      <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontStyle: "italic" }}>
-                        Waiting for recipient to accept
-                      </span>
+                      <>
+                        <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontStyle: "italic", alignSelf: "center" }}>
+                          Waiting for recipient to accept
+                        </span>
+                        <Button variant="outline" size="sm" loading={loading} disabled={!canTransact} onClick={() => void onCancelTransfer(unit.id)}>
+                          Cancel
+                        </Button>
+                      </>
                     )}
                     <Button
                       variant="ghost"
@@ -198,6 +207,7 @@ export function TransfersTab({
         account={account}
         history={history}
         availableStockUnits={availableStockUnits}
+        canSell={canSell}
         canTransact={canTransact}
         loading={loading}
         onInitiateTransfer={onInitiateTransfer}
@@ -228,7 +238,7 @@ export function TransfersTab({
             }}
           >
             {visibleHistory.map((entry) => {
-              const unit = units.find((u) => u.id === entry.id);
+              const unit = units.find((u) => u.id === entry.id) ?? units.find((u) => u.id === entry.batchId);
               const medName = unit ? (unit.metadata || "").split(",")[0] : `Unit ${entry.id}`;
               const isRejection = entry.type === "TransferRejected";
               const isInitiator = Boolean(entry.from && entry.from.toLowerCase() === lowerAccount);
@@ -275,7 +285,7 @@ export function TransfersTab({
 
               return (
                 <div
-                  key={`${entry.id}-${entry.txHash}-${entry.timestamp}`}
+                  key={`${entry.id}-${entry.type}-${entry.txHash}`}
                   onClick={() => unit && onSelectUnitDetail(unit)}
                   style={{
                     border: "1px solid var(--color-border-default)",
@@ -297,9 +307,9 @@ export function TransfersTab({
                   </div>
 
                   <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "flex", flexDirection: "column", gap: "2px" }}>
-                    <div><strong>Unit:</strong> #{unit?.displayId || entry.id}</div>
-                    {(entry.quantity || unit?.quantity) && (
-                      <div><strong>Quantity:</strong> {entry.quantity || unit?.quantity} tablets</div>
+                    <div><strong>Unit:</strong> #{entry.id}</div>
+                    {entry.quantity && (
+                      <div><strong>Quantity:</strong> {entry.quantity} packs</div>
                     )}
                     <div><strong>Date:</strong> {formatDate(entry.timestamp)}</div>
                     {entry.from && <div><strong>From:</strong> <CopyableHash hash={entry.from} /></div>}

@@ -10,7 +10,7 @@ export no_proxy="${no_proxy:-127.0.0.1,localhost}"
 
 BASE="${1:-https://pharmatree.vercel.app}"
 BASE="${BASE%/}"
-ROUTES="${ROUTES:-/ /verify /pos /inventory /create /admin /transfers /pack /ship /receive /box/0xdeadbeef}"
+ROUTES="${ROUTES:-/ /verify /pos /inventory /create /admin /transfers /qa}"
 FORBIDDEN="${FORBIDDEN:-LEGACY_BARE_HASH|SEAL_SECRET|SEAL_PEPPER|SIGNER_ENCRYPTION_KEY|RELAYER_PRIVATE_KEY|READY_TOKEN|CLIENT_IP_SECRET|UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN|DATABASE_URL|POSTGRES_URL|BEGIN (RSA |EC )?PRIVATE KEY}"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

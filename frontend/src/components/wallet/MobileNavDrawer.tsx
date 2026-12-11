@@ -9,9 +9,7 @@ import {
   ShieldCheck,
   ArrowLeftRight,
   Package,
-  PackageCheck,
-  Truck,
-  ClipboardCheck,
+  ShieldQuestion,
   Scan,
 } from "lucide-react";
 
@@ -57,10 +55,8 @@ export function MobileNavDrawer({
     { key: "admin", label: "Admin", href: "/admin", icon: ShieldCheck },
     { key: "transfers", label: "Transfers", href: "/transfers", icon: ArrowLeftRight },
     { key: "inventory", label: "Inventory", href: "/inventory", icon: Package },
-    { key: "pack", label: "Pack Boxes", href: "/pack", icon: PackageCheck },
-    { key: "ship", label: "Ship Boxes", href: "/ship", icon: Truck },
-    { key: "receive", label: "Receive Boxes", href: "/receive", icon: ClipboardCheck },
-    { key: "pos", label: "POS Scanner", href: "/pos", icon: Scan },
+    { key: "pos", label: "Sell", href: "/pos", icon: Scan },
+    { key: "verify", label: "Verify a pack", href: "/verify", icon: ShieldQuestion },
     ...(showQaLink || activeMode === "qa"
       ? [{ key: "qa", label: "QA", href: "/qa", icon: ShieldCheck }]
       : []),

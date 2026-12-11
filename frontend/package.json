@@ -9,34 +9,21 @@
     "build": "next build",
     "start": "next start -p 3000 -H 0.0.0.0",
     "lint": "eslint",
-    "test": "vitest run",
-    "test:stepper": "RUN_STEPPER_TESTS=true vitest run test/dispenseMachine.test.ts",
-    "test:oracle": "RUN_ORACLE_TESTS=true vitest run test/adversarialSepoliaOracleChallenger2.test.ts"
+    "test": "vitest run"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.0",
-    "@upstash/ratelimit": "^2.2.0",
-    "@upstash/redis": "^1.40.0",
-    "bwip-js": "^4.11.4",
     "ethers": "^6.17.0",
-    "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.56.0",
     "next": "^16.4.6",
-    "pg": "^8.23.1",
-    "pinata": "^2.5.6",
     "qrcode": "^1.5.4",
     "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "zod": "^4.6.7"
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "@types/bwip-js": "^3.2.3",
     "@types/node": "^20",
-    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@types/ws": "^8.18.2",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
     "typescript": "^5",
