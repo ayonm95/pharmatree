@@ -31,7 +31,7 @@ Owner decision, 2026-12-11. `PharmaTreeV3` is changed and redeployed:
 
 1. Inherit OpenZeppelin `Multicall`, so several steps go in one transaction.
 2. Add `createBatchWithUnits`, so create is one call with no batch-id guessing.
-3. `receiveBox` with an empty signature is allowed when the receiver sends it.
+3. Add `confirmReceipt(boxId, expectedNonce, exceptions, reason)`: the receiver accepts or rejects in their own transaction, no signature. The nonce stops a changed shipment being accepted by mistake. `receiveBox` (signed) stays.
 4. `removeUnits` also works on the owner's sealed box, so a cancelled send can be split or sold.
 
 | Action | Confirmations |
