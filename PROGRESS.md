@@ -1,7 +1,8 @@
 # Progress
 
 ## Now
-- Wallet-only v3 app: PR #37 to `pharmatree/main`, owner approved merge; owner checks the Vercel deployment.
+- Wallet-only v3 app is live: PR #37 merged as `27367bd`, production deployment ready at pharmatree.vercel.app.
+- Local branch `chore/post-merge-notes` (mutation-script fix, this note) is not pushed.
 - New contract on Sepolia `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934), verified, roles granted, live walkthrough passed.
 - `report/`, remote `origin` (ayonm95/Pharma) and Vercel env vars are left as they are (owner, 2026-12-11).
 
@@ -29,6 +30,8 @@
 
 ## Log
 ### Recent
+- 2026-12-11 · claude · main · 27367bd
+  What: merged PR #37 and deployed to production; retargeted mutation proof (local) | Files: PROGRESS.md, backend/scripts | Verified: 8/8 PR checks, live pages 200, /pack redirects, new address in live bundle, 10/10 mutations. Not verified: MetaMask actions on the live site, QA on Sepolia.
 - 2026-12-11 · claude · feat/v3-wallet-only · deploy commit
   What: redeployed v3 to Sepolia, granted roles, updated manifests (owner approved) | Files: deployments, evidence | Verified: Etherscan source; live create/send/accept/sell/reject/cancel receipts. Not run live: QA release, recall.
 - 2026-12-11 · claude · feat/v3-wallet-only · a62e1a7 and later
