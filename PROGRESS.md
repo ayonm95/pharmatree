@@ -2,6 +2,7 @@
 # Progress Tracker — PharmaTree Monorepo
 
 > **v3 operations audit (2026-12-11, claude, no code changes)**: v2 dashboard actions call v2 functions on the v3 contract (create, transfer, accept, sell, roles all fail); v2 units no longer verify in production; v3 has no batch/unit creation screen; relayed gas limits are too low for bulk calls. Findings and fix order: [docs/V3_OPERATIONS_AUDIT_2026-12-11.md](docs/V3_OPERATIONS_AUDIT_2026-12-11.md). Fixes not started.
+> **Decision (2026-12-11, owner)**: wallet-only v3 with v2-style actions; drop tenant keys, sandbox, GS1 and all server keys. Plan, testing and verification: [docs/V3_SIMPLIFICATION_PLAN.md](docs/V3_SIMPLIFICATION_PLAN.md).
 
 > **PharmaTree v3 final status (2026-12-10)**
 > - Merged to `ayonm95/pharmatree` `main` as squash commit `49af8b8` (PR #31, "PharmaTree v3 unit-and-box redesign").
