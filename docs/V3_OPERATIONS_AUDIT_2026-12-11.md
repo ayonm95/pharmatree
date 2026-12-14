@@ -1,6 +1,6 @@
 # PharmaTree v3 operations audit (2026-12-11)
 
-> **Owner decision, same day:** start fresh on v3, keep v2-style actions, and remove tenant keys, sandbox mode, GS1 identifiers and every other extra key. The fixes and order below are replaced by [V3_SIMPLIFICATION_PLAN.md](V3_SIMPLIFICATION_PLAN.md). The findings stand.
+> **Owner decision, same day:** start fresh on v3, keep v2-style actions, and remove tenant keys, sandbox mode, GS1 identifiers and every other extra key. The findings stand.
 
 Scope: every create, transfer, receive, sale, seal, role and verify path, checked against the live deployment (`39db6aa`, https://pharmatree.vercel.app) and PharmaTreeV3 `0xbdD3260cA27e36A53B418B64a63F9DECE753bC92` on Sepolia. No application code was changed.
 
