@@ -87,4 +87,4 @@ cd backend && npx hardhat compile && HARDHAT_NETWORK=sepolia npm run deploy:v3
 | `frontend/src/components/wallet/` | Screens |
 | `deployments/` | Contract addresses |
 
-More: [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md), [SECURITY.md](SECURITY.md), [docs/V3_SIMPLIFICATION_PLAN.md](docs/V3_SIMPLIFICATION_PLAN.md).
+More: [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md), [SECURITY.md](SECURITY.md).
