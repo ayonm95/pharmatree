@@ -30,7 +30,7 @@
 
 ## App data flow
 
-`lib/chain/load.ts` reads all contract events from the deployment block (1,000 blocks per request so free public RPCs accept it, 8 requests in parallel, starting at the last endpoint that answered; settled events are cached in `localStorage`, so later loads read only new blocks). `ledger.ts` replays them into batches, packs, boxes, roles and history. `rows.ts` groups packs into the quantity rows the screens show: batch `3`, shipment `3-T1`, holder stock `3-H1a2b`, sold `3-S1a2b`, on hold `3-Q1a2b`. `plan.ts` turns a row and a quantity into calls. Before opening the wallet, `useWalletActions` simulates the call so a refusal is shown in plain words.
+`lib/chain/load.ts` reads all contract events from the deployment block (1,000 blocks per request so free public RPCs accept it, 8 requests in parallel, starting at the last endpoint that answered; settled events are cached in `localStorage`, so later loads read only new blocks; each Vercel build also ships `public/ledger-snapshot.json` from `scripts/build-ledger-snapshot.mjs`, so a first visit reads only blocks after the deploy). `ledger.ts` replays them into batches, packs, boxes, roles and history. `rows.ts` groups packs into the quantity rows the screens show: batch `3`, shipment `3-T1`, holder stock `3-H1a2b`, sold `3-S1a2b`, on hold `3-Q1a2b`. `plan.ts` turns a row and a quantity into calls. Before opening the wallet, `useWalletActions` simulates the call so a refusal is shown in plain words.
 
 ## Limits
 

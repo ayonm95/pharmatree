@@ -10,7 +10,7 @@ const CHUNK = 1_000;
 const PARALLEL = 8;
 /** Blocks recent enough to be replaced by a reorg are read again each time. */
 const UNSETTLED = 12;
-/** Settled events are kept in the browser so a second scan only reads new blocks. */
+/** Settled events are kept in the browser so a second scan only reads new blocks. A snapshot shipped with the deploy covers the first scan. */
 const STORAGE_KEY = `pharmatree:ledger:v1:${CONTRACT_ADDRESS.toLowerCase()}:${DEPLOYMENT_BLOCK}`;
 
 type Settled = { events: ChainEvent[]; nextBlock: number };
@@ -44,19 +44,51 @@ const fromJson = (_: string, v: unknown) =>
     ? BigInt((v as { $big: string }).$big)
     : v;
 
-function restore(): void {
+type Snapshot = {
+  address: string;
+  deploymentBlock: number;
+  nextBlock: number;
+  logs: { blockNumber: number; index: number; transactionHash: string; topics: string[]; data: string }[];
+  times: [number, number][];
+};
+
+/** Logs baked into the deploy by scripts/build-ledger-snapshot.mjs; absent in tests and local dev. */
+async function fetchSnapshot(): Promise<Snapshot | null> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return null;
+  try {
+    const res = await fetch("/ledger-snapshot.json", { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return null;
+    const snap = (await res.json()) as Snapshot;
+    const matches = snap.address === CONTRACT_ADDRESS.toLowerCase() && snap.deploymentBlock === DEPLOYMENT_BLOCK;
+    return matches && Array.isArray(snap.logs) ? snap : null;
+  } catch {
+    return null;
+  }
+}
+
+async function restore(): Promise<void> {
   if (restored) return;
   restored = true;
   const raw = storage()?.getItem(STORAGE_KEY);
-  if (!raw) return;
-  try {
-    const saved = JSON.parse(raw, fromJson) as { settled: Settled; times: [number, number][] };
-    if (Array.isArray(saved.settled?.events) && saved.settled.nextBlock > DEPLOYMENT_BLOCK) {
-      settled = saved.settled;
-      for (const [block, time] of saved.times ?? []) blockTimes.set(block, time);
+  if (raw) {
+    try {
+      const saved = JSON.parse(raw, fromJson) as { settled: Settled; times: [number, number][] };
+      if (Array.isArray(saved.settled?.events) && saved.settled.nextBlock > DEPLOYMENT_BLOCK) {
+        settled = saved.settled;
+        for (const [block, time] of saved.times ?? []) blockTimes.set(block, time);
+      }
+    } catch {
+      storage()?.removeItem(STORAGE_KEY);
     }
-  } catch {
-    storage()?.removeItem(STORAGE_KEY);
+  }
+  const snap = await fetchSnapshot();
+  if (snap && snap.nextBlock > settled.nextBlock) {
+    try {
+      settled = { events: toEvents(snap.logs as unknown as ethers.Log[]), nextBlock: snap.nextBlock };
+      for (const [block, time] of snap.times) blockTimes.set(block, time);
+    } catch {
+      // unreadable snapshot (for example an ABI change): read from the chain instead
+    }
   }
 }
 
@@ -146,7 +178,7 @@ async function fillBlockTimes(provider: ethers.Provider, events: ChainEvent[]): 
 
 /** @param minBlock wait for the RPC to reach this block (the one holding your transaction). */
 export async function loadLedger(provider: ethers.Provider, minBlock = 0): Promise<Ledger> {
-  restore();
+  await restore();
   let latest = await provider.getBlockNumber();
   for (let attempt = 0; latest < minBlock && attempt < 20; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));

@@ -1,5 +1,7 @@
 # PharmaTree Project Progress Tracker & Verification Master
 
+> **2026-12-15 · perf/ledger-snapshot**: each Vercel build writes `public/ledger-snapshot.json` (contract logs and block times up to the build's settled block, `frontend/scripts/build-ledger-snapshot.mjs`). The app loads it first, so a first scan reads only blocks newer than the deploy: 1 log call instead of 31, 0.24 s instead of 1.5 s from a server. Ledger from snapshot matches a full read. No snapshot (tests, local dev, RPC down at build) falls back to the full read.
+
 > **2026-12-15 · perf/faster-chain-reads**: event reads now start at the last RPC that answered, run 8 chunks in parallel, and keep settled events in `localStorage` so a second scan only reads new blocks. Measured on the live contract from a server: full load 3.4 s → 0.8 s; repeat load 0.06-0.08 s.
 
 > **2026-12-15 · fix/verify-rpc-log-reads (PR #39)**: production `/verify` and Overview showed "Could not read the blockchain" because public Sepolia RPCs reject 40,000-block `eth_getLogs` ranges (publicnode pruned history, Tenderly 1,400-block cap). Events are now read in 1,000-block chunks with a per-endpoint fallback. Verified: full ledger for `0x6827…196F` (2 batches, 4 boxes, 106 packs) loads from public RPCs. Public demo URL: https://pharmatree.vercel.app (deployment-specific URLs need Vercel login).

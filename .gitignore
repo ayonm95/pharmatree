@@ -80,3 +80,6 @@ frontend/playwright/.cache/
 report/
 backend/deployments/*-units.json
 deployments/*-units.json
+
+# Generated at build time (scripts/build-ledger-snapshot.mjs)
+frontend/public/ledger-snapshot.json
