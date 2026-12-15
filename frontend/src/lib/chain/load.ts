@@ -18,7 +18,7 @@ type Settled = { events: ChainEvent[]; nextBlock: number };
 let settled: Settled = { events: [], nextBlock: DEPLOYMENT_BLOCK };
 const blockTimes = new Map<number, number>();
 let restored = false;
-/** Index of the last endpoint that answered a log read; tried first next time. */
+/** Last candidate that answered a log read (0 = the provider passed in); tried first next time. */
 let goodEndpoint = 0;
 
 export function resetLedgerCache(): void {
@@ -72,22 +72,23 @@ function persist(): void {
 }
 
 /**
- * Tries the endpoint that worked last, then the others, then the given provider.
- * One pruned or range-capped node then costs one failed call, not one per chunk.
+ * Tries the endpoint that worked last first: the given provider (index 0), then each configured RPC.
+ * A pruned or range-capped node then costs one failed call, not one per chunk.
  */
 async function getLogs(provider: ethers.Provider, filter: ethers.Filter): Promise<ethers.Log[]> {
-  const endpoints = getLogProviders();
-  for (let i = 0; i < endpoints.length; i++) {
-    const index = (goodEndpoint + i) % endpoints.length;
+  const candidates: ethers.Provider[] = [provider, ...getLogProviders()];
+  let firstError: unknown;
+  for (let i = 0; i < candidates.length; i++) {
+    const index = (goodEndpoint + i) % candidates.length;
     try {
-      const logs = await endpoints[index].getLogs(filter);
+      const logs = await candidates[index].getLogs(filter);
       goodEndpoint = index;
       return logs;
-    } catch {
-      // try the next endpoint
+    } catch (error) {
+      firstError ??= error;
     }
   }
-  return provider.getLogs(filter);
+  throw firstError;
 }
 
 function toEvents(logs: ethers.Log[]): ChainEvent[] {
