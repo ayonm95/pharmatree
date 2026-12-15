@@ -1,5 +1,7 @@
 # PharmaTree Project Progress Tracker & Verification Master
 
+> **2026-12-15 · fix/ledger-read-retry**: `loadLedger` retries a failed read twice (0.7 s, 1.4 s) before showing "Could not read the blockchain". Live after #41: cold phone scans 0.9-1.5 s on fast networks and about 3 s on slow 4G; 10 phones at once all Genuine in 2 s; 0 of 20 repeated cold scans failed.
+
 > **2026-12-15 · perf/ledger-snapshot**: each Vercel build writes `public/ledger-snapshot.json` (contract logs and block times up to the build's settled block, `frontend/scripts/build-ledger-snapshot.mjs`). The app loads it first, so a first scan reads only blocks newer than the deploy: 1 log call instead of 31, 0.24 s instead of 1.5 s from a server. Ledger from snapshot matches a full read. No snapshot (tests, local dev, RPC down at build) falls back to the full read.
 
 > **2026-12-15 · perf/faster-chain-reads**: event reads now start at the last RPC that answered, run 8 chunks in parallel, and keep settled events in `localStorage` so a second scan only reads new blocks. Measured on the live contract from a server: full load 3.4 s → 0.8 s; repeat load 0.06-0.08 s.
