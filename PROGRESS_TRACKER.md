@@ -1,5 +1,7 @@
 # PharmaTree Project Progress Tracker & Verification Master
 
+> **2026-12-15 · fix/verify-rpc-log-reads (PR #39)**: production `/verify` and Overview showed "Could not read the blockchain" because public Sepolia RPCs reject 40,000-block `eth_getLogs` ranges (publicnode pruned history, Tenderly 1,400-block cap). Events are now read in 1,000-block chunks with a per-endpoint fallback. Verified: full ledger for `0x6827…196F` (2 batches, 4 boxes, 106 packs) loads from public RPCs. Public demo URL: https://pharmatree.vercel.app (deployment-specific URLs need Vercel login).
+
 > **2026-12-14 · docs/remove-v3-simplification-plan · `85990cb`**: removed the obsolete v3 simplification plan and its references. Next: open the pull request against `main`.
 
 > **Wallet-only v3 (2026-12-11, claude, branch `feat/v3-wallet-only`, not pushed)**: server, database, tenant keys, seals, GS1 and sandbox removed; create, send, accept, reject, cancel, sell and roles are one wallet transaction each. Contract adds `multicall`, `createBatchWithUnits`, `confirmReceipt`, split of sealed boxes (19,781 bytes). Verified: 110 Hardhat, 30 Vitest (6 against a local node), lint, build, Slither triage, full click-through in the browser on a local chain. Redeployed to Sepolia as `0x6827E72fa500b682e5954535269F2b85E3A3196F` (verified; live walkthrough in `evidence/v3-showcase-2026-12-11.md`). Not yet: push. Sections below describe the system before this change.
