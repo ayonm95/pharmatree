@@ -2,8 +2,10 @@
 import { ethers } from "ethers";
 import { CONTRACT_ADDRESS, DEPLOYMENT_BLOCK, iface } from "./config";
 import { buildLedger, type ChainEvent, type Ledger } from "./ledger";
+import { getLogProviders } from "@/lib/rpc";
 
-const CHUNK = 40_000;
+// Free public Sepolia RPCs cap eth_getLogs ranges (Tenderly: 1,400 blocks), so read in small chunks.
+const CHUNK = 1_000;
 /** Blocks recent enough to be replaced by a reorg are read again each time. */
 const UNSETTLED = 12;
 
@@ -15,10 +17,26 @@ export function resetLedgerCache(): void {
   blockTimes.clear();
 }
 
+/** Tries the given provider, then each public endpoint, so one pruned or capped node cannot break reads. */
+async function getLogs(provider: ethers.Provider, filter: ethers.Filter): Promise<ethers.Log[]> {
+  try {
+    return await provider.getLogs(filter);
+  } catch (first) {
+    for (const fallback of getLogProviders()) {
+      try {
+        return await fallback.getLogs(filter);
+      } catch {
+        // try the next endpoint
+      }
+    }
+    throw first;
+  }
+}
+
 async function readEvents(provider: ethers.Provider, from: number, to: number): Promise<ChainEvent[]> {
   const events: ChainEvent[] = [];
   for (let start = from; start <= to; start += CHUNK) {
-    const logs = await provider.getLogs({
+    const logs = await getLogs(provider, {
       address: CONTRACT_ADDRESS,
       fromBlock: start,
       toBlock: Math.min(to, start + CHUNK - 1),

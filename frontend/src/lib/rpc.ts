@@ -111,5 +111,21 @@ export function getFallbackProvider(): ethers.FallbackProvider {
 
 export const getReadonlyProvider = getFallbackProvider;
 
+let cachedLogProviders: ethers.JsonRpcProvider[] | null = null;
+
+/**
+ * One plain provider per endpoint, tried in order for event reads.
+ * FallbackProvider returns the first endpoint's error for eth_getLogs (for example a
+ * public node that has pruned old logs), so log reads walk the list themselves.
+ */
+export function getLogProviders(): ethers.JsonRpcProvider[] {
+  if (cachedLogProviders) return cachedLogProviders;
+  const network = getNetworkConfig();
+  cachedLogProviders = getRpcEndpoints().map(
+    (url) => new ethers.JsonRpcProvider(url, network, { staticNetwork: true, batchMaxCount: 1 })
+  );
+  return cachedLogProviders;
+}
+
 export const readonlyProvider = getFallbackProvider();
 
