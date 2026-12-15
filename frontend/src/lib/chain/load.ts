@@ -18,7 +18,7 @@ type Settled = { events: ChainEvent[]; nextBlock: number };
 let settled: Settled = { events: [], nextBlock: DEPLOYMENT_BLOCK };
 const blockTimes = new Map<number, number>();
 let restored = false;
-/** Last candidate that answered a log read (0 = the provider passed in); tried first next time. */
+/** Last candidate that answered a log read; tried first next time. */
 let goodEndpoint = 0;
 
 export function resetLedgerCache(): void {
@@ -72,11 +72,15 @@ function persist(): void {
 }
 
 /**
- * Tries the endpoint that worked last first: the given provider (index 0), then each configured RPC.
+ * Tries the endpoint that worked last first. Candidates are the given provider, then each configured RPC.
  * A pruned or range-capped node then costs one failed call, not one per chunk.
+ * The shared FallbackProvider is skipped: it returns the first endpoint's error for eth_getLogs
+ * and leaves rejected background requests when called in parallel.
  */
 async function getLogs(provider: ethers.Provider, filter: ethers.Filter): Promise<ethers.Log[]> {
-  const candidates: ethers.Provider[] = [provider, ...getLogProviders()];
+  const endpoints = getLogProviders();
+  const candidates: ethers.Provider[] =
+    provider instanceof ethers.FallbackProvider && endpoints.length ? endpoints : [provider, ...endpoints];
   let firstError: unknown;
   for (let i = 0; i < candidates.length; i++) {
     const index = (goodEndpoint + i) % candidates.length;
