@@ -6,67 +6,137 @@ import { getLogProviders } from "@/lib/rpc";
 
 // Free public Sepolia RPCs cap eth_getLogs ranges (Tenderly: 1,400 blocks), so read in small chunks.
 const CHUNK = 1_000;
+/** Chunks read at the same time. */
+const PARALLEL = 8;
 /** Blocks recent enough to be replaced by a reorg are read again each time. */
 const UNSETTLED = 12;
+/** Settled events are kept in the browser so a second scan only reads new blocks. */
+const STORAGE_KEY = `pharmatree:ledger:v1:${CONTRACT_ADDRESS.toLowerCase()}:${DEPLOYMENT_BLOCK}`;
 
-let settled: { events: ChainEvent[]; nextBlock: number } = { events: [], nextBlock: DEPLOYMENT_BLOCK };
+type Settled = { events: ChainEvent[]; nextBlock: number };
+
+let settled: Settled = { events: [], nextBlock: DEPLOYMENT_BLOCK };
 const blockTimes = new Map<number, number>();
+let restored = false;
+/** Last candidate that answered a log read; tried first next time. */
+let goodEndpoint = 0;
 
 export function resetLedgerCache(): void {
   settled = { events: [], nextBlock: DEPLOYMENT_BLOCK };
   blockTimes.clear();
+  restored = true;
+  goodEndpoint = 0;
+  storage()?.removeItem(STORAGE_KEY);
 }
 
-/** Tries the given provider, then each public endpoint, so one pruned or capped node cannot break reads. */
-async function getLogs(provider: ethers.Provider, filter: ethers.Filter): Promise<ethers.Log[]> {
+function storage(): Storage | null {
   try {
-    return await provider.getLogs(filter);
-  } catch (first) {
-    for (const fallback of getLogProviders()) {
-      try {
-        return await fallback.getLogs(filter);
-      } catch {
-        // try the next endpoint
-      }
-    }
-    throw first;
+    return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null;
   }
 }
 
-async function readEvents(provider: ethers.Provider, from: number, to: number): Promise<ChainEvent[]> {
-  const events: ChainEvent[] = [];
-  for (let start = from; start <= to; start += CHUNK) {
-    const logs = await getLogs(provider, {
-      address: CONTRACT_ADDRESS,
-      fromBlock: start,
-      toBlock: Math.min(to, start + CHUNK - 1),
-    });
-    for (const raw of logs) {
-      const parsed = iface.parseLog(raw);
-      if (!parsed) continue;
-      events.push({
-        name: parsed.name,
-        args: parsed.args.toObject(),
-        block: raw.blockNumber,
-        logIndex: raw.index,
-        txHash: raw.transactionHash,
-      });
+// bigint is not JSON; tag it so it round-trips.
+const toJson = (_: string, v: unknown) => (typeof v === "bigint" ? { $big: v.toString() } : v);
+const fromJson = (_: string, v: unknown) =>
+  v && typeof v === "object" && "$big" in v && typeof (v as { $big: unknown }).$big === "string"
+    ? BigInt((v as { $big: string }).$big)
+    : v;
+
+function restore(): void {
+  if (restored) return;
+  restored = true;
+  const raw = storage()?.getItem(STORAGE_KEY);
+  if (!raw) return;
+  try {
+    const saved = JSON.parse(raw, fromJson) as { settled: Settled; times: [number, number][] };
+    if (Array.isArray(saved.settled?.events) && saved.settled.nextBlock > DEPLOYMENT_BLOCK) {
+      settled = saved.settled;
+      for (const [block, time] of saved.times ?? []) blockTimes.set(block, time);
+    }
+  } catch {
+    storage()?.removeItem(STORAGE_KEY);
+  }
+}
+
+function persist(): void {
+  const store = storage();
+  if (!store) return;
+  const times = settled.events.map((e) => [e.block, blockTimes.get(e.block)] as const).filter(([, t]) => t !== undefined);
+  try {
+    store.setItem(STORAGE_KEY, JSON.stringify({ settled, times }, toJson));
+  } catch {
+    // storage full or blocked: reads still work, just without the cache
+  }
+}
+
+/**
+ * Tries the endpoint that worked last first. Candidates are the given provider, then each configured RPC.
+ * A pruned or range-capped node then costs one failed call, not one per chunk.
+ * The shared FallbackProvider is skipped: it returns the first endpoint's error for eth_getLogs
+ * and leaves rejected background requests when called in parallel.
+ */
+async function getLogs(provider: ethers.Provider, filter: ethers.Filter): Promise<ethers.Log[]> {
+  const endpoints = getLogProviders();
+  const candidates: ethers.Provider[] =
+    provider instanceof ethers.FallbackProvider && endpoints.length ? endpoints : [provider, ...endpoints];
+  let firstError: unknown;
+  for (let i = 0; i < candidates.length; i++) {
+    const index = (goodEndpoint + i) % candidates.length;
+    try {
+      const logs = await candidates[index].getLogs(filter);
+      goodEndpoint = index;
+      return logs;
+    } catch (error) {
+      firstError ??= error;
     }
   }
-  // Event arrays come back as ethers Result objects; make them plain arrays.
-  for (const ev of events) {
-    for (const [key, value] of Object.entries(ev.args)) {
-      if (Array.isArray(value)) ev.args[key] = [...value];
+  throw firstError;
+}
+
+function toEvents(logs: ethers.Log[]): ChainEvent[] {
+  const events: ChainEvent[] = [];
+  for (const raw of logs) {
+    const parsed = iface.parseLog(raw);
+    if (!parsed) continue;
+    const args = parsed.args.toObject();
+    // Event arrays come back as ethers Result objects; make them plain arrays.
+    for (const [key, value] of Object.entries(args)) {
+      if (Array.isArray(value)) args[key] = [...value];
     }
+    events.push({ name: parsed.name, args, block: raw.blockNumber, logIndex: raw.index, txHash: raw.transactionHash });
   }
   return events;
 }
 
+async function readEvents(provider: ethers.Provider, from: number, to: number): Promise<ChainEvent[]> {
+  const ranges: [number, number][] = [];
+  for (let start = from; start <= to; start += CHUNK) ranges.push([start, Math.min(to, start + CHUNK - 1)]);
+  const results: ChainEvent[][] = new Array(ranges.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < ranges.length) {
+      const i = next++;
+      const [fromBlock, toBlock] = ranges[i];
+      results[i] = toEvents(await getLogs(provider, { address: CONTRACT_ADDRESS, fromBlock, toBlock }));
+    }
+  };
+  // The first chunk finds a working endpoint; the rest then go in parallel.
+  if (ranges.length) {
+    const [fromBlock, toBlock] = ranges[0];
+    results[0] = toEvents(await getLogs(provider, { address: CONTRACT_ADDRESS, fromBlock, toBlock }));
+    next = 1;
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, ranges.length - 1) }, worker));
+  }
+  return results.flat().sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+}
+
 async function fillBlockTimes(provider: ethers.Provider, events: ChainEvent[]): Promise<void> {
   const missing = [...new Set(events.map((e) => e.block))].filter((b) => !blockTimes.has(b));
-  for (let i = 0; i < missing.length; i += 6) {
+  for (let i = 0; i < missing.length; i += PARALLEL) {
     await Promise.all(
-      missing.slice(i, i + 6).map(async (number) => {
+      missing.slice(i, i + PARALLEL).map(async (number) => {
         const block = await provider.getBlock(number).catch(() => null);
         if (block) blockTimes.set(number, block.timestamp);
       })
@@ -76,6 +146,7 @@ async function fillBlockTimes(provider: ethers.Provider, events: ChainEvent[]): 
 
 /** @param minBlock wait for the RPC to reach this block (the one holding your transaction). */
 export async function loadLedger(provider: ethers.Provider, minBlock = 0): Promise<Ledger> {
+  restore();
   let latest = await provider.getBlockNumber();
   for (let attempt = 0; latest < minBlock && attempt < 20; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -85,10 +156,11 @@ export async function loadLedger(provider: ethers.Provider, minBlock = 0): Promi
 
   const fresh = await readEvents(provider, settled.nextBlock, latest);
   const all = [...settled.events, ...fresh];
+  await fillBlockTimes(provider, all);
   const settledUpTo = latest - UNSETTLED;
   if (settledUpTo >= settled.nextBlock) {
     settled = { events: all.filter((e) => e.block <= settledUpTo), nextBlock: settledUpTo + 1 };
+    persist();
   }
-  await fillBlockTimes(provider, all);
   return buildLedger(all, blockTimes);
 }

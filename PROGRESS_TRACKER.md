@@ -1,5 +1,7 @@
 # PharmaTree Project Progress Tracker & Verification Master
 
+> **2026-12-15 · perf/faster-chain-reads**: event reads now start at the last RPC that answered, run 8 chunks in parallel, and keep settled events in `localStorage` so a second scan only reads new blocks. Measured on the live contract from a server: full load 3.4 s → 0.8 s; repeat load 0.06-0.08 s.
+
 > **2026-12-15 · fix/verify-rpc-log-reads (PR #39)**: production `/verify` and Overview showed "Could not read the blockchain" because public Sepolia RPCs reject 40,000-block `eth_getLogs` ranges (publicnode pruned history, Tenderly 1,400-block cap). Events are now read in 1,000-block chunks with a per-endpoint fallback. Verified: full ledger for `0x6827…196F` (2 batches, 4 boxes, 106 packs) loads from public RPCs. Public demo URL: https://pharmatree.vercel.app (deployment-specific URLs need Vercel login).
 
 > **2026-12-14 · docs/remove-v3-simplification-plan · `85990cb`**: removed the obsolete v3 simplification plan and its references. Next: open the pull request against `main`.
