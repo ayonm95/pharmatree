@@ -176,8 +176,20 @@ async function fillBlockTimes(provider: ethers.Provider, events: ChainEvent[]): 
   }
 }
 
-/** @param minBlock wait for the RPC to reach this block (the one holding your transaction). */
+/** Free RPCs fail now and then (rate limits, timeouts); try a whole read up to three times before giving up. */
 export async function loadLedger(provider: ethers.Provider, minBlock = 0): Promise<Ledger> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await loadLedgerOnce(provider, minBlock);
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 700 * attempt));
+    }
+  }
+}
+
+/** @param minBlock wait for the RPC to reach this block (the one holding your transaction). */
+async function loadLedgerOnce(provider: ethers.Provider, minBlock: number): Promise<Ledger> {
   await restore();
   let latest = await provider.getBlockNumber();
   for (let attempt = 0; latest < minBlock && attempt < 20; attempt++) {
