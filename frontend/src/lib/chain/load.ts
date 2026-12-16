@@ -103,6 +103,36 @@ function persist(): void {
   }
 }
 
+/** A free RPC that rate-limits (HTTP 429) makes ethers retry for a long time; give up on it after `ms`. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("RPC timeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+const RPC_TIMEOUT = 6_000;
+
+/** Providers to read from: the configured endpoints instead of the shared FallbackProvider, else the given one. */
+function readers(provider: ethers.Provider): ethers.Provider[] {
+  const endpoints = getLogProviders();
+  return provider instanceof ethers.FallbackProvider && endpoints.length ? endpoints : [provider, ...endpoints];
+}
+
+/** Latest block from whichever endpoint answers first. */
+async function latestBlock(provider: ethers.Provider): Promise<number> {
+  return Promise.any(readers(provider).map((p) => withTimeout(p.getBlockNumber(), RPC_TIMEOUT)));
+}
+
 /**
  * Tries the endpoint that worked last first. Candidates are the given provider, then each configured RPC.
  * A pruned or range-capped node then costs one failed call, not one per chunk.
@@ -110,14 +140,12 @@ function persist(): void {
  * and leaves rejected background requests when called in parallel.
  */
 async function getLogs(provider: ethers.Provider, filter: ethers.Filter): Promise<ethers.Log[]> {
-  const endpoints = getLogProviders();
-  const candidates: ethers.Provider[] =
-    provider instanceof ethers.FallbackProvider && endpoints.length ? endpoints : [provider, ...endpoints];
+  const candidates = readers(provider);
   let firstError: unknown;
   for (let i = 0; i < candidates.length; i++) {
     const index = (goodEndpoint + i) % candidates.length;
     try {
-      const logs = await candidates[index].getLogs(filter);
+      const logs = await withTimeout(candidates[index].getLogs(filter), RPC_TIMEOUT);
       goodEndpoint = index;
       return logs;
     } catch (error) {
@@ -169,7 +197,9 @@ async function fillBlockTimes(provider: ethers.Provider, events: ChainEvent[]): 
   for (let i = 0; i < missing.length; i += PARALLEL) {
     await Promise.all(
       missing.slice(i, i + PARALLEL).map(async (number) => {
-        const block = await provider.getBlock(number).catch(() => null);
+        const block = await Promise.any(
+          readers(provider).map((p) => withTimeout(p.getBlock(number), RPC_TIMEOUT).then((b) => b ?? Promise.reject(new Error("no block"))))
+        ).catch(() => null);
         if (block) blockTimes.set(number, block.timestamp);
       })
     );
@@ -191,10 +221,10 @@ export async function loadLedger(provider: ethers.Provider, minBlock = 0): Promi
 /** @param minBlock wait for the RPC to reach this block (the one holding your transaction). */
 async function loadLedgerOnce(provider: ethers.Provider, minBlock: number): Promise<Ledger> {
   await restore();
-  let latest = await provider.getBlockNumber();
+  let latest = await latestBlock(provider);
   for (let attempt = 0; latest < minBlock && attempt < 20; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    latest = await provider.getBlockNumber();
+    latest = await latestBlock(provider);
   }
   latest = Math.max(latest, minBlock);
 
