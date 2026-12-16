@@ -128,9 +128,14 @@ function readers(provider: ethers.Provider): ethers.Provider[] {
   return provider instanceof ethers.FallbackProvider && endpoints.length ? endpoints : [provider, ...endpoints];
 }
 
+/** Endpoints that must agree on the chain: the public ones for the shared reader, else only the provider given (wallet or local chain). */
+function sameChain(provider: ethers.Provider): ethers.Provider[] {
+  return provider instanceof ethers.FallbackProvider && getLogProviders().length ? getLogProviders() : [provider];
+}
+
 /** Latest block from whichever endpoint answers first. */
 async function latestBlock(provider: ethers.Provider): Promise<number> {
-  return Promise.any(readers(provider).map((p) => withTimeout(p.getBlockNumber(), RPC_TIMEOUT)));
+  return Promise.any(sameChain(provider).map((p) => withTimeout(p.getBlockNumber(), RPC_TIMEOUT)));
 }
 
 /**
@@ -198,7 +203,7 @@ async function fillBlockTimes(provider: ethers.Provider, events: ChainEvent[]): 
     await Promise.all(
       missing.slice(i, i + PARALLEL).map(async (number) => {
         const block = await Promise.any(
-          readers(provider).map((p) => withTimeout(p.getBlock(number), RPC_TIMEOUT).then((b) => b ?? Promise.reject(new Error("no block"))))
+          sameChain(provider).map((p) => withTimeout(p.getBlock(number), RPC_TIMEOUT).then((b) => b ?? Promise.reject(new Error("no block"))))
         ).catch(() => null);
         if (block) blockTimes.set(number, block.timestamp);
       })
