@@ -2,12 +2,12 @@
 
 ## Now
 - Production (pharmatree.vercel.app) runs `pharmatree/main` `46d7c81`, wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
-- Branch `feat/ui-redesign`: full interface redesign ("the pack sheet") plus two older commits, open as PR #44 (owner: keep it open, do not merge yet). Later commits on it are local until the owner says push.
+- Branch `feat/ui-redesign`: full interface redesign ("the pack sheet") plus two older commits, open as PR #44 (owner: keep it open, do not merge yet). Pushed up to `d4bf622`; later commits are local until the owner says push.
 - Old local branch `chore/post-merge-notes` is contained in it.
 - `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
-- [ ] Owner tests PR #44 with MetaMask, then says whether to push the newer commits and merge.
+- [ ] Owner tests PR #44 with MetaMask, then says whether to merge.
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
@@ -23,6 +23,7 @@
 - 2026-12-24 · claude · plain CSS in `frontend/src/styles`, one typeface (Archivo) — no new dependency.
 - 2026-12-24 · owner · Roles is shown to the admin wallet only, for now. Interface only: roles are public on chain and the contract enforces them.
 - 2026-12-24 · claude · pages draw saved records first, then refresh; `/verify` and Sell wait for the live read — a pack verdict must never come from old data.
+- 2026-12-24 · owner · `AGENTS.md` (`CLAUDE.md` links to it) holds project rules only; `PROGRESS.md` is the only tracker, `PROGRESS_TRACKER.md` is an archive.
 
 ## Gotchas
 - Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
@@ -39,6 +40,8 @@
 
 ## Log
 ### Recent
+- 2026-12-24 · claude · feat/ui-redesign · "docs(agents): remove outdated and conflicting rules"
+  What: dropped the duplicate command, the push-to-main rule, the second tracker and the unused claude-mem steps | Files: AGENTS.md, PROGRESS.md | Verified: CLAUDE.md link intact, index command run.
 - 2026-12-24 19:15 · claude · feat/ui-redesign · "perf(app): show saved records first; roles for admin only"
   What: ledger kept between pages, drawn from cache or snapshot at once, newest 9,000 blocks read in one call; modals, Sell and Quality load on demand; Roles hidden and closed to non-admins | Files: useChainData, chain/load, nav, PharmaWalletView, AdminTab, OverviewTab, test/navAndSavedLedger | Verified: 39 Vitest incl. 6 on a local chain, lint, tsc, build; first-visit data 8.5-10.7 s (live site) to 0.1-2.2 s (local production build); Roles checked as visitor, admin and other wallet with a stand-in. Not verified: real MetaMask.
 - 2026-12-24 16:55 · claude · feat/ui-redesign · "feat(ui): redesign around the pack sheet"
