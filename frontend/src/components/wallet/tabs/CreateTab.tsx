@@ -39,7 +39,7 @@ export function CreateTab({ account, role, loading, onCreateMedicine, onConnectW
   if (!role.manufacturer) {
     return (
       <Card padding="lg">
-        <EmptyState title="This wallet cannot create batches" description="It needs the Manufacturer role, which the admin grants on the Roles page." />
+        <EmptyState title="This wallet cannot create batches" description="It needs the Manufacturer role, which the admin grants." />
       </Card>
     );
   }

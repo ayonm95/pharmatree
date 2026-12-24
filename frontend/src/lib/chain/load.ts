@@ -5,7 +5,9 @@ import { buildLedger, type ChainEvent, type Ledger } from "./ledger";
 import { getLogProviders } from "@/lib/rpc";
 
 // Free public Sepolia RPCs cap eth_getLogs ranges (Tenderly: 1,400 blocks), so read in small chunks.
-const CHUNK = 1_000;
+const CHUNK = 1_400;
+/** Recent blocks some endpoints return in one call (PublicNode prunes older logs). */
+const RECENT = 9_000;
 /** Chunks read at the same time. */
 const PARALLEL = 8;
 /** Blocks recent enough to be replaced by a reorg are read again each time. */
@@ -17,14 +19,16 @@ type Settled = { events: ChainEvent[]; nextBlock: number };
 
 let settled: Settled = { events: [], nextBlock: DEPLOYMENT_BLOCK };
 const blockTimes = new Map<number, number>();
-let restored = false;
+let restoring: Promise<void> | null = null;
+let snapshotLoad: Promise<void> | null = null;
 /** Last candidate that answered a log read; tried first next time. */
 let goodEndpoint = 0;
 
 export function resetLedgerCache(): void {
   settled = { events: [], nextBlock: DEPLOYMENT_BLOCK };
   blockTimes.clear();
-  restored = true;
+  restoring = Promise.resolve();
+  snapshotLoad = Promise.resolve();
   goodEndpoint = 0;
   storage()?.removeItem(STORAGE_KEY);
 }
@@ -66,9 +70,7 @@ async function fetchSnapshot(): Promise<Snapshot | null> {
   }
 }
 
-async function restore(): Promise<void> {
-  if (restored) return;
-  restored = true;
+async function restoreSaved(): Promise<void> {
   const raw = storage()?.getItem(STORAGE_KEY);
   if (raw) {
     try {
@@ -81,6 +83,9 @@ async function restore(): Promise<void> {
       storage()?.removeItem(STORAGE_KEY);
     }
   }
+}
+
+async function restoreSnapshot(): Promise<void> {
   const snap = await fetchSnapshot();
   if (snap && snap.nextBlock > settled.nextBlock) {
     try {
@@ -90,6 +95,24 @@ async function restore(): Promise<void> {
       // unreadable snapshot (for example an ABI change): read from the chain instead
     }
   }
+}
+
+/** Browser cache and deploy snapshot, each read once per page load however many callers ask. */
+function restore(): Promise<void> {
+  restoring ??= restoreSaved();
+  snapshotLoad ??= restoring.then(restoreSnapshot);
+  return snapshotLoad;
+}
+
+/**
+ * The ledger as last saved, without waiting for the blockchain; null if nothing is saved.
+ * It can be out of date: good for drawing a page at once, never for a verdict on a pack.
+ */
+export async function loadSavedLedger(): Promise<Ledger | null> {
+  const full = restore();
+  await restoring;
+  if (settled.nextBlock === DEPLOYMENT_BLOCK) await full;
+  return settled.nextBlock === DEPLOYMENT_BLOCK ? null : buildLedger(settled.events, blockTimes);
 }
 
 function persist(): void {
@@ -175,7 +198,23 @@ function toEvents(logs: ethers.Log[]): ChainEvent[] {
   return events;
 }
 
+/** The newest blocks in one call, from whichever endpoint allows it; null if none does. */
+async function readRecent(provider: ethers.Provider, from: number, to: number): Promise<ChainEvent[] | null> {
+  const filter = { address: CONTRACT_ADDRESS, fromBlock: from, toBlock: to };
+  return Promise.any(readers(provider).map((p) => withTimeout(p.getLogs(filter), RPC_TIMEOUT))).then(toEvents, () => null);
+}
+
 async function readEvents(provider: ethers.Provider, from: number, to: number): Promise<ChainEvent[]> {
+  if (from > to) return [];
+  const split = Math.max(from, to - RECENT + 1);
+  const [older, recent] = await Promise.all([
+    readChunks(provider, from, split - 1),
+    readRecent(provider, split, to).then((events) => events ?? readChunks(provider, split, to)),
+  ]);
+  return [...older, ...recent];
+}
+
+async function readChunks(provider: ethers.Provider, from: number, to: number): Promise<ChainEvent[]> {
   const ranges: [number, number][] = [];
   for (let start = from; start <= to; start += CHUNK) ranges.push([start, Math.min(to, start + CHUNK - 1)]);
   const results: ChainEvent[][] = new Array(ranges.length);
@@ -225,8 +264,7 @@ export async function loadLedger(provider: ethers.Provider, minBlock = 0): Promi
 
 /** @param minBlock wait for the RPC to reach this block (the one holding your transaction). */
 async function loadLedgerOnce(provider: ethers.Provider, minBlock: number): Promise<Ledger> {
-  await restore();
-  let latest = await latestBlock(provider);
+  let [latest] = await Promise.all([latestBlock(provider), restore()]);
   for (let attempt = 0; latest < minBlock && attempt < 20; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     latest = await latestBlock(provider);

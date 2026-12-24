@@ -21,7 +21,12 @@ const ITEMS: NavItem[] = [
   { key: "verify", label: "Check a pack", href: "/verify", icon: SearchCheck },
 ];
 
-/** Create and Quality appear only for wallets that can use them, or when already open. */
-export function navItems(active: NavKey, canCreate: boolean, showQa: boolean): NavItem[] {
-  return ITEMS.filter(({ key }) => (key === "create" ? canCreate || active === key : key === "qa" ? showQa || active === key : true));
+/** Create and Quality appear only for wallets that can use them, or when already open. Roles is for the admin alone. */
+export function navItems(active: NavKey, canCreate: boolean, showQa: boolean, isAdmin: boolean): NavItem[] {
+  return ITEMS.filter(({ key }) => {
+    if (key === "admin") return isAdmin;
+    if (key === "create") return canCreate || active === key;
+    if (key === "qa") return showQa || active === key;
+    return true;
+  });
 }

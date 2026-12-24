@@ -9,6 +9,7 @@ import { useChainData } from "@/hooks/useChainData";
 import { useWalletActions } from "@/hooks/useWalletActions";
 import { useToast } from "@/hooks/useToast";
 import { Button, buttonClass } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Logo } from "@/components/ui/Logo";
 import { NetworkSyncBar } from "@/components/ui/NetworkSyncBar";
 import { ToastContainer } from "@/components/ui/Toast";
@@ -17,18 +18,18 @@ import { plural } from "@/lib/sheet";
 import { Sidebar } from "./Sidebar";
 import { MobileNavDrawer, TabBar } from "./MobileNav";
 import { navItems } from "./nav";
-import { UnitDetailModal } from "./modals/UnitDetailModal";
-import { QrCodeModal } from "./modals/QrCodeModal";
-import { NotificationsModal } from "./modals/NotificationsModal";
 import { OverviewTab } from "./tabs/OverviewTab";
-import { SellTab } from "./tabs/SellTab";
-import { QaTab } from "./tabs/QaTab";
 import { AdminTabSkeleton, CreateTabSkeleton, SheetSkeleton, TransfersSkeleton } from "./TabSkeletons";
 
 const CreateTab = dynamic(() => import("./tabs/CreateTab").then((m) => m.CreateTab), { loading: () => <CreateTabSkeleton /> });
 const AdminTab = dynamic(() => import("./tabs/AdminTab").then((m) => m.AdminTab), { loading: () => <AdminTabSkeleton /> });
 const TransfersTab = dynamic(() => import("./tabs/TransfersTab").then((m) => m.TransfersTab), { loading: () => <TransfersSkeleton /> });
 const InventoryTab = dynamic(() => import("./tabs/InventoryTab").then((m) => m.InventoryTab), { loading: () => <SheetSkeleton /> });
+const SellTab = dynamic(() => import("./tabs/SellTab").then((m) => m.SellTab), { loading: () => <SheetSkeleton /> });
+const QaTab = dynamic(() => import("./tabs/QaTab").then((m) => m.QaTab), { loading: () => <SheetSkeleton /> });
+const UnitDetailModal = dynamic(() => import("./modals/UnitDetailModal").then((m) => m.UnitDetailModal));
+const QrCodeModal = dynamic(() => import("./modals/QrCodeModal").then((m) => m.QrCodeModal));
+const NotificationsModal = dynamic(() => import("./modals/NotificationsModal").then((m) => m.NotificationsModal));
 
 const PAGE_HEADS: Record<Exclude<ViewMode, "overview">, { title: string; text: string }> = {
   create: { title: "Create a batch", text: "Register up to 100 packs in one transaction. Each pack gets its own QR code." },
@@ -40,7 +41,7 @@ const PAGE_HEADS: Record<Exclude<ViewMode, "overview">, { title: string; text: s
 };
 
 export function PharmaWalletView({ mode }: { mode: ViewMode }) {
-  const { account, connected, role, isAdmin, roleResolved, ledger, units, rows, history, loadError, loading: chainLoading, isDataLoading, connectWallet, reload } = useChainData();
+  const { account, connected, role, isAdmin, adminResolved, roleResolved, ledger, units, rows, history, loadError, loading: chainLoading, isDataLoading, connectWallet, reload } = useChainData();
   const { toasts, addToast, removeToast } = useToast();
   const notify = useCallback((msg: string, tone: "success" | "error" = "success") => addToast(msg, tone), [addToast]);
   const actions = useWalletActions({ account, reload, notify });
@@ -97,7 +98,7 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
 
   const roleNames = [isAdmin && "Admin", role.manufacturer && "Manufacturer", role.handler && "Handler", role.dispenser && "Pharmacy", role.qa && "Quality"].filter(Boolean).join(", ");
   const pending = pendingIncoming.length;
-  const items = navItems(mode, effectiveCanCreate, showQa);
+  const items = navItems(mode, effectiveCanCreate, showQa, isAdmin);
   const waiting = isDataLoading && !ledger;
   const closeMenu = useCallback(() => setMobileNavOpen(false), []);
 
@@ -154,10 +155,16 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
 
             {mode === "overview" && <OverviewTab account={account} units={units} ledger={ledger} loading={isDataLoading} role={role} isAdmin={isAdmin} pendingIncoming={pendingIncoming} actions={actions} onConnectWallet={handleConnectWallet} onSelectUnitDetail={setModalUnit} />}
             {mode === "create" && (waiting && !account ? <CreateTabSkeleton /> : <CreateTab account={account} role={role} loading={actions.loading} onCreateMedicine={actions.createMedicine} onConnectWallet={handleConnectWallet} />)}
-            {mode === "admin" && (waiting ? <AdminTabSkeleton /> : <AdminTab isAdmin={isAdmin} ledger={ledger} loading={actions.loading} onAssignRole={actions.assignRole} />)}
+            {mode === "admin" && (isAdmin && !waiting ? <AdminTab ledger={ledger} loading={actions.loading} onAssignRole={actions.assignRole} /> : (account ? !adminResolved && !loadError : chainLoading) || waiting ? <AdminTabSkeleton /> : (
+              <EmptyState
+                title="Only the admin can open this page"
+                description={account ? "This wallet is not the admin. Switch to the admin wallet to manage roles." : "Connect the admin wallet to manage roles."}
+                {...(account ? {} : { actionLabel: "Connect wallet", onAction: () => void handleConnectWallet() })}
+              />
+            ))}
             {mode === "transfers" && (waiting ? <TransfersSkeleton /> : <TransfersTab account={account} role={role} isAdmin={isAdmin} canSell={role.dispenser} ledger={ledger} availableStockUnits={availableStockUnits} pendingTransferUnits={pendingTransferUnits} history={history} units={units} loading={actions.loading} onInitiateTransfer={actions.initiateTransfer} onMarkAsSold={actions.markAsSold} onAcceptTransfer={actions.acceptTransfer} onRejectTransfer={actions.rejectTransfer} onCancelTransfer={actions.cancelTransfer} onSelectUnitDetail={setModalUnit} onConnectWallet={handleConnectWallet} />)}
             {mode === "inventory" && (waiting ? <SheetSkeleton /> : <InventoryTab account={account} units={units} ledger={ledger} role={role} isAdmin={isAdmin} loading={actions.loading} onOpenQr={setQrUnit} onSelectUnitDetail={setModalUnit} onReclaim={role.qa ? actions.reclaimUnit : undefined} onConnectWallet={handleConnectWallet} />)}
-            {mode === "pos" && <SellTab account={account} canSell={role.dispenser} ledger={ledger} loading={actions.loading} onSellPack={actions.sellPack} />}
+            {mode === "pos" && <SellTab account={account} canSell={role.dispenser} ledger={isDataLoading || loadError ? null : ledger} loading={actions.loading} onSellPack={actions.sellPack} />}
             {mode === "qa" && <QaTab isQa={role.qa} isAdmin={isAdmin} ledger={ledger} units={units} actions={actions} />}
           </main>
         </div>
@@ -165,9 +172,9 @@ export function PharmaWalletView({ mode }: { mode: ViewMode }) {
 
       <TabBar items={items} active={mode} pending={pending} onOpenMenu={() => setMobileNavOpen(true)} />
       <MobileNavDrawer isOpen={mobileNavOpen} onClose={closeMenu} items={items} active={mode} pending={pending} />
-      <UnitDetailModal isOpen={Boolean(modalUnit)} onClose={() => setModalUnit(null)} unit={modalUnit} account={account} ledger={ledger} role={role} loading={actions.loading} onAccept={actions.acceptTransfer} onReject={actions.rejectTransfer} onReclaim={actions.reclaimUnit} onOpenQr={setQrUnit} />
-      <QrCodeModal isOpen={Boolean(qrUnit)} onClose={() => setQrUnit(null)} unit={qrUnit} codes={qrCodes} />
-      <NotificationsModal isOpen={notifOpen} onClose={() => setNotifOpen(false)} units={pendingIncoming} ledger={ledger} account={account} canAct={role.manufacturer || role.handler} loading={actions.loading} onAccept={actions.acceptTransfer} onReject={actions.rejectTransfer} onSelect={setModalUnit} />
+      {modalUnit && <UnitDetailModal isOpen onClose={() => setModalUnit(null)} unit={modalUnit} account={account} ledger={ledger} role={role} loading={actions.loading} onAccept={actions.acceptTransfer} onReject={actions.rejectTransfer} onReclaim={actions.reclaimUnit} onOpenQr={setQrUnit} />}
+      {qrUnit && <QrCodeModal isOpen onClose={() => setQrUnit(null)} unit={qrUnit} codes={qrCodes} />}
+      {notifOpen && <NotificationsModal isOpen onClose={() => setNotifOpen(false)} units={pendingIncoming} ledger={ledger} account={account} canAct={role.manufacturer || role.handler} loading={actions.loading} onAccept={actions.acceptTransfer} onReject={actions.rejectTransfer} onSelect={setModalUnit} />}
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   );

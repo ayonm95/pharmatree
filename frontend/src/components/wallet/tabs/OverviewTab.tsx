@@ -114,7 +114,7 @@ function PublicHero({ ledger, loading }: { ledger: Ledger | null; loading: boole
         <div className="board pad-md stack">
           <BatchHead batch={batch} />
           <PackSheet ledger={ledger} batch={batch} animate />
-          <p className="muted small">Read live from {CHAIN_NAME}. Each mark is a real pack; select one to see its record.</p>
+          <p className="muted small">{loading ? `Checking ${CHAIN_NAME} for newer records.` : `Read from ${CHAIN_NAME}.`} Each mark is a real pack; select one to see its record.</p>
         </div>
       ) : (
         loading && (
@@ -157,7 +157,7 @@ function HoldingsHero({ account, units, ledger, role, isAdmin, pendingIncoming }
           : role.dispenser ? "Ready to send on or sell." : "Ready to send on."
         : hasRole
           ? role.manufacturer ? "Create a batch to register your first packs." : "Packs appear here once you accept a delivery."
-          : "This wallet has no role yet. Ask the admin to grant one on the Roles page.";
+          : "This wallet has no role yet. Ask the admin to grant one. You can still check any pack.";
 
   const links = [
     role.manufacturer && { href: "/create", label: "Create a batch" },
@@ -173,7 +173,7 @@ function HoldingsHero({ account, units, ledger, role, isAdmin, pendingIncoming }
         <h1>{title}</h1>
         <p className="carton-lede">{text}</p>
         <div className="row hero-actions">
-          {links.length === 0 && <Link href="/admin" className={buttonClass("primary", "lg")}>See who has a role</Link>}
+          {links.length === 0 && <Link href="/verify" className={buttonClass("primary", "lg")}>Check a pack</Link>}
           {links.map((link, i) => (
             <Link key={link.href} href={link.href} className={buttonClass(i === 0 ? "primary" : "secondary", "lg")}>{link.label}</Link>
           ))}
