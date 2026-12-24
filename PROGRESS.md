@@ -1,13 +1,12 @@
 # Progress
 
 ## Now
-- Production (pharmatree.vercel.app) runs `pharmatree/main` `46d7c81`, wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
-- Branch `feat/ui-redesign`: full interface redesign ("the pack sheet") plus two older commits, open as PR #44 (owner: keep it open, do not merge yet). Pushed up to `d4bf622`; later commits are local until the owner says push.
+- Production (pharmatree.vercel.app) runs `pharmatree/main` `407bc32` (redesign, PR #44), wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
+- No open work: `feat/ui-redesign` is merged and its remote branch deleted.
 - Old local branch `chore/post-merge-notes` is contained in it.
 - `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
-- [ ] Owner tests PR #44 with MetaMask, then says whether to merge.
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
@@ -40,6 +39,8 @@
 
 ## Log
 ### Recent
+- 2026-12-24 19:45 · claude · main · 407bc32
+  What: merged PR #44 (redesign, faster loading, admin-only Roles, agent rules) and deployed | Files: PROGRESS.md | Verified: 8/8 PR checks; 8 live pages 200; live `/admin` closed to visitors. Owner reports having checked everything before the merge.
 - 2026-12-24 · claude · feat/ui-redesign · "docs(agents): remove outdated and conflicting rules"
   What: dropped the duplicate command, the push-to-main rule, the second tracker and the unused claude-mem steps | Files: AGENTS.md, PROGRESS.md | Verified: CLAUDE.md link intact, index command run.
 - 2026-12-24 19:15 · claude · feat/ui-redesign · "perf(app): show saved records first; roles for admin only"
