@@ -33,7 +33,7 @@ export function useChainData() {
       setLoadError("");
     } catch (error) {
       console.error("Could not read the chain", error);
-      setLoadError("Could not read the blockchain. Check your connection and refresh.");
+      setLoadError("Could not read the blockchain. Check your connection and try again.");
     } finally {
       setIsDataLoading(false);
     }

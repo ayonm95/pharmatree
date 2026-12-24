@@ -1,12 +1,13 @@
 # Progress
 
 ## Now
-- Wallet-only v3 app is live: PR #37 merged as `27367bd`, production deployment ready at pharmatree.vercel.app.
-- Local branch `chore/post-merge-notes` (mutation-script fix, this note) is not pushed.
-- New contract on Sepolia `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934), verified, roles granted, live walkthrough passed.
-- `report/`, remote `origin` (ayonm95/Pharma) and Vercel env vars are left as they are (owner, 2026-12-11).
+- Production (pharmatree.vercel.app) runs `pharmatree/main` `46d7c81`, wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
+- Branch `feat/ui-redesign`: full interface redesign ("the pack sheet") plus two older local commits. Not pushed; the owner decides when.
+- Old local branch `chore/post-merge-notes` is contained in it.
+- `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
+- [ ] Owner reviews the redesign locally, then says whether to push `feat/ui-redesign` and open a PR.
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] After merge: remove unused Vercel env vars, disconnect Neon and Upstash (needs owner approval).
@@ -16,8 +17,13 @@
 - 2026-12-11 · owner · wallet-only v3 with v2-style actions; no tenant keys, sandbox, GS1 or server keys — simpler to test and showcase.
 - 2026-12-11 · owner · one wallet confirmation per action — contract changed, new address, no v2 data carried over.
 - 2026-12-11 · claude · app reads the address only from `frontend/src/deployments/sepolia.json` — stale env vars cannot redirect it.
+- 2026-12-24 · owner · no pushes until the owner says so; design choices are up to the agent.
+- 2026-12-24 · claude · each batch is drawn as a sheet with one cell per real pack; shape as well as colour shows state; recalled or expired packs are never green — the ledger itself is the visual identity.
+- 2026-12-24 · claude · plain CSS in `frontend/src/styles`, one typeface (Archivo) — no new dependency.
 
 ## Gotchas
+- Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
+- After resetting a local chain, clear `pharmatree:ledger*` in localStorage or the app shows "Could not read the blockchain".
 - `deploy-v3.ts --update-manifests` overwrites the active v3 entry; record the old address as `PharmaTreeV3Previous` by hand.
 - `backend/scripts/run-v3-mutation-proof.ts` matches exact source text; run it after contract edits (not in CI).
 - Regenerate `frontend/src/lib/chain/abi.json` from the Hardhat artifact after any contract change.
@@ -30,6 +36,8 @@
 
 ## Log
 ### Recent
+- 2026-12-24 16:55 · claude · feat/ui-redesign · "feat(ui): redesign around the pack sheet"
+  What: matched local `main` to GitHub; redesigned every page, dialog, icon, phone navigation and dark mode; chain code and contract unchanged | Files: frontend/src, frontend/public, frontend/test | Verified: lint, build, 35 Vitest incl. 6 on a local chain; browser run of create/send/accept/reject/cancel/sell/hold/release/recall/grant with a stand-in wallet; contrast and phone overflow; Sepolia read. Not verified: real MetaMask, printed labels, other browsers.
 - 2026-12-11 · claude · main · 27367bd
   What: merged PR #37 and deployed to production; retargeted mutation proof (local) | Files: PROGRESS.md, backend/scripts | Verified: 8/8 PR checks, live pages 200, /pack redirects, new address in live bundle, 10/10 mutations. Not verified: MetaMask actions on the live site, QA on Sepolia.
 - 2026-12-11 · claude · feat/v3-wallet-only · deploy commit

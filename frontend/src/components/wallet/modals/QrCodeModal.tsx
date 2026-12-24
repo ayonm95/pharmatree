@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { generateQrDataUrl } from "@/lib/qr";
 import { packVerifyUrl } from "@/lib/chain/ids";
 import { UnitRecord } from "@/types/pharmatree";
-import { mutedStyle } from "../fields";
+import { plural } from "@/lib/sheet";
 
 const PAGE = 12;
 
@@ -44,32 +44,35 @@ export function QrCodeModal({ isOpen, onClose, unit, codes }: QrCodeModalProps) 
   const pages = Math.max(1, Math.ceil(codes.length / PAGE));
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Pack labels · ${name}`} maxWidth="640px">
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-        {codes.length === 0 && <p style={mutedStyle}>No packs here.</p>}
-        <div className="pack-labels" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "var(--space-3)" }}>
+    <Modal isOpen={isOpen} onClose={onClose} title={`${name} pack labels`} subtitle={codes.length ? `${plural(codes.length, "pack")}, page ${page + 1} of ${pages}` : undefined} maxWidth="680px">
+      <div className="stack" style={{ gap: "var(--space-6)" }}>
+        {codes.length === 0 && <p className="muted">There are no packs here to label.</p>}
+        <div className="pack-labels">
           {shown.map((code) => (
-            <figure key={code} data-pack-code={code} style={{ margin: 0, textAlign: "center", fontSize: "11px", color: "var(--color-text-muted)" }}>
+            <figure key={code} data-pack-code={code}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {images[code] && <img src={images[code]} alt={`QR code for pack ${code}`} width={140} height={140} />}
               <figcaption>
-                {name} #{unit.rootId === "0" ? unit.id : unit.rootId}
+                {name}, batch {unit.rootId === "0" ? unit.id : unit.rootId}
                 <br />
-                <a href={`/verify?code=${code}`} target="_blank" rel="noreferrer" style={{ fontFamily: "var(--font-mono)" }}>
-                  {code.slice(0, 10)}…{code.slice(-6)}
+                <a href={`/verify?code=${code}`} target="_blank" rel="noreferrer" className="font-mono">
+                  {code.slice(0, 8)}…{code.slice(-6)}
                 </a>
               </figcaption>
             </figure>
           ))}
         </div>
         {codes.length > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--space-2)" }}>
-            <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-            <span style={mutedStyle}>Page {page + 1} of {pages} · {codes.length} packs</span>
-            <Button size="sm" variant="outline" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</Button>
+          <div className="row-between">
+            <Button onClick={() => window.print()}>Print this page</Button>
+            {pages > 1 && (
+              <div className="row">
+                <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+                <Button variant="secondary" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</Button>
+              </div>
+            )}
           </div>
         )}
-        <Button variant="secondary" onClick={() => window.print()}>Print this page of labels</Button>
       </div>
     </Modal>
   );
