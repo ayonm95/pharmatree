@@ -1,5 +1,10 @@
 # PharmaTree Project Progress Tracker & Verification Master
 
+> **2026-12-24 · feat/ui-redesign (PR #44 open, this commit local)**: pages draw saved records at once and refresh in the background; first-visit data 8.5-10.7 s to 0.1-2.2 s. Roles is visible to the admin wallet only. 39 Vitest pass incl. 6 on a local chain. Details in `PROGRESS.md`.
+
+
+> **2026-12-24 · feat/ui-redesign (not pushed)**: interface redesign. Each batch is a sheet with one cell per real pack; new pages, dialogs, phone navigation, dark mode and icons. Contract and `frontend/src/lib/chain` unchanged. Verified: lint, build, 35 Vitest (6 on a local chain), browser run of every wallet action on a local chain. Next: owner review, then push.
+
 > **2026-12-16 · fix/rpc-timeouts**: when Tenderly's public RPC rate-limited (HTTP 429), the shared FallbackProvider kept retrying `eth_blockNumber`, so `/verify` hung on "Reading the blockchain…". Ledger reads now take the latest block from whichever endpoint answers first, and every RPC call gives up after 6 s and moves on. Verified while Tenderly was rate-limiting this IP: full load in 0.4 s.
 
 > **2026-12-15 · fix/ledger-read-retry**: `loadLedger` retries a failed read twice (0.7 s, 1.4 s) before showing "Could not read the blockchain". Live after #41: cold phone scans 0.9-1.5 s on fast networks and about 3 s on slow 4G; 10 phones at once all Genuine in 2 s; 0 of 20 repeated cold scans failed.

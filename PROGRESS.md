@@ -1,11 +1,14 @@
 # Progress
 
 ## Now
-- Wallet-only v3 app: PR #37 to `pharmatree/main`, owner approved merge; owner checks the Vercel deployment.
-- New contract on Sepolia `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934), verified, roles granted, live walkthrough passed.
-- `report/`, remote `origin` (ayonm95/Pharma) and Vercel env vars are left as they are (owner, 2026-12-11).
+- Production (pharmatree.vercel.app) runs `pharmatree/main` `46d7c81`, wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
+- Branch `feat/ui-redesign`: full interface redesign ("the pack sheet") plus two older commits, open as PR #44 (owner: keep it open, do not merge yet). Pushed up to `d4bf622`; later commits are local until the owner says push.
+- Old local branch `chore/post-merge-notes` is contained in it.
+- `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
+- [ ] Owner tests PR #44 with MetaMask, then says whether to merge.
+- [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] After merge: remove unused Vercel env vars, disconnect Neon and Upstash (needs owner approval).
@@ -15,9 +18,18 @@
 - 2026-12-11 · owner · wallet-only v3 with v2-style actions; no tenant keys, sandbox, GS1 or server keys — simpler to test and showcase.
 - 2026-12-11 · owner · one wallet confirmation per action — contract changed, new address, no v2 data carried over.
 - 2026-12-11 · claude · app reads the address only from `frontend/src/deployments/sepolia.json` — stale env vars cannot redirect it.
+- 2026-12-24 · owner · no pushes until the owner says so; design choices are up to the agent.
+- 2026-12-24 · claude · each batch is drawn as a sheet with one cell per real pack; shape as well as colour shows state; recalled or expired packs are never green — the ledger itself is the visual identity.
+- 2026-12-24 · claude · plain CSS in `frontend/src/styles`, one typeface (Archivo) — no new dependency.
+- 2026-12-24 · owner · Roles is shown to the admin wallet only, for now. Interface only: roles are public on chain and the contract enforces them.
+- 2026-12-24 · claude · pages draw saved records first, then refresh; `/verify` and Sell wait for the live read — a pack verdict must never come from old data.
+- 2026-12-24 · owner · `AGENTS.md` (`CLAUDE.md` links to it) holds project rules only; `PROGRESS.md` is the only tracker, `PROGRESS_TRACKER.md` is an archive.
 
 ## Gotchas
+- Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
+- After resetting a local chain, clear `pharmatree:ledger*` in localStorage or the app shows "Could not read the blockchain".
 - `deploy-v3.ts --update-manifests` overwrites the active v3 entry; record the old address as `PharmaTreeV3Previous` by hand.
+- `backend/scripts/run-v3-mutation-proof.ts` matches exact source text; run it after contract edits (not in CI).
 - Regenerate `frontend/src/lib/chain/abi.json` from the Hardhat artifact after any contract change.
 - `deploy-v3.ts` defaults the admin to the old Safe on Sepolia; set `SAFE_ADMIN_ADDRESS` to the deployer to grant roles directly.
 - Keep the CI job name "CI Security & Test Gate": branch protection requires it.
@@ -28,6 +40,14 @@
 
 ## Log
 ### Recent
+- 2026-12-24 · claude · feat/ui-redesign · "docs(agents): remove outdated and conflicting rules"
+  What: dropped the duplicate command, the push-to-main rule, the second tracker and the unused claude-mem steps | Files: AGENTS.md, PROGRESS.md | Verified: CLAUDE.md link intact, index command run.
+- 2026-12-24 19:15 · claude · feat/ui-redesign · "perf(app): show saved records first; roles for admin only"
+  What: ledger kept between pages, drawn from cache or snapshot at once, newest 9,000 blocks read in one call; modals, Sell and Quality load on demand; Roles hidden and closed to non-admins | Files: useChainData, chain/load, nav, PharmaWalletView, AdminTab, OverviewTab, test/navAndSavedLedger | Verified: 39 Vitest incl. 6 on a local chain, lint, tsc, build; first-visit data 8.5-10.7 s (live site) to 0.1-2.2 s (local production build); Roles checked as visitor, admin and other wallet with a stand-in. Not verified: real MetaMask.
+- 2026-12-24 16:55 · claude · feat/ui-redesign · "feat(ui): redesign around the pack sheet"
+  What: matched local `main` to GitHub; redesigned every page, dialog, icon, phone navigation and dark mode; chain code and contract unchanged | Files: frontend/src, frontend/public, frontend/test | Verified: lint, build, 35 Vitest incl. 6 on a local chain; browser run of create/send/accept/reject/cancel/sell/hold/release/recall/grant with a stand-in wallet; contrast and phone overflow; Sepolia read. Not verified: real MetaMask, printed labels, other browsers.
+- 2026-12-11 · claude · main · 27367bd
+  What: merged PR #37 and deployed to production; retargeted mutation proof (local) | Files: PROGRESS.md, backend/scripts | Verified: 8/8 PR checks, live pages 200, /pack redirects, new address in live bundle, 10/10 mutations. Not verified: MetaMask actions on the live site, QA on Sepolia.
 - 2026-12-11 · claude · feat/v3-wallet-only · deploy commit
   What: redeployed v3 to Sepolia, granted roles, updated manifests (owner approved) | Files: deployments, evidence | Verified: Etherscan source; live create/send/accept/sell/reject/cancel receipts. Not run live: QA release, recall.
 - 2026-12-11 · claude · feat/v3-wallet-only · a62e1a7 and later

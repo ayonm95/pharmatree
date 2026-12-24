@@ -1,11 +1,13 @@
 "use client";
 
 import React from "react";
+import { CircleCheck, OctagonX, TriangleAlert, Truck } from "lucide-react";
+import { PackSheet } from "@/components/PackSheet";
+import { Card } from "@/components/ui/Card";
 import { CopyableHash } from "@/components/ui/CopyableHash";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate, formatDateOnly } from "@/lib/format";
 import { ownerOf, type Ledger } from "@/lib/chain/ledger";
-import { listRowStyle, mutedStyle } from "./fields";
+import { holderName } from "@/lib/sheet";
 
 type Verdict = { label: string; variant: "success" | "warning" | "danger" | "info"; note: string };
 
@@ -25,39 +27,48 @@ export function packVerdict(ledger: Ledger, code: string, now = Math.floor(Date.
   return { label: "Genuine", variant: "success", note: "Registered pack, in stock and not sold." };
 }
 
-export function PackSummary({ ledger, code }: { ledger: Ledger; code: string }) {
+const ICONS = { success: CircleCheck, warning: TriangleAlert, danger: OctagonX, info: Truck };
+
+export function PackSummary({ ledger, code, account = "", heading: Heading = "h2" }: { ledger: Ledger; code: string; account?: string; heading?: "h1" | "h2" }) {
   const pack = ledger.packs.get(code);
   const batch = pack ? ledger.batches.get(pack.batchId)! : null;
   const verdict = packVerdict(ledger, code);
+  const Icon = ICONS[verdict.variant];
+  const inner = (address: string) => holderName(ledger, address, account).replace(/^You$/, "you");
 
   return (
-    <div data-testid="pack-summary" style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-      <div>
-        <StatusBadge label={verdict.label} variant={verdict.variant} />
-        <p style={{ ...mutedStyle, margin: "var(--space-2) 0 0 0" }}>{verdict.note}</p>
-      </div>
+    <div data-testid="pack-summary" className="pack-view">
+      <section className={`verdict verdict-${verdict.variant}`} role="status">
+        <Heading className="verdict-label"><Icon aria-hidden="true" strokeWidth={2.4} />{verdict.label}</Heading>
+        <p className="verdict-note">{verdict.note}</p>
+      </section>
       {pack && batch && (
-        <>
-          <div>
-            <div style={listRowStyle}><span>Medicine</span><strong>{batch.name}</strong></div>
-            <div style={listRowStyle}><span>Batch</span><strong>#{batch.id} · {batch.lot}</strong></div>
-            <div style={listRowStyle}><span>Expiry</span><strong>{formatDateOnly(batch.expiry)}</strong></div>
-            <div style={listRowStyle}><span>Made by</span><CopyableHash hash={batch.manufacturer} /></div>
-            <div style={listRowStyle}><span>Held by</span><CopyableHash hash={ownerOf(ledger, pack)} /></div>
-          </div>
-          <div>
-            <strong style={{ fontSize: "var(--text-sm)", color: "var(--color-text-main)" }}>Journey</strong>
-            {pack.trail.map((step, index) => (
-              <div key={`${step.txHash}-${index}`} style={listRowStyle}>
-                <span>
-                  <strong>{step.label}</strong> by {step.by.slice(0, 6)}…{step.by.slice(-4)}
-                  {step.to ? ` → ${step.to.slice(0, 6)}…${step.to.slice(-4)}` : ""}
-                </span>
-                <span style={mutedStyle}>{formatDate(step.time)}</span>
-              </div>
-            ))}
-          </div>
-        </>
+        <div className="pack-view-body">
+          <Card className="stack">
+            <h2 className="preview-name">{batch.name}</h2>
+            <dl className="facts">
+              <div><dt>Batch</dt><dd>{batch.id}, {batch.lot}</dd></div>
+              <div><dt>Expires</dt><dd>{formatDateOnly(batch.expiry)}</dd></div>
+              <div><dt>Made by</dt><dd><CopyableHash hash={batch.manufacturer} /></dd></div>
+              <div><dt>{pack.status === "sold" ? "Sold by" : "Held by"}</dt><dd><CopyableHash hash={ownerOf(ledger, pack)} /></dd></div>
+            </dl>
+            <div className={verdict.label === "Recalled" || verdict.label === "Expired" ? "is-void" : undefined}>
+              <h3 style={{ marginBottom: "var(--space-3)" }}>This pack in its batch</h3>
+              <PackSheet key={code} ledger={ledger} batch={batch} account={account} selected={code} />
+            </div>
+          </Card>
+          <Card className="stack">
+            <h2>Journey</h2>
+            <ol className="journey">
+              {pack.trail.map((step, index) => (
+                <li key={`${step.txHash}-${index}`}>
+                  <strong>{step.label}</strong> by {inner(step.by)}{step.to ? `, to ${inner(step.to)}` : ""}
+                  <div className="muted small tabular-nums">{formatDate(step.time)}</div>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        </div>
       )}
     </div>
   );

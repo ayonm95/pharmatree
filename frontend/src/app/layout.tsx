@@ -1,23 +1,19 @@
-import type { Metadata } from "next";
-import type { CSSProperties } from "react";
+import type { Metadata, Viewport } from "next";
+import { Archivo } from "next/font/google";
 import "./globals.css";
 
-const fontVariablesStyle = {
-  "--font-inter":
-    '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
-  "--font-jetbrains-mono":
-    '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-} as CSSProperties;
+/* One family for everything; the width axis separates display from text. */
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "PharmaTree | Supply Chain Control Centre",
-  description: "PharmaTree is a blockchain-powered pharmaceutical supply chain dashboard for medicine provenance, transfer approvals, and inventory control.",
+  title: "PharmaTree: check and track medicine packs",
+  description: "Check that a medicine pack is genuine and see its journey from maker to pharmacy. Every pack has its own code and a public blockchain record.",
   keywords: ["PharmaTree", "pharma blockchain", "medicine traceability", "supply chain", "inventory dashboard"],
   applicationName: "PharmaTree",
   metadataBase: new URL("http://localhost:3000"),
   openGraph: {
     title: "PharmaTree",
-    description: "Blockchain-based pharmaceutical supply chain verification dashboard",
+    description: "Check that a medicine pack is genuine and see its journey from maker to pharmacy.",
     type: "website",
   },
   icons: {
@@ -33,9 +29,16 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#e8ecf4" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0e2b" },
+  ],
+};
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" style={fontVariablesStyle}>
+    <html lang="en" className={archivo.variable}>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to main content

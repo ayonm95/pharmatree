@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Card } from "@/components/ui/Card";
+import { BlankSheet } from "@/components/PackSheet";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PackagePlus, ShieldAlert, Sparkles, Wallet } from "lucide-react";
-import { inputStyle, labelStyle, mutedStyle } from "../fields";
+import { MAX_PACKS } from "@/lib/chain/config";
+import { formatDateOnly } from "@/lib/format";
+import { plural, repeatState } from "@/lib/sheet";
 
 interface CreateTabProps {
   account: string;
@@ -22,214 +24,89 @@ const SAMPLE_MEDICINES = [
   { name: "Vitamin D", quantity: "60" },
 ];
 
-export function CreateTab({
-  account,
-  role,
-  loading,
-  onCreateMedicine,
-  onConnectWallet,
-}: CreateTabProps) {
+export function CreateTab({ account, role, loading, onCreateMedicine, onConnectWallet }: CreateTabProps) {
   const [name, setName] = useState("Paracetamol");
   const [quantity, setQuantity] = useState("100");
-  const [expiry, setExpiry] = useState(() =>
-    new Date(Date.now() + 730 * 86400_000).toISOString().slice(0, 10)
-  );
-
-  const canCreate = Boolean(account) && role.manufacturer;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canCreate || loading) return;
-    void onCreateMedicine(name, quantity, expiry);
-  };
+  const [expiry, setExpiry] = useState(() => new Date(Date.now() + 730 * 86400_000).toISOString().slice(0, 10));
 
   if (!account) {
     return (
       <Card padding="lg">
-        <EmptyState
-          icon={<Wallet size={28} />}
-          title="Wallet Not Connected"
-          description="Connect your Web3 wallet to register new medicine units on-chain."
-          actionLabel="Connect Wallet"
-          onAction={onConnectWallet}
-        />
+        <EmptyState title="Connect a manufacturer wallet" description="Batches are signed by the wallet that makes them." actionLabel="Connect wallet" onAction={onConnectWallet} />
       </Card>
     );
   }
-
-  if (!canCreate) {
+  if (!role.manufacturer) {
     return (
       <Card padding="lg">
-        <EmptyState
-          icon={<ShieldAlert size={28} />}
-          title="Access Restricted"
-          description="Only wallets with the Manufacturer role can create batches. The admin can grant it on the Admin page."
-        />
+        <EmptyState title="This wallet cannot create batches" description="It needs the Manufacturer role, which the admin grants." />
       </Card>
     );
   }
 
+  const count = Number(quantity);
+  const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_PACKS;
+  const expiryTime = new Date(`${expiry}T12:00:00`).getTime() / 1000;
+
   return (
-    <div className="fade-in" style={{ maxWidth: "720px", display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
+    <div className="create-layout">
       <Card padding="lg">
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginBottom: "var(--space-6)" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "40px",
-              height: "40px",
-              borderRadius: "var(--radius-control)",
-              backgroundColor: "var(--color-primary-subtle)",
-              color: "var(--color-primary)",
-            }}
-            aria-hidden="true"
-          >
-            <PackagePlus size={22} />
-          </div>
-          <div>
-            <h2 style={{ margin: 0, fontSize: "var(--text-lg)", fontWeight: 700, color: "var(--color-text-main)" }}>
-              Create Medicine Batch
-            </h2>
-            <p style={{ margin: "2px 0 0 0", fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-              Register a genuine pharmaceutical root unit directly onto the Sepolia blockchain
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-              gap: "var(--space-4)",
-            }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-              <label
-                htmlFor="med-name"
-                style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-main)", textTransform: "uppercase", letterSpacing: "0.05em" }}
-              >
-                Medicine Name
-              </label>
-              <input
-                id="med-name"
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Paracetamol 500mg"
-                style={{
-                  height: "44px",
-                  padding: "0 var(--space-3)",
-                  borderRadius: "var(--radius-control)",
-                  border: "1px solid var(--color-border-default)",
-                  backgroundColor: "var(--color-bg-surface)",
-                  fontSize: "var(--text-sm)",
-                  color: "var(--color-text-main)",
-                }}
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-              <label
-                htmlFor="med-quantity"
-                style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-main)", textTransform: "uppercase", letterSpacing: "0.05em" }}
-              >
-                Quantity (packs)
-              </label>
-              <input
-                id="med-quantity"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                placeholder="100"
-                style={{
-                  height: "44px",
-                  padding: "0 var(--space-3)",
-                  borderRadius: "var(--radius-control)",
-                  border: "1px solid var(--color-border-default)",
-                  backgroundColor: "var(--color-bg-surface)",
-                  fontSize: "var(--text-sm)",
-                  color: "var(--color-text-main)",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="med-expiry" style={labelStyle}>Expiry date</label>
-            <input
-              id="med-expiry"
-              type="date"
-              required
-              value={expiry}
-              onChange={(e) => setExpiry(e.target.value)}
-              style={{ ...inputStyle, maxWidth: "240px" }}
-            />
-            <p style={{ ...mutedStyle, marginBottom: 0 }}>
-              Each pack gets its own QR code. A lot number is assigned automatically. Up to 100 packs per batch.
-            </p>
-          </div>
-
-          {/* Quick presets */}
-          <div>
-            <span style={{ display: "block", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", marginBottom: "var(--space-2)" }}>
-              Suggested Presets
-            </span>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+        <form
+          className="stack"
+          style={{ gap: "var(--space-6)" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (validCount && !loading) void onCreateMedicine(name, quantity, expiry);
+          }}
+        >
+          <div className="field">
+            <label htmlFor="med-name" className="field-label">Medicine name</label>
+            <input id="med-name" className="input" required value={name} onChange={(e) => setName(e.target.value)} />
+            <div className="row" style={{ gap: "var(--space-2)", marginTop: "var(--space-1)" }}>
               {SAMPLE_MEDICINES.map((item) => (
                 <button
                   key={item.name}
                   type="button"
+                  className="chip"
+                  aria-pressed={name === item.name}
                   onClick={() => {
                     setName(item.name);
                     setQuantity(item.quantity);
                   }}
-                  style={{
-                    minHeight: "36px",
-                    padding: "var(--space-1) var(--space-3)",
-                    borderRadius: "var(--radius-control)",
-                    border: "1px solid var(--color-border-default)",
-                    backgroundColor: "var(--color-bg-subtle)",
-                    color: "var(--color-text-main)",
-                    fontSize: "var(--text-xs)",
-                    fontWeight: 500,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "var(--space-1)",
-                    transition: "all var(--transition-fast)",
-                  }}
                 >
-                  <Sparkles size={13} style={{ color: "var(--color-primary)" }} />
-                  <span>{item.name}</span>
-                  <span style={{ color: "var(--color-text-muted)", fontVariantNumeric: "tabular-nums" }}>· {item.quantity} units</span>
+                  {item.name}
                 </button>
               ))}
             </div>
           </div>
-
-          <div style={{ paddingTop: "var(--space-2)" }}>
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              loading={loading}
-              disabled={loading || !name.trim() || !quantity.trim()}
-              icon={<PackagePlus size={18} />}
-            >
-              {loading ? "Registering Batch..." : "Register Medicine Unit"}
-            </Button>
+          <div className="field-grid">
+            <div className="field">
+              <label htmlFor="med-quantity" className="field-label">Number of packs</label>
+              <input id="med-quantity" className="input tabular-nums" type="number" min="1" max={MAX_PACKS} step="1" required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+              <span className="field-hint">1 to {MAX_PACKS} per batch</span>
+            </div>
+            <div className="field">
+              <label htmlFor="med-expiry" className="field-label">Expiry date</label>
+              <input id="med-expiry" className="input tabular-nums" type="date" required value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            </div>
+          </div>
+          <div>
+            <Button type="submit" size="lg" loading={loading} disabled={!name.trim() || !validCount}>Create batch</Button>
           </div>
         </form>
       </Card>
+
+      <div className="carton stack" aria-hidden="true" style={{ gap: "var(--space-6)" }}>
+        <div>
+          <p className="preview-name">{name.trim() || "Medicine name"}</p>
+          <p style={{ color: "var(--color-carton-text)" }}>
+            {validCount ? plural(count, "pack") : "Choose a number of packs"}
+            {expiryTime ? `, expires ${formatDateOnly(expiryTime)}` : ""}
+          </p>
+        </div>
+        <div className="board pad-sm"><BlankSheet states={repeatState("stock", validCount ? count : 0)} /></div>
+        <p className="small" style={{ color: "var(--color-carton-text)" }}>The lot number is assigned when you create the batch.</p>
+      </div>
     </div>
   );
 }

@@ -1,70 +1,62 @@
-/* ==========================================================================
-   PharmaTree Design System Tokens
-   One calm, clinical light theme with Teal (#0d9488) primary & slate neutrals.
-   Strict rules: 8px controls, 12px surfaces, 9999px pills/avatars. 4px grid.
-   ========================================================================== */
+/* PharmaTree design tokens.
+   The look comes from medicine cartons: reflex-blue ink, white board, foil grey.
+   Four pack states carry all the other colour: stock, transit, sold, hold. */
 
 :root {
-  /* --- Surfaces & Canvas --- */
-  --color-bg-page: #f8fafc;
+  color-scheme: light;
+
+  /* Ground */
+  --color-bg-page: #e8ecf4;
   --color-bg-surface: #ffffff;
-  --color-bg-surface-elevated: #ffffff;
-  --color-bg-muted: #f1f5f9;
-  --color-bg-subtle: #f8fafc;
+  --color-bg-muted: #f1f3f9;
 
-  /* --- Slate Neutrals (Text & Borders) --- */
-  --color-text-main: #0f172a;
-  --color-text-muted: #475569;
-  --color-text-subtle: #64748b;
-  --color-border-subtle: #f1f5f9;
-  --color-border-default: #e2e8f0;
-  --color-border-strong: #cbd5e1;
-  --color-border-focus: #0f766e;
+  /* Ink */
+  --color-text-main: #14184a;
+  --color-text-muted: #474d78;
+  --color-text-subtle: #5b6189;
+  --color-border-default: #d5daea;
+  --color-border-strong: #8a90b3;
 
-  /* --- Primary Brand (Teal Family - WCAG AA 5.5:1 contrast against #ffffff) --- */
-  --color-brand-primary: #0f766e;
-  --color-primary: #0f766e;
-  --color-primary-hover: #115e59;
-  --color-primary-active: #134e4a;
-  --color-primary-subtle: #f0fdfa;
-  --color-primary-border: #99f6e4;
+  /* Reflex blue: actions, links, focus */
+  --color-primary: #1b2aa6;
+  --color-primary-hover: #131e7d;
   --color-primary-fg: #ffffff;
+  --color-primary-subtle: #e3e7fb;
+  --color-carton: #1b2aa6;
+  --color-carton-line: #4d5ac4;
+  --color-carton-text: #d9defc;
 
-  /* --- Semantic Status Tokens (Background, Foreground, Border) --- */
-  /* Success: Active, Verified, Authentic, Completed */
-  --color-success: #15803d;
-  --color-success-bg: #f0fdf4;
-  --color-success-subtle: #f0fdf4;
-  --color-success-fg: #15803d;
-  --color-success-border: #bbf7d0;
+  /* Pack states, as drawn on a sheet */
+  --pack-stock: #00a06c;
+  --pack-transit: #f5b01b;
+  --pack-transit-soft: #ffe6ad;
+  --pack-sold: #8f95b6;
+  --pack-hold: #dc2f45;
+  --pack-hold-bar: #ffffff;
 
-  /* Warning: Pending Transfer, In Transit, Attention Required */
-  --color-warning: #b45309;
-  --color-warning-bg: #fffbeb;
-  --color-warning-subtle: #fffbeb;
-  --color-warning-fg: #b45309;
-  --color-warning-border: #fde68a;
+  /* The same states as text on a tint */
+  --color-success-fg: #00603f;
+  --color-success-bg: #d9f3e7;
+  --color-warning: #8a5300;
+  --color-warning-fg: #6b4000;
+  --color-warning-subtle: #fff0cc;
+  --color-warning-border: #f5b01b;
+  --color-danger: #b0162c;
+  --color-danger-fg: #a11228;
+  --color-danger-bg: #ffe2e5;
+  --color-info-fg: #474d78;
+  --color-info-bg: #e9ecf5;
 
-  /* Danger / Destructive: Rejected, Flagged, Recalled, Expired, Error */
-  --color-danger: #b91c1c;
-  --color-danger-bg: #fef2f2;
-  --color-danger-subtle: #fef2f2;
-  --color-danger-fg: #b91c1c;
-  --color-danger-border: #fecaca;
-  --color-danger-hover: #991b1b;
+  /* Solid verdict panels */
+  --verdict-success: #00704a;
+  --verdict-danger: #b0162c;
+  --verdict-warning: #ffc53d;
+  --verdict-info: #1b2aa6;
 
-  /* Info / Neutral Status: Sold, Dispatched, Inactive */
-  --color-info-bg: #f8fafc;
-  --color-info-fg: #475569;
-  --color-info-border: #e2e8f0;
-
-  /* --- Radius Scale (Strict: 8px controls, 12px surfaces, 9999px pills) --- */
   --radius-control: 8px;
-  --radius-surface: 12px;
+  --radius-surface: 16px;
   --radius-full: 9999px;
-  --radius-pill: 9999px;
 
-  /* --- Spacing Scale (4px base grid: 4, 8, 12, 16, 20, 24, 32, 48) --- */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -74,114 +66,97 @@
   --space-8: 32px;
   --space-12: 48px;
 
-  /* --- Typography Scale & Line Heights --- */
-  --font-sans: var(--font-inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif);
-  --font-mono: var(--font-jetbrains-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  --font-sans: var(--font-archivo), "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --text-xs: 12px;
-  --line-xs: 16px;
-
-  --text-sm: 14px;
-  --line-sm: 20px;
-
+  --text-xs: 13px;
+  --text-sm: 15px;
   --text-base: 16px;
-  --line-base: 24px;
-
   --text-lg: 20px;
-  --line-lg: 28px;
+  --text-xl: 28px;
+  --text-hero: clamp(34px, 5vw, 60px);
 
-  --text-xl: 24px;
-  --line-xl: 32px;
+  --shadow-float: 0 12px 40px rgb(20 24 74 / 0.22);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --text-2xl: 32px;
-  --line-2xl: 40px;
-
-  /* --- Elevation (Border-first; max two subtle shadows) --- */
-  --shadow-none: none;
-  --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
-
-  /* --- Transitions & Motion (120-180ms color/bg/border/opacity only) --- */
-  --duration-fast: 100ms;
-  --duration-normal: 150ms;
-  --ease-default: ease-in-out;
-  --transition-fast: all var(--duration-fast) var(--ease-default);
-  --transition-color: color var(--duration-normal) var(--ease-default);
-  --transition-bg: background-color var(--duration-normal) var(--ease-default);
-  --transition-border: border-color var(--duration-normal) var(--ease-default);
-  --transition-opacity: opacity var(--duration-normal) var(--ease-default);
-  --transition-all-safe: color var(--duration-normal) var(--ease-default),
-    background-color var(--duration-normal) var(--ease-default),
-    border-color var(--duration-normal) var(--ease-default),
-    box-shadow var(--duration-normal) var(--ease-default);
-
-  /* --- Z-Index Layers --- */
-  --z-base: 0;
   --z-sticky: 10;
   --z-drawer: 40;
-  --z-backdrop: 45;
   --z-modal: 50;
   --z-toast: 60;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --duration-normal: 0ms;
-  }
-}
-
 @media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg-page: #090d16;
-    --color-bg-surface: #0f172a;
-    --color-bg-surface-elevated: #1e293b;
-    --color-bg-muted: #1e293b;
-    --color-bg-subtle: #0f172a;
-
-    --color-text-main: #f8fafc;
-    --color-text-muted: #cbd5e1;
-    --color-text-subtle: #94a3b8;
-
-    --color-border-subtle: #1e293b;
-    --color-border-default: #334155;
-    --color-border-strong: #475569;
-
-    --color-brand-primary: #2dd4bf;
-    --color-primary: #2dd4bf;
-    --color-primary-fg: #0f172a;
-
-    /* Semantic Status Tokens (Dark Mode) */
-    --color-warning: #fbbf24;
-    --color-warning-bg: #1f1a10;
-    --color-warning-subtle: #1c1917;
-    --color-warning-fg: #fde68a;
-    --color-warning-border: #78350f;
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg-page: #0b0e2b;
+    --color-bg-surface: #151939;
+    --color-bg-muted: #1e2349;
+    --color-text-main: #eef0ff;
+    --color-text-muted: #b9bee0;
+    --color-text-subtle: #9da3cb;
+    --color-border-default: #2d3364;
+    --color-border-strong: #6c73a8;
+    --color-primary: #aab5ff;
+    --color-primary-hover: #c6ceff;
+    --color-primary-fg: #0b0e2b;
+    --color-primary-subtle: #262d66;
+    --color-carton: #2232b8;
+    --color-carton-line: #5a68d6;
+    --pack-stock: #2fc791;
+    --pack-transit: #ffc23d;
+    --pack-transit-soft: #5e4a1c;
+    --pack-sold: #757caa;
+    --pack-hold: #ff6276;
+    --pack-hold-bar: #151939;
+    --color-success-fg: #7fe5bd;
+    --color-success-bg: #123a37;
+    --color-warning: #ffc23d;
+    --color-warning-fg: #ffdd94;
+    --color-warning-subtle: #33291a;
+    --color-warning-border: #7d6020;
+    --color-danger: #ff8d9b;
+    --color-danger-fg: #ffa9b4;
+    --color-danger-bg: #43192f;
+    --color-info-fg: #b9bee0;
+    --color-info-bg: #252b57;
+    --verdict-info: #2232b8;
+    --shadow-float: 0 12px 40px rgb(0 0 0 / 0.5);
   }
 }
 
 [data-theme="dark"] {
-  --color-bg-page: #090d16;
-  --color-bg-surface: #0f172a;
-  --color-bg-surface-elevated: #1e293b;
-  --color-bg-muted: #1e293b;
-  --color-bg-subtle: #0f172a;
-
-  --color-text-main: #f8fafc;
-  --color-text-muted: #cbd5e1;
-  --color-text-subtle: #94a3b8;
-
-  --color-border-subtle: #1e293b;
-  --color-border-default: #334155;
-  --color-border-strong: #475569;
-
-  --color-brand-primary: #2dd4bf;
-  --color-primary: #2dd4bf;
-  --color-primary-fg: #0f172a;
-
-  /* Semantic Status Tokens (Dark Mode) */
-  --color-warning: #fbbf24;
-  --color-warning-bg: #1f1a10;
-  --color-warning-subtle: #1c1917;
-  --color-warning-fg: #fde68a;
-  --color-warning-border: #78350f;
+  color-scheme: dark;
+  --color-bg-page: #0b0e2b;
+  --color-bg-surface: #151939;
+  --color-bg-muted: #1e2349;
+  --color-text-main: #eef0ff;
+  --color-text-muted: #b9bee0;
+  --color-text-subtle: #9da3cb;
+  --color-border-default: #2d3364;
+  --color-border-strong: #6c73a8;
+  --color-primary: #aab5ff;
+  --color-primary-hover: #c6ceff;
+  --color-primary-fg: #0b0e2b;
+  --color-primary-subtle: #262d66;
+  --color-carton: #2232b8;
+  --color-carton-line: #5a68d6;
+  --pack-stock: #2fc791;
+  --pack-transit: #ffc23d;
+  --pack-transit-soft: #5e4a1c;
+  --pack-sold: #757caa;
+  --pack-hold: #ff6276;
+  --pack-hold-bar: #151939;
+  --color-success-fg: #7fe5bd;
+  --color-success-bg: #123a37;
+  --color-warning: #ffc23d;
+  --color-warning-fg: #ffdd94;
+  --color-warning-subtle: #33291a;
+  --color-warning-border: #7d6020;
+  --color-danger: #ff8d9b;
+  --color-danger-fg: #ffa9b4;
+  --color-danger-bg: #43192f;
+  --color-info-fg: #b9bee0;
+  --color-info-bg: #252b57;
+  --verdict-info: #2232b8;
+  --shadow-float: 0 12px 40px rgb(0 0 0 / 0.5);
 }

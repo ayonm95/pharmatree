@@ -1,0 +1,57 @@
+/* The pack sheet: one cell per real pack, in the order the packs were made. */
+.sheet-wrap { container-type: inline-size; }
+.sheet { display: grid; grid-template-columns: repeat(10, minmax(0, 34px)); gap: 6px; }
+@container (min-width: 460px) { .sheet { grid-template-columns: repeat(20, minmax(0, 30px)); } }
+
+/* Totals over one batch's worth: smaller cells, so the sheet stays a glance. */
+.sheet-wrap .sheet-dense { grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 4px; }
+
+.cell { position: relative; display: block; aspect-ratio: 1; border-radius: 50%; }
+a.cell { transition: transform 140ms var(--ease-out); }
+a.cell:hover, a.cell:focus-visible { transform: scale(1.22); z-index: 1; }
+
+/* Shape as well as colour, so states never depend on colour alone. */
+.is-stock { background: var(--pack-stock); }
+.is-transit { background: linear-gradient(90deg, var(--pack-transit) 50%, var(--pack-transit-soft) 50%); box-shadow: inset 0 0 0 2px var(--pack-transit); }
+.is-sold { box-shadow: inset 0 0 0 2px var(--pack-sold); }
+.is-hold { background: linear-gradient(transparent 40%, var(--pack-hold-bar) 40% 60%, transparent 60%) center / 62% 100% no-repeat, var(--pack-hold); }
+/* Recalled or expired: nothing in the batch reads as healthy. */
+.is-void .sheet .is-stock, .is-void .legend .is-stock { background: var(--pack-sold); }
+.is-void-pack { background: var(--pack-sold); }
+.is-empty { background: var(--color-border-default); }
+.is-other { opacity: 0.3; }
+.is-selected { outline: 3px solid var(--color-primary); outline-offset: 2px; opacity: 1; z-index: 1; }
+
+/* The one orchestrated moment: packs press into the sheet when it first loads. */
+.sheet-press .cell { animation: press 420ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 9ms); }
+@keyframes press { from { opacity: 0; transform: scale(0.2); } 60% { transform: scale(1.14); } }
+
+/* The counts, until a pack is pointed at; then that pack, in the same place. */
+.sheet-foot { display: grid; margin-top: var(--space-4); }
+.sheet-foot > * { grid-area: 1 / 1; }
+.sheet-foot.has-readout .legend { visibility: hidden; }
+.sheet-readout { font-size: var(--text-sm); font-weight: 600; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px var(--space-5); font-size: var(--text-sm); }
+.legend li { display: inline-flex; align-items: center; gap: 8px; }
+.legend strong { font-variant-numeric: tabular-nums; }
+.pip { display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 50%; }
+
+.batch-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.batch-head h2, .batch-head h3 { font-size: 22px; font-stretch: 108%; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.batch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: var(--space-4); }
+.board-alert { margin: calc(var(--space-6) * -1) calc(var(--space-6) * -1) 0; padding: 10px var(--space-6); border-radius: var(--radius-surface) var(--radius-surface) 0 0; background: var(--verdict-danger); color: #fff; font-size: var(--text-sm); font-weight: 650; }
+@media (max-width: 640px) { .board-alert { margin: calc(var(--space-5) * -1) calc(var(--space-4) * -1) 0; padding-inline: var(--space-4); } }
+
+.holding { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2) var(--space-4); align-items: center; }
+@media (max-width: 720px) { .holding { grid-template-columns: minmax(0, 1fr) auto; } .holding .row { grid-column: 1 / -1; } }
+
+.disclosure > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; color: var(--color-primary); font-size: var(--text-sm); font-weight: 650; list-style: none; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary svg { transition: transform 160ms var(--ease-out); }
+.disclosure[open] > summary svg { transform: rotate(180deg); }
+.disclosure > div { padding-top: var(--space-3); }
+
+.create-layout { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--space-6); align-items: start; }
+@media (max-width: 1180px) { .create-layout { grid-template-columns: minmax(0, 1fr); } }
+.preview-name { font-size: clamp(28px, 4vw, 40px); font-weight: 750; font-stretch: 118%; letter-spacing: -0.03em; line-height: 1.02; overflow-wrap: anywhere; }

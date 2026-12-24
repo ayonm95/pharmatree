@@ -1,223 +1,83 @@
 "use client";
 
 import React from "react";
+import { ethers } from "ethers";
+import { QrCode } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CopyableHash } from "@/components/ui/CopyableHash";
+import type { Ledger } from "@/lib/chain/ledger";
 import { UnitRecord } from "@/types/pharmatree";
-import { unitLevelToName } from "@/lib/format";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateOnly } from "@/lib/format";
+import { medicineName, plural } from "@/lib/sheet";
 import { getTransferBadgeState } from "@/lib/statusFormatters";
-import { QrCode, CheckCircle, XCircle, RotateCcw } from "lucide-react";
 
 interface UnitDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   unit: UnitRecord | null;
   account: string;
-  role: { manufacturer: boolean; handler: boolean; qa?: boolean };
-  loading?: boolean;
-  onAccept?: (unitId: string) => Promise<unknown>;
-  onReject?: (unitId: string) => Promise<unknown>;
-  onReclaim?: (unitId: string) => Promise<unknown>;
-  onOpenQr?: (unit: UnitRecord) => void;
+  ledger: Ledger | null;
+  role: { manufacturer: boolean; handler: boolean; qa: boolean };
+  loading: boolean;
+  onAccept: (unitId: string) => Promise<boolean>;
+  onReject: (unitId: string) => Promise<boolean>;
+  onReclaim: (unitId: string) => Promise<boolean>;
+  onOpenQr: (unit: UnitRecord) => void;
 }
 
-export function UnitDetailModal({
-  isOpen,
-  onClose,
-  unit,
-  account,
-  role,
-  loading = false,
-  onAccept,
-  onReject,
-  onReclaim,
-  onOpenQr,
-}: UnitDetailModalProps) {
+export function UnitDetailModal({ isOpen, onClose, unit, account, ledger, role, loading, onAccept, onReject, onReclaim, onOpenQr }: UnitDetailModalProps) {
   if (!unit) return null;
 
-  const medicineName = (unit.metadata || "").split(",")[0]?.trim() || "Medicine";
-  const lowerAccount = account.toLowerCase();
-  const isPendingReceiver =
-    unit.status === 1 &&
-    unit.pendingReceiver &&
-    unit.pendingReceiver.toLowerCase() === lowerAccount;
-  const isRejected = unit.status === 3;
+  const batchId = unit.rootId === "0" ? unit.id : unit.rootId;
+  const batch = ledger?.batches.get(Number(batchId));
+  const incoming = unit.status === 1 && unit.pendingReceiver.toLowerCase() === account.toLowerCase();
+  const onHold = unit.status === 3;
   const canAct = Boolean(account) && (role.manufacturer || role.handler);
+  const badge = getTransferBadgeState(unit, unit.status === 0 ? unit.currentOwner : account);
+  const settle = (action: (id: string) => Promise<boolean>) => void action(unit.id).then((ok) => ok && onClose());
 
-  const rowStyle: React.CSSProperties = {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "var(--space-2) 0",
-    borderBottom: "1px solid var(--color-border-subtle)",
-    fontSize: "var(--text-sm)",
-  };
-
-  const labelStyle: React.CSSProperties = {
-    color: "var(--color-text-muted)",
-    fontWeight: 500,
-  };
-
-  const valueStyle: React.CSSProperties = {
-    color: "var(--color-text-main)",
-    fontWeight: 600,
-    textAlign: "right",
-  };
+  const facts: [string, React.ReactNode][] = [
+    ["Batch", `${batchId}${batch ? `, ${batch.lot}` : ""}`],
+    ["Expires", formatDateOnly(unit.expiry)],
+    ["Made by", <CopyableHash key="m" hash={unit.manufacturer} />],
+    [unit.status === 2 ? "Sold by" : "Held by", <CopyableHash key="h" hash={unit.currentOwner} />],
+    ["Created", formatDate(unit.createdAt)],
+  ];
+  if (unit.pendingReceiver !== ethers.ZeroAddress) facts.push(["On its way to", <CopyableHash key="r" hash={unit.pendingReceiver} />]);
+  if (unit.initiatedAt) facts.push(["Sent", formatDate(unit.initiatedAt)]);
+  if (unit.soldAt) facts.push(["Sold", formatDate(unit.soldAt)]);
+  if (onHold && unit.rejectedBy) facts.push(["Put on hold by", <CopyableHash key="x" hash={unit.rejectedBy} />]);
+  if (onHold && unit.rejectedAt) facts.push(["On hold since", formatDate(unit.rejectedAt)]);
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={medicineName}
-      subtitle={`Unit #${unit.displayId}`}
-      maxWidth="520px"
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-        {/* Status Header */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "var(--space-3)",
-            backgroundColor: "var(--color-bg-subtle)",
-            borderRadius: "var(--radius-control)",
-          }}
-        >
-          <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-muted)" }}>
-            Current State
-          </span>
-          <StatusBadge
-            status={unit.status}
-            label={getTransferBadgeState(unit, account).label}
-            variant={getTransferBadgeState(unit, account).variant}
-          />
-        </div>
-
-        {/* Details List */}
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={rowStyle}>
-            <span style={labelStyle}>Unit ID</span>
-            <span style={valueStyle}>
-              #{unit.id}
-              {unit.parentId !== "0" ? ` (Batch #${unit.rootId})` : ""}
-            </span>
-          </div>
-
-          <div style={rowStyle}>
-            <span style={labelStyle}>Packaging Level</span>
-            <span style={valueStyle}>{unitLevelToName(unit.level)}</span>
-          </div>
-
-          <div style={rowStyle}>
-            <span style={labelStyle}>Quantity</span>
-            <span style={{ ...valueStyle, fontVariantNumeric: "tabular-nums" }}>
-              {unit.quantity} units
-            </span>
-          </div>
-
-          <div style={rowStyle}>
-            <span style={labelStyle}>Manufacturer</span>
-            <CopyableHash hash={unit.manufacturer} />
-          </div>
-
-          <div style={rowStyle}>
-            <span style={labelStyle}>Current Owner</span>
-            <CopyableHash hash={unit.currentOwner} />
-          </div>
-
-          {unit.pendingReceiver && unit.pendingReceiver !== "0x0000000000000000000000000000000000000000" && (
-            <div style={rowStyle}>
-              <span style={labelStyle}>Pending Receiver</span>
-              <CopyableHash hash={unit.pendingReceiver} />
-            </div>
+    <Modal isOpen={isOpen} onClose={onClose} title={`${plural(Number(unit.quantity), "pack")} of ${medicineName(unit.metadata)}`}>
+      <div className="stack" style={{ gap: "var(--space-6)" }}>
+        <div><StatusBadge label={onHold ? "On hold" : badge.label} variant={badge.variant} /></div>
+        <dl className="facts">
+          {facts.map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>
+        <div className="row">
+          {incoming && (
+            <>
+              <Button loading={loading} disabled={!canAct} onClick={() => settle(onAccept)}>Accept</Button>
+              <Button variant="danger" disabled={!canAct || loading} onClick={() => settle(onReject)}>Reject</Button>
+            </>
           )}
-
-          {isRejected && unit.rejectedBy && (
-            <div style={rowStyle}>
-              <span style={{ ...labelStyle, color: "var(--color-danger)" }}>Rejected By</span>
-              <CopyableHash hash={unit.rejectedBy} />
-            </div>
-          )}
-
-          <div style={rowStyle}>
-            <span style={labelStyle}>Hierarchy (Parent / Root)</span>
-            <span style={valueStyle}>
-              {unit.parentId === "0" ? "Root Batch" : `Parent #${unit.parentId} / Root #${unit.rootId}`}
-            </span>
-          </div>
-
-          <div style={rowStyle}>
-            <span style={labelStyle}>Registration Date</span>
-            <span style={valueStyle}>{formatDate(unit.createdAt)}</span>
-          </div>
-
-          {unit.acceptedAt ? (
-            <div style={rowStyle}>
-              <span style={labelStyle}>Accepted Date</span>
-              <span style={valueStyle}>{formatDate(unit.acceptedAt)}</span>
-            </div>
-          ) : null}
-
-          {isRejected && unit.rejectedAt ? (
-            <div style={rowStyle}>
-              <span style={{ ...labelStyle, color: "var(--color-danger)" }}>Rejected Date</span>
-              <span style={valueStyle}>{formatDate(unit.rejectedAt)}</span>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Action Buttons */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-          {isPendingReceiver && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-2)" }}>
-              <Button
-                variant="primary"
-                onClick={() => onAccept && onAccept(unit.id)}
-                loading={loading}
-                disabled={!canAct}
-                icon={<CheckCircle size={16} />}
-              >
-                Accept Transfer
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => onReject && onReject(unit.id)}
-                loading={loading}
-                disabled={!canAct}
-                icon={<XCircle size={16} />}
-              >
-                Reject Transfer
-              </Button>
-            </div>
-          )}
-
-          {isRejected && role.qa && onReclaim && (
-            <Button
-              variant="primary"
-              onClick={() => onReclaim(unit.id)}
-              loading={loading}
-              icon={<RotateCcw size={16} />}
-            >
-              Release hold (Quality only)
-            </Button>
-          )}
-
-          {onOpenQr && (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                onClose();
-                onOpenQr(unit);
-              }}
-              icon={<QrCode size={16} />}
-            >
-              View pack labels (QR)
-            </Button>
-          )}
+          {onHold && role.qa && <Button loading={loading} onClick={() => settle(onReclaim)}>Release hold</Button>}
+          <Button
+            variant="secondary"
+            icon={<QrCode size={18} aria-hidden="true" />}
+            onClick={() => {
+              onClose();
+              onOpenQr(unit);
+            }}
+          >
+            Pack labels
+          </Button>
         </div>
       </div>
     </Modal>

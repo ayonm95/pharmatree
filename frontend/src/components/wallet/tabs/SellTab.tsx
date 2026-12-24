@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/Button";
 import { parsePackCode } from "@/lib/chain/ids";
 import { ownerOf, type Ledger } from "@/lib/chain/ledger";
 import { PackSummary, packVerdict } from "../PackSummary";
-import { headingStyle, inputStyle, labelStyle, mutedStyle } from "../fields";
 
 interface SellTabProps {
   account: string;
@@ -24,38 +23,25 @@ export function SellTab({ account, canSell, ledger, loading, onSellPack }: SellT
   const sellable = Boolean(ledger && code && mine && canSell && packVerdict(ledger, code).label === "Genuine");
 
   return (
-    <div className="fade-in" style={{ maxWidth: "720px" }}>
-      <Card padding="lg">
-        <h2 style={headingStyle}>Sell a pack</h2>
-        <label htmlFor="pack-code" style={labelStyle}>Scan or paste the pack code</label>
-        <input
-          id="pack-code"
-          autoFocus
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Pack code or verification link"
-          style={{ ...inputStyle, fontFamily: "var(--font-mono)" }}
-        />
-        {input && !code && <p style={mutedStyle}>That is not a pack code.</p>}
-        {!canSell && <p style={mutedStyle}>Selling needs a wallet with the Pharmacy role. You can still check codes.</p>}
-
+    <>
+      <Card padding="lg" className="stack">
+        <div className="field">
+          <label htmlFor="pack-code" className="field-label">Scan or paste the pack code</label>
+          <input id="pack-code" className="input font-mono" autoFocus autoComplete="off" spellCheck={false} value={input} onChange={(e) => setInput(e.target.value)} placeholder="0x…" />
+          {input && !code && <p className="error-text">That is not a pack code.</p>}
+          {!canSell && <p className="field-hint">Selling needs a wallet with the Pharmacy role. You can still check codes here.</p>}
+        </div>
         {ledger && code && (
-          <div style={{ marginTop: "var(--space-5)", display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-            <PackSummary ledger={ledger} code={code} />
-            {pack && canSell && !mine && <p style={mutedStyle}>This wallet does not hold that pack.</p>}
-            <div>
-              <Button
-                variant="primary"
-                loading={loading}
-                disabled={!sellable || loading}
-                onClick={() => void onSellPack(code).then((ok) => ok && setInput(""))}
-              >
-                Sell this pack
-              </Button>
-            </div>
+          <div className="row">
+            <Button size="lg" loading={loading} disabled={!sellable} onClick={() => void onSellPack(code).then((ok) => ok && setInput(""))}>
+              Sell this pack
+            </Button>
+            {pack && canSell && !mine && <p className="muted small">This wallet does not hold that pack.</p>}
           </div>
         )}
+        {code && !ledger && <p className="muted small">Reading the blockchain…</p>}
       </Card>
-    </div>
+      {ledger && code && <PackSummary ledger={ledger} code={code} account={account} />}
+    </>
   );
 }

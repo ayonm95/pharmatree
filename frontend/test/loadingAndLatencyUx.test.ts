@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { NetworkSyncBar } from "../src/components/ui/NetworkSyncBar";
-import { StockDonutChart } from "../src/components/wallet/charts/StockDonutChart";
 import { CreateTabSkeleton, AdminTabSkeleton } from "../src/components/wallet/TabSkeletons";
 
 describe("Milestone M1: Loading Animation & loading states", () => {
@@ -29,22 +28,6 @@ describe("Milestone M1: Loading Animation & loading states", () => {
       expect(html).toContain("opacity:1");
       expect(html).toContain("sync-shimmer");
       expect(html).toContain("Querying Sepolia RPC...");
-    });
-  });
-
-  describe("Feature 5: Animated SVG Donut Chart (StockDonutChart)", () => {
-    it("should render SVG with smooth CSS transition on stroke-dasharray and stroke-dashoffset", () => {
-      const html = renderToString(
-        React.createElement(StockDonutChart, {
-          activeCount: 15,
-          pendingCount: 5,
-          soldCount: 10,
-        })
-      );
-      expect(html).toContain("stroke-dasharray");
-      expect(html).toContain("stroke-dashoffset");
-      expect(html).toContain("stroke-dasharray 600ms cubic-bezier(0.16, 1, 0.3, 1)");
-      expect(html).toContain("50%"); // 15 / 30 = 50%
     });
   });
 

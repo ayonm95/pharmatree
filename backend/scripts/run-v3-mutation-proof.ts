@@ -81,8 +81,8 @@ const MUTATIONS: MutationSpec[] = [
     apply: (src) =>
       replaceExact(
         src,
-        `    ) external {\n        BoxData storage box = _requireExistingBox(boxId);\n        if (box.status != BoxStatus.Shipped) revert InvalidBoxState(boxId, BoxStatus.Shipped, box.status);\n\n        address receiver = box.intendedReceiver;`,
-        `    ) external {\n        BoxData storage box = _requireExistingBox(boxId);\n        if (box.status != BoxStatus.Shipped && box.status != BoxStatus.Received) revert InvalidBoxState(boxId, BoxStatus.Shipped, box.status);\n\n        address receiver = box.intendedReceiver;`,
+        `if (box.status != BoxStatus.Shipped) revert InvalidBoxState(boxId, BoxStatus.Shipped, box.status);\n\n        receiver = box.intendedReceiver;`,
+        `if (box.status != BoxStatus.Shipped && box.status != BoxStatus.Received) revert InvalidBoxState(boxId, BoxStatus.Shipped, box.status);\n\n        receiver = box.intendedReceiver;`,
         "M5"
       ),
   },
@@ -135,6 +135,12 @@ const MUTATIONS: MutationSpec[] = [
         `// MUTATED: skip box recall check`,
         "M9b"
       );
+      s = replaceExact(
+        s,
+        `if (_batches[box.batchId].recalled) revert BatchIsRecalled(box.batchId);`,
+        `// MUTATED: skip receipt recall check`,
+        "M9c"
+      );
       return s;
     },
   },
@@ -153,7 +159,7 @@ const MUTATIONS: MutationSpec[] = [
 
 function runTestSuite(backendDir: string): { passed: boolean; output: string } {
   try {
-    const out = execSync("npx hardhat test test/PharmaTreeV3.test.ts test/PharmaTreeV3Attacks.test.ts", {
+    const out = execSync("npx hardhat test test/PharmaTreeV3.test.ts test/PharmaTreeV3Attacks.test.ts test/PharmaTreeV3OneClick.test.ts", {
       cwd: backendDir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
