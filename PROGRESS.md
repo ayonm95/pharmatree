@@ -4,9 +4,11 @@
 - Production (pharmatree.vercel.app) runs `pharmatree/main` `407bc32` (redesign, PR #44), wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
 - No open work: `feat/ui-redesign` is merged and its remote branch deleted.
 - Old local branch `chore/post-merge-notes` is contained in it.
+- Left untracked on purpose: `.claude/launch.json` (local dev servers) and `evidence/branch-protection-before-pr31-2026-12-10.json` (live settings still match it).
 - `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
+- [ ] Owner: confirm `ayonm95/pharmatree` is meant to be public (this file used to say private).
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
@@ -34,11 +36,13 @@
 - Keep the CI job name "CI Security & Test Gate": branch protection requires it.
 - Local browser testing needs `NEXT_PUBLIC_CHAIN_ID=31337` (the CSP allows the local node only then).
 - `frontend/package-lock.json` needs `--legacy-peer-deps` to regenerate on its own.
-- Production deploys from `ayonm95/pharmatree` main (remotes `pharmatree`/`public-repo`, private). `git push origin` also pushes there.
+- Production deploys from `ayonm95/pharmatree` main (remotes `pharmatree`/`public-repo`; GitHub reports it **public**, checked 2026-12-26). `git push origin` also pushes there.
 - That repo does not allow auto-merge; merge after "CI Security & Test Gate" passes.
 
 ## Log
 ### Recent
+- 2026-12-26 19:50 · claude · docs/progress-after-pr44 · "docs(progress): correct repo visibility"
+  What: reviewed the leftover untracked files, corrected the repo visibility note | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
 - 2026-12-24 19:45 · claude · main · 407bc32
   What: merged PR #44 (redesign, faster loading, admin-only Roles, agent rules) and deployed | Files: PROGRESS.md | Verified: 8/8 PR checks; 8 live pages 200; live `/admin` closed to visitors. Owner reports having checked everything before the merge.
 - 2026-12-24 · claude · feat/ui-redesign · "docs(agents): remove outdated and conflicting rules"
@@ -53,9 +57,7 @@
   What: redeployed v3 to Sepolia, granted roles, updated manifests (owner approved) | Files: deployments, evidence | Verified: Etherscan source; live create/send/accept/sell/reject/cancel receipts. Not run live: QA release, recall.
 - 2026-12-11 · claude · feat/v3-wallet-only · a62e1a7 and later
   What: one-transaction contract changes; chain layer; screens; removed server, DB, keys, GS1, sandbox; slimmer CI; docs | Files: backend/contracts, frontend/src, .github, docs | Verified: 110 Hardhat, 30 Vitest, lint, build, Slither triage, bundle scan, browser click-through on local chain. Not verified: Sepolia, CI run on GitHub, Semgrep.
-- 2026-12-11 · claude · docs/v3-operations-audit · d018445
-  What: audit of failing operations and simplification plan | Files: docs/ | Verified: read-only Sepolia and production probes.
 
 ### Earlier
-- 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36).
+- 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan (docs/).
 - 2026-11 · antigravity: v2 hardening, live sales path, monitoring, evidence packs (details in PROGRESS_TRACKER.md).
