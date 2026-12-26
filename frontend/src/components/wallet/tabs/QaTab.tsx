@@ -9,7 +9,7 @@ import type { Batch, Ledger } from "@/lib/chain/ledger";
 import { holderName, medicineName, plural } from "@/lib/sheet";
 import type { WalletActions } from "@/hooks/useWalletActions";
 import type { UnitRecord } from "@/types/pharmatree";
-import { BatchAlert, BatchHead, batchTone } from "../BatchHead";
+import { BatchAlert, BatchHead, RecallNote, batchTone } from "../BatchHead";
 
 interface QaTabProps {
   isQa: boolean;
@@ -86,6 +86,7 @@ export function QaTab({ isQa, isAdmin, ledger, units, actions }: QaTabProps) {
             <Card key={b.id} className={`stack ${batchTone(b, now)}`}>
               <BatchAlert batch={b} now={now} />
               <BatchHead batch={b}>{recallAction(b)}</BatchHead>
+              <RecallNote batch={b} now={now} isAdmin={isAdmin} />
               <PackSheet ledger={ledger} batch={b} />
             </Card>
           ))}
