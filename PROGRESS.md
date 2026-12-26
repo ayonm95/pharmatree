@@ -8,7 +8,6 @@
 - `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
-- [ ] Owner: confirm `ayonm95/pharmatree` is meant to be public (this file used to say private).
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
@@ -25,6 +24,7 @@
 - 2026-12-24 · owner · Roles is shown to the admin wallet only, for now. Interface only: roles are public on chain and the contract enforces them.
 - 2026-12-24 · claude · pages draw saved records first, then refresh; `/verify` and Sell wait for the live read — a pack verdict must never come from old data.
 - 2026-12-24 · owner · `AGENTS.md` (`CLAUDE.md` links to it) holds project rules only; `PROGRESS.md` is the only tracker, `PROGRESS_TRACKER.md` is an archive.
+- 2026-12-26 · owner · `ayonm95/pharmatree` is public on purpose — never commit anything that should stay private.
 
 ## Gotchas
 - Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
@@ -36,13 +36,13 @@
 - Keep the CI job name "CI Security & Test Gate": branch protection requires it.
 - Local browser testing needs `NEXT_PUBLIC_CHAIN_ID=31337` (the CSP allows the local node only then).
 - `frontend/package-lock.json` needs `--legacy-peer-deps` to regenerate on its own.
-- Production deploys from `ayonm95/pharmatree` main (remotes `pharmatree`/`public-repo`; GitHub reports it **public**, checked 2026-12-26). `git push origin` also pushes there.
+- Production deploys from `ayonm95/pharmatree` main (remotes `pharmatree`/`public-repo`; **public**). `git push origin` also pushes there.
 - That repo does not allow auto-merge; merge after "CI Security & Test Gate" passes.
 
 ## Log
 ### Recent
 - 2026-12-26 19:50 · claude · docs/progress-after-pr44 · "docs(progress): correct repo visibility"
-  What: reviewed the leftover untracked files, corrected the repo visibility note | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
+  What: reviewed the leftover untracked files, corrected the repo visibility note (owner confirmed public) | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
 - 2026-12-24 19:45 · claude · main · 407bc32
   What: merged PR #44 (redesign, faster loading, admin-only Roles, agent rules) and deployed | Files: PROGRESS.md | Verified: 8/8 PR checks; 8 live pages 200; live `/admin` closed to visitors. Owner reports having checked everything before the merge.
 - 2026-12-24 · claude · feat/ui-redesign · "docs(agents): remove outdated and conflicting rules"
