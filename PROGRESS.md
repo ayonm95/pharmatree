@@ -12,7 +12,7 @@
 - [ ] Owner, in the preview with the QA wallet: release the 2 held demo packs and try a recall.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] After merge: remove unused Vercel env vars, disconnect Neon and Upstash (needs owner approval).
-- [ ] Owner: decide if the IEEE paper stays on commit `39db6aa` (server, relayer, seals) or moves to the wallet-only design; its title, abstract and conclusion are still open.
+- [ ] IEEE paper: write the title, abstract and conclusion; check in Word that it still fits 6 pages (about one spare line).
 - [ ] Later: update `report/` (paper, slides) for the wallet-only design.
 
 ## Decisions
@@ -26,6 +26,7 @@
 - 2026-12-24 · claude · pages draw saved records first, then refresh; `/verify` and Sell wait for the live read — a pack verdict must never come from old data.
 - 2026-12-24 · owner · `AGENTS.md` (`CLAUDE.md` links to it) holds project rules only; `PROGRESS.md` is the only tracker, `PROGRESS_TRACKER.md` is an archive.
 - 2026-12-26 · owner · `ayonm95/pharmatree` is public on purpose — never commit anything that should stay private.
+- 2026-12-26 · owner · the IEEE paper stays on commit `39db6aa` and only notes that the live portal runs a later version — its results were measured on that commit.
 
 ## Gotchas
 - Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
@@ -43,7 +44,7 @@
 ## Log
 ### Recent
 - 2026-12-26 20:35 · claude · docs/progress-after-pr44 · "docs(progress): log IEEE paper check"
-  What: checked the IEEE paper draft (kept outside the repo) against commit `39db6aa`, its tests, Sepolia and the cited sources; saved a corrected copy and a tracked-changes copy beside it | Files: PROGRESS.md | Verified: 123 Hardhat and 814/824 Vitest re-run at `39db6aa`, gas table, on-chain sizes and roles, DOIs; both files pass DOCX validation. Not verified: Word's own page layout, gazette text of G.S.R. 554(E).
+  What: checked the IEEE paper draft (kept outside the repo) against commit `39db6aa`, its tests, Sepolia and the cited sources; saved a corrected copy and a tracked-changes copy beside it; at the owner's request added one sentence (Section V-C) saying the live portal runs a later version | Files: PROGRESS.md | Verified: 123 Hardhat and 814/824 Vitest re-run at `39db6aa`, gas table, on-chain sizes and roles, DOIs; both files pass DOCX validation. Not verified: Word's own page layout, gazette text of G.S.R. 554(E).
 - 2026-12-26 19:50 · claude · docs/progress-after-pr44 · "docs(progress): correct repo visibility"
   What: reviewed the leftover untracked files, corrected the repo visibility note (owner confirmed public) | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
 - 2026-12-24 19:45 · claude · main · 407bc32
