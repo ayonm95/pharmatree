@@ -1,19 +1,19 @@
 # Progress
 
 ## Now
-- Production (pharmatree.vercel.app) runs `pharmatree/main` `407bc32` (redesign, PR #44), wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` matches it.
-- PR #45 (Quality page explains what a recalled batch waits for, plus tracker notes) goes to production when merged.
-- On chain, batch 1 (DEMO-1) is still recalled; clearing was proposed and the 24 h wait ended 2026-12-25, so only the admin wallet's Confirm clear is left.
-- Old local branch `chore/post-merge-notes` is contained in it.
+- Production (pharmatree.vercel.app) runs `pharmatree/main` `fc782a5` (PR #45), wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` is one commit behind.
+- IEEE paper: Draft 5 (kept outside the repo, beside Draft 4) describes only this version. Its numbers and how to repeat them: `evidence/paper-2026-12-28/`.
+- On chain nothing is recalled or on hold: the recall of batch 1 was cleared on 2026-12-27. 106 packs registered, 104 active, 2 sold.
+- Old local branches `chore/post-merge-notes` and `docs/progress-after-pr44` are contained in it.
 - Left untracked on purpose: `.claude/launch.json` (local dev servers) and `evidence/branch-protection-before-pr31-2026-12-10.json` (live settings still match it).
 - `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
-- [ ] Owner, with the admin wallet (`0x6537…1537`): Quality > batch 1 > Confirm clear.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] After merge: remove unused Vercel env vars, disconnect Neon and Upstash (needs owner approval); this also ends the Neon branch limit for good.
-- [ ] Owner: export the IEEE paper's PDF from Google Docs once more; the first export was checked and its layout flaws are fixed in the Word file.
+- [ ] Owner: read IEEE Draft 5, export its PDF from Google Docs and check the layout.
+- [ ] Owner decides: clear old-version files from the public repo (retired contract with its 70 tests, PostgreSQL-era logs in `evidence/` and `GATE_RESULT.md`); the paper links to this repo.
 - [ ] Later: update `report/` (paper, slides) for the wallet-only design.
 
 ## Decisions
@@ -27,7 +27,7 @@
 - 2026-12-24 · claude · pages draw saved records first, then refresh; `/verify` and Sell wait for the live read — a pack verdict must never come from old data.
 - 2026-12-24 · owner · `AGENTS.md` (`CLAUDE.md` links to it) holds project rules only; `PROGRESS.md` is the only tracker, `PROGRESS_TRACKER.md` is an archive.
 - 2026-12-26 · owner · `ayonm95/pharmatree` is public on purpose — never commit anything that should stay private.
-- 2026-12-26 · owner · the IEEE paper stays on commit `39db6aa` and only notes that the live portal runs a later version — its results were measured on that commit.
+- 2026-12-28 · owner · the IEEE paper describes only the current version: no commits, older versions or PostgreSQL — keeps it simple. The hidden scratch code and gas-free sales left the paper because this version does not have them.
 
 ## Gotchas
 - Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
@@ -43,9 +43,12 @@
 - That repo does not allow auto-merge; merge after "CI Security & Test Gate" passes.
 - Vercel check stuck on "deploying" while the build is READY: Neon adds a database branch per preview git branch and the free plan stops at 10. Delete old `preview/*` Neon branches, then push again.
 - Releasing held packs does not lift a batch recall: QA proposes clearing, 24 h pass, then the admin confirms.
+- Sepolia gas is up to 5 times Hardhat's for actions that create records, since its October 2026 upgrade (EIP-8037). Use `evidence/paper-2026-12-28/measure-gas.mjs` for real figures.
 
 ## Log
 ### Recent
+- 2026-12-28 16:10 · claude · docs/ieee-paper-current-version · "docs(evidence): add measurements behind the IEEE paper"
+  What: owner asked for a paper on the current version only and why 10 PostgreSQL tests showed as skipped (they belonged to the old server build, removed in PR #37); rewrote the paper as Draft 5, redrew its figures and re-measured everything on `fc782a5` | Files: evidence/paper-2026-12-28, PROGRESS.md | Verified: 40/40 contract tests incl. 800,000 fuzz steps, 43/43 app tests, 10/10 mutations, coverage, gas on Sepolia rules, on-chain history; file passes DOCX validation, 6 pages in a preview matched to the Draft 4 PDF. Not verified: layout in Word or Google Docs itself.
 - 2026-12-26 22:25 · claude · docs/progress-after-pr44 · "fix(quality): say what a recalled batch is waiting for"
   What: owner saw batch 1 still red after releasing its packs; the chain does say recalled, so the page now explains the remaining step; deleted 9 leftover Neon preview branches (owner approved) that blocked the Vercel check | Files: BatchHead, QaTab, test/recallNote | Verified: batchInfo(1) on Sepolia, lint, tsc, 37 Vitest (6 local-chain tests skipped), build. Not verified: Confirm clear with the admin wallet.
 - 2026-12-26 20:35 · claude · docs/progress-after-pr44 · "docs(progress): log IEEE paper check"
@@ -60,9 +63,7 @@
   What: ledger kept between pages, drawn from cache or snapshot at once, newest 9,000 blocks read in one call; modals, Sell and Quality load on demand; Roles hidden and closed to non-admins | Files: useChainData, chain/load, nav, PharmaWalletView, AdminTab, OverviewTab, test/navAndSavedLedger | Verified: 39 Vitest incl. 6 on a local chain, lint, tsc, build; first-visit data 8.5-10.7 s (live site) to 0.1-2.2 s (local production build); Roles checked as visitor, admin and other wallet with a stand-in. Not verified: real MetaMask.
 - 2026-12-24 16:55 · claude · feat/ui-redesign · "feat(ui): redesign around the pack sheet"
   What: matched local `main` to GitHub; redesigned every page, dialog, icon, phone navigation and dark mode; chain code and contract unchanged | Files: frontend/src, frontend/public, frontend/test | Verified: lint, build, 35 Vitest incl. 6 on a local chain; browser run of create/send/accept/reject/cancel/sell/hold/release/recall/grant with a stand-in wallet; contrast and phone overflow; Sepolia read. Not verified: real MetaMask, printed labels, other browsers.
-- 2026-12-11 · claude · main · 27367bd
-  What: merged PR #37 and deployed to production; retargeted mutation proof (local) | Files: PROGRESS.md, backend/scripts | Verified: 8/8 PR checks, live pages 200, /pack redirects, new address in live bundle, 10/10 mutations. Not verified: MetaMask actions on the live site, QA on Sepolia.
 
 ### Earlier
-- 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan (docs/); wallet-only rewrite with one-transaction contract, server, DB, keys and GS1 removed (PR #37); v3 redeployed to Sepolia with roles granted.
+- 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan (docs/); wallet-only rewrite with one-transaction contract, server, DB, keys and GS1 removed (PR #37); v3 redeployed to Sepolia with roles granted and released to production.
 - 2026-11 · antigravity: v2 hardening, live sales path, monitoring, evidence packs (details in PROGRESS_TRACKER.md).
