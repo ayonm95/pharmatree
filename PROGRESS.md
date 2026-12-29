@@ -1,7 +1,7 @@
 # Progress
 
 ## Now
-- Production (pharmatree.vercel.app) runs `pharmatree/main`, wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934). Local `main` is behind it.
+- Production (pharmatree.vercel.app) runs `pharmatree/main` `0a58a19` (PR #46), wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934).
 - IEEE paper: Draft 5 (kept outside the repo, beside Draft 4) describes only this version. Its numbers and how to repeat them: `evidence/paper-2026-12-28/`.
 - The repo holds only the current version. Older builds are in git history and in 16 old branches on GitHub.
 - On chain nothing is recalled or on hold: the recall of batch 1 was cleared on 2026-12-27. 106 packs registered, 104 active, 2 sold.
@@ -47,11 +47,12 @@
 - Releasing held packs does not lift a batch recall: QA proposes clearing, 24 h pass, then the admin confirms.
 - Sepolia gas is up to 5 times Hardhat's for actions that create records, since its October 2026 upgrade (EIP-8037). Use `evidence/paper-2026-12-28/measure-gas.mjs` for real figures.
 - `backend/slither-triage.json` is empty on purpose: the CI check fails on entries that match no finding, and all 7 were in the retired contract.
+- On a new PR Vercel may cancel its first preview and start another at once; the check then shows "Canceled from the Vercel Dashboard" as failed. Wait for the newer status before treating it as a failure.
 
 ## Log
 ### Recent
-- 2026-12-29 19:10 · claude · docs/ieee-paper-current-version · "chore(repo): keep only the current version"
-  What: at the owner's request removed `PharmaTree.sol` with its 4 test files and fixture, 46 logs and the operations audit of the server build, `PROGRESS_TRACKER.md` and the old addresses in the three `sepolia.json` files; moved the two forwarder checks only the old tests had (forged signature, faked sender) into the current ERC-2771 test; rewrote backend/README for the contract in use, trimmed the Vercel note; owner approved push, PR and merge | Files: backend, evidence, deployments, frontend/src/deployments, READMEs, AGENTS.md | Verified in a clean copy: `npx hardhat test` 40/40 incl. 800,000 fuzz steps, same coverage as in the paper, compiles without the old contract, 43/43 app tests, lint, tsc, build with a live ledger snapshot, size, security negatives.
+- 2026-12-29 19:30 · claude · main · 0a58a19 (PR #46)
+  What: at the owner's request removed `PharmaTree.sol` with its 4 test files and fixture, 46 logs and the operations audit of the server build, `PROGRESS_TRACKER.md` and the old addresses in the three `sepolia.json` files; moved the two forwarder checks only the old tests had (forged signature, faked sender) into the current ERC-2771 test; rewrote backend/README for the contract in use, trimmed the Vercel note; owner approved push, PR and merge | Files: backend, evidence, deployments, frontend/src/deployments, READMEs, AGENTS.md | Verified in a clean copy: `npx hardhat test` 40/40 incl. 800,000 fuzz steps, same coverage as in the paper, compiles without the old contract, 43/43 app tests, lint, tsc, build with a live ledger snapshot, size, security negatives. CI: all 8 checks pass, Slither 0 high or medium. After the merge: 8 live pages 200, one sold and one unsold pack looked up correctly, old addresses gone from the site's scripts.
 - 2026-12-28 16:10 · claude · docs/ieee-paper-current-version · "docs(evidence): add measurements behind the IEEE paper"
   What: owner asked for a paper on the current version only and why 10 PostgreSQL tests showed as skipped (they belonged to the old server build, removed in PR #37); rewrote the paper as Draft 5, redrew its figures and re-measured everything on `fc782a5` | Files: evidence/paper-2026-12-28, PROGRESS.md | Verified: 40/40 contract tests incl. 800,000 fuzz steps, 43/43 app tests, 10/10 mutations, coverage, gas on Sepolia rules, on-chain history; file passes DOCX validation, 6 pages in a preview matched to the Draft 4 PDF. Not verified: layout in Word or Google Docs itself.
 - 2026-12-26 22:25 · claude · docs/progress-after-pr44 · "fix(quality): say what a recalled batch is waiting for"
