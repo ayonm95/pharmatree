@@ -8,18 +8,6 @@
       "deploymentTx": "0x2709c4200937747cab1f186779059d160d10d7df9d75941ecba821bbe690dbac",
       "status": "active"
     },
-    "PharmaTreeV3Previous": {
-      "address": "0xbdD3260cA27e36A53B418B64a63F9DECE753bC92",
-      "deploymentBlock": 12309978,
-      "deploymentTx": "0xeff14dff6aedc0e96becc32cfff99aacb7dc0d4f191722bee511ae812f47c4c5",
-      "status": "superseded-2026-12-11"
-    },
-    "PharmaTree": {
-      "address": "0x3f8E34B3D371253B47704bf1e1938a8dc01007Cc",
-      "deploymentBlock": 12042702,
-      "deploymentTx": "0x89dfea0aa771d7f89733c570649d63e6ffd1be5d9c05125edb61c1e8bad0537a",
-      "status": "legacy"
-    },
     "PharmaTreeForwarder": {
       "address": "0x2d24b5b481d0981AE7904790e9d8BF4c162b6c8c"
     }
@@ -28,9 +16,6 @@
   "manufacturer": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
   "pharmacy": "0xe88a5608B536BCc9d557823234BacA9a00F2540B",
   "qaAuditor": "0x1589df48e9F04926E260Bf813c42dFb4a71893A3",
-  "relayer": "0x335684Cfb813f673fed3f2bb87BF2778D4E96A72",
-  "seededUnitsCount": 10,
-  "deployedAt": "2026-11-01T18:13:50.264Z",
   "v3DefaultAdmin": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537",
   "v3DeployedAt": "2026-12-11T06:19:13.325Z",
   "safeAdmin": "0x65371f0ddFa0AD6e7655243cD2A2567328EA1537"
