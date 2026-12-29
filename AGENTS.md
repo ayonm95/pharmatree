@@ -18,7 +18,7 @@ Wallet-only medicine tracking on Sepolia. `backend/` is the Hardhat contract, `f
 - Use plain search for exact text, CSS and config.
 
 ## Tracker and git
-- `PROGRESS.md` is the only tracker. `PROGRESS_TRACKER.md` is an old archive: do not read or update it.
+- `PROGRESS.md` is the only tracker.
 - Production deploys from `main` of remote `pharmatree` (ayonm95/pharmatree). Work on a branch and merge through a PR, only when the owner says so.
 - Do not use `git push origin`: that remote also pushes to the older ayonm95/Pharma repo.
 - The owner (`ayonm95`) is the only author. No AI co-author, trailer or attribution anywhere.
