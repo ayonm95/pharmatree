@@ -41,6 +41,6 @@
 
 ## Tests
 
-- `backend/test/`: contract behaviour, attacks, differential fuzzing, one-transaction flows, legacy v2.
+- `backend/test/`: contract behaviour, attacks, differential fuzzing, one-transaction flows.
 - `frontend/test/chainUnit.test.ts`: codes, ledger, plans, verdicts, error messages.
 - `frontend/test/chainFlows.int.test.ts` (`CHAIN_INT=1`): the app's chain layer against a deployed contract on a local node.

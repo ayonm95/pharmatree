@@ -82,7 +82,6 @@ cd backend && npx hardhat compile && HARDHAT_NETWORK=sepolia npm run deploy:v3
 | Path | Contents |
 |---|---|
 | `backend/contracts/PharmaTreeV3.sol` | The contract in use |
-| `backend/contracts/PharmaTree.sol` | Legacy v2 contract, kept with its tests; the app no longer uses it |
 | `frontend/src/lib/chain/` | Event ledger, quantity rows, transaction building, error messages |
 | `frontend/src/components/wallet/` | Screens |
 | `deployments/` | Contract addresses |

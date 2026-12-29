@@ -17,7 +17,7 @@ Version measured: the live one, `pharmatree/main` `fc782a5`, contract `0x6827E72
 
 Mutation proof and coverage were compiled with solc 0.8.36, because 0.8.24 could not be downloaded that day. Both depend on the source, not on the compiler version. All gas figures use the 0.8.24 build.
 
-`npx hardhat test` without a file list runs 110 tests: 70 of them are for the retired contract and the forwarder and are not in the paper.
+On that day the repo also held the retired contract and its 70 tests. They are not in the paper and were removed on 29 December 2026, so `npx hardhat test` now runs only the 40 tests above.
 
 ## Gas
 

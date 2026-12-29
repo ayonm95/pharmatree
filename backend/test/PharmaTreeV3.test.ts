@@ -849,8 +849,8 @@ describe("PharmaTreeV3 Smart Contract", function () {
       );
     });
 
-    it("supports gasless ERC-2771 meta-transactions via PharmaTreeForwarder by zero-role relayer", async function () {
-      const { pharmaTreeV3, v3Address, forwarder, chainId, manufacturer, handler2, relayer } =
+    it("supports gasless ERC-2771 meta-transactions via PharmaTreeForwarder by zero-role relayer, refusing forged senders", async function () {
+      const { pharmaTreeV3, v3Address, forwarder, chainId, manufacturer, handler2, relayer, unauthorized, roles } =
         await loadFixture(deployPharmaTreeV3Fixture);
       const expiry = await futureExpiry();
 
@@ -925,6 +925,18 @@ describe("PharmaTreeV3 Smart Contract", function () {
       await expect(forwarder.connect(relayer).execute(await buildForwardRequest(handler2, forwarder, v3Address, sellData)))
         .to.emit(pharmaTreeV3, "UnitSold")
         .withArgs(units[0], 1, handler2.address, boxId);
+
+      // The forwarder refuses a request signed by anyone but the sender it names
+      const sellNext = pharmaTreeV3.interface.encodeFunctionData("sellUnit", [units[1]]);
+      const signedByOther = await buildForwardRequest(unauthorized, forwarder, v3Address, sellNext);
+      await expect(
+        forwarder.connect(relayer).execute({ ...signedByOther, from: handler2.address })
+      ).to.be.revertedWithCustomError(forwarder, "ERC2771ForwarderInvalidSigner");
+
+      // Called directly, the contract ignores a sender address appended to the call data
+      await expect(unauthorized.sendTransaction({ to: v3Address, data: ethers.concat([sellNext, handler2.address]) }))
+        .to.be.revertedWithCustomError(pharmaTreeV3, "AccessControlUnauthorizedAccount")
+        .withArgs(unauthorized.address, roles.DISPENSER_ROLE);
     });
   });
 

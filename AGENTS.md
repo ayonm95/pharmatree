@@ -5,7 +5,7 @@ Wallet-only medicine tracking on Sepolia. `backend/` is the Hardhat contract, `f
 ## Commands (npm)
 | Task | Command |
 |------|---------|
-| Contract tests, one file | `cd backend && npx hardhat test test/PharmaTree.test.ts` |
+| Contract tests, one file | `cd backend && npx hardhat test test/PharmaTreeV3.test.ts` |
 | Frontend tests, one file | `cd frontend && npx vitest run test/chainUnit.test.ts` |
 | App flows on a local chain | `cd backend && npx hardhat node`, then `cd frontend && CHAIN_INT=1 npx vitest run` |
 | Lint | `npm run lint` |
