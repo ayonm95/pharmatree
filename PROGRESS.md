@@ -10,6 +10,8 @@
 - `report/`, remote `origin` (ayonm95/Pharma, older diverged repo) and Vercel env vars are left as they are (owner, 2026-12-11).
 
 ## Next
+- [ ] Owner: revoke the RPC provider key used until October 2026 (it is in git history), then delete the old branches.
+- [ ] Owner decides: dependency updates, Dependabot alerts, tighter CSP, pinned CI tools (security check of 2027-01-02).
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] Optional, owner decides: remove the old server's Vercel env vars (of those set there the app reads only `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_CHAIN_ID`); delete the leftover Neon branch `preview/docs/ieee-paper-current-version`; disconnect Upstash (created through Vercel, so check first whether uninstalling deletes its data).
@@ -51,6 +53,8 @@
 
 ## Log
 ### Recent
+- 2027-01-02 10:15 · claude · docs/progress-after-pr46 · "docs(progress): record security check"
+  What: owner asked for a check for leaked keys and commits by others; no code changed | Files: PROGRESS.md | Verified: every git object and PR ref searched for the local wallet keys (none found), gitleaks with default rules, live bundle 18 chunks clean, contract read, npm audit. Not verified: whether the old RPC key still works; no tests run.
 - 2026-12-29 19:50 · claude · docs/progress-after-pr46 · "docs(progress): record Neon disconnected from Vercel"
   What: owner approved and signed in; removed the connection in the Neon Console (project settings, Vercel, Disconnect). It is Neon's connectable-account type, so this does not delete the database | Files: PROGRESS.md | Verified: Neon lists no Vercel connection, the production branch is no longer locked by Vercel and has the same size, 8 live pages 200. Not verified: that PR previews no longer restart (shows on the next PR).
 - 2026-12-29 19:30 · claude · main · 0a58a19 (PR #46)
@@ -65,9 +69,7 @@
   What: reviewed the leftover untracked files, corrected the repo visibility note (owner confirmed public) | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
 - 2026-12-24 19:45 · claude · main · 407bc32
   What: merged PR #44 (redesign, faster loading, admin-only Roles, agent rules) and deployed | Files: PROGRESS.md | Verified: 8/8 PR checks; 8 live pages 200; live `/admin` closed to visitors. Owner reports having checked everything before the merge.
-- 2026-12-24 · claude · feat/ui-redesign · "docs(agents): remove outdated and conflicting rules"
-  What: dropped the duplicate command, the push-to-main rule, the second tracker and the unused claude-mem steps | Files: AGENTS.md, PROGRESS.md | Verified: CLAUDE.md link intact, index command run.
 
 ### Earlier
-- 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan; wallet-only rewrite with one-transaction contract, server, DB, keys and GS1 removed (PR #37); v3 redeployed to Sepolia with roles granted and released to production; every page redesigned around the pack sheet, saved records drawn first for speed, Roles for the admin only (PR #44).
+- 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan; wallet-only rewrite with one-transaction contract, server, DB, keys and GS1 removed (PR #37); v3 redeployed to Sepolia with roles granted and released to production; every page redesigned around the pack sheet, saved records drawn first for speed, Roles for the admin only (PR #44); outdated agent rules removed.
 - 2026-11 · antigravity: v2 hardening, live sales path, monitoring, evidence packs (details: `git show fc782a5:PROGRESS_TRACKER.md`).
