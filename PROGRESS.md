@@ -2,7 +2,7 @@
 
 ## Now
 - Production (pharmatree.vercel.app) runs `pharmatree/main` `0a58a19` (PR #46), wallet-only v3, contract `0x6827E72fa500b682e5954535269F2b85E3A3196F` (block 12313934).
-- IEEE paper: Draft 5 (kept outside the repo, beside Draft 4) describes only this version. Its numbers and how to repeat them: `evidence/paper-2026-12-28/`.
+- IEEE paper: Draft 6 (kept outside the repo, beside Drafts 4 and 5) is the owner's own text in the IEEE two-column layout, 6 pages, with a PDF. It describes only this version. Its numbers and how to repeat them: `evidence/paper-2026-12-28/`.
 - The repo holds only the current version. Older builds are in git history and in 16 old branches on GitHub.
 - On chain nothing is recalled or on hold: the recall of batch 1 was cleared on 2026-12-27. 106 packs registered, 104 active, 2 sold.
 - Old local branches `chore/post-merge-notes` and `docs/progress-after-pr44` are contained in it.
@@ -15,7 +15,7 @@
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] Optional, owner decides: remove the old server's Vercel env vars (of those set there the app reads only `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_CHAIN_ID`); delete the leftover Neon branch `preview/docs/ieee-paper-current-version`; disconnect Upstash (created through Vercel, so check first whether uninstalling deletes its data).
-- [ ] Owner: read IEEE Draft 5, export its PDF from Google Docs and check the layout.
+- [ ] Owner: read IEEE Draft 6; after any edit, export the PDF from Word or Google Docs.
 - [ ] Optional, owner decides: delete the 16 old branches on GitHub that still hold the old server code.
 - [ ] Later: update `report/` (paper, slides) for the wallet-only design.
 
@@ -50,9 +50,12 @@
 - Sepolia gas is up to 5 times Hardhat's for actions that create records, since its October 2026 upgrade (EIP-8037). Use `evidence/paper-2026-12-28/measure-gas.mjs` for real figures.
 - `backend/slither-triage.json` is empty on purpose: the CI check fails on entries that match no finding, and all 7 were in the retired contract.
 - Until 2026-12-29 the Neon link restarted Vercel's first preview of a PR (the check shows "Canceled from the Vercel Dashboard") and blocked previews at 10 database branches. It is disconnected; if either still happens, look for another cause.
+- Printing a Word preview to PDF can lose the paper's layout (the PDF of 2026-12-30: one column, Arial, 16 pages). Export from Word or Google Docs.
 
 ## Log
 ### Recent
+- 2027-01-02 10:11 · claude · docs/progress-after-pr46 · "docs(progress): record IEEE Draft 6"
+  What: owner wrote their own version of the paper and asked for the IEEE format, spelling only, and whatever it mentions but lacks; kept the wording, added the figures, tables, algorithm, references and missing sections from Draft 5, and corrected 9 facts that disagreed with the contract or the tables (for example 11.6, not 1.66, million gas for a batch of 100) | Files: PROGRESS.md (paper outside the repo) | Verified: word-by-word comparison with the owner's file, DOCX validation, every reference, figure and table cited, numbers against the tables, page layout with a renderer that breaks the Draft 4 file as Google Docs does. Not verified: opened in Word or Google Docs itself.
 - 2027-01-02 10:15 · claude · docs/progress-after-pr46 · "docs(progress): record security check"
   What: owner asked for a check for leaked keys and commits by others; no code changed | Files: PROGRESS.md | Verified: every git object and PR ref searched for the local wallet keys (none found), gitleaks with default rules, live bundle 18 chunks clean, contract read, npm audit. Not verified: whether the old RPC key still works; no tests run.
 - 2026-12-29 19:50 · claude · docs/progress-after-pr46 · "docs(progress): record Neon disconnected from Vercel"
@@ -67,8 +70,6 @@
   What: checked the IEEE paper draft (kept outside the repo) against commit `39db6aa`, its tests, Sepolia and the cited sources; saved a corrected copy and a tracked-changes copy beside it; at the owner's request added one sentence (Section V-C) saying the live portal runs a later version, then wrote the abstract and conclusion from the paper's own text | Files: PROGRESS.md | Verified: 123 Hardhat and 814/824 Vitest re-run at `39db6aa`, gas table, on-chain sizes and roles, DOIs; both files pass DOCX validation. Owner confirmed it fits the 7-page limit; the first Google Docs PDF has 6 pages and its text matches the Word file. Not verified: gazette text of G.S.R. 554(E).
 - 2026-12-26 19:50 · claude · docs/progress-after-pr44 · "docs(progress): correct repo visibility"
   What: reviewed the leftover untracked files, corrected the repo visibility note (owner confirmed public) | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
-- 2026-12-24 19:45 · claude · main · 407bc32
-  What: merged PR #44 (redesign, faster loading, admin-only Roles, agent rules) and deployed | Files: PROGRESS.md | Verified: 8/8 PR checks; 8 live pages 200; live `/admin` closed to visitors. Owner reports having checked everything before the merge.
 
 ### Earlier
 - 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan; wallet-only rewrite with one-transaction contract, server, DB, keys and GS1 removed (PR #37); v3 redeployed to Sepolia with roles granted and released to production; every page redesigned around the pack sheet, saved records drawn first for speed, Roles for the admin only (PR #44); outdated agent rules removed.
