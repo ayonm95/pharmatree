@@ -19,6 +19,12 @@ description = "12-character Crockford Base32 scratch seal secret assignment"
 regex = '''(?i)(?:sealSecret|sealCode|scratchSecret|demoCode)\s*[:=]\s*['"]([0-9A-HJKMNP-TV-Z]{12})['"]'''
 keywords = ["sealSecret", "sealCode", "scratchSecret", "demoCode"]
 
+[[rules]]
+id = "rpc-provider-key"
+description = "RPC provider key in an endpoint URL (Infura, Alchemy)"
+regex = '''(?i)(?:infura\.io/(?:ws/)?v3/([0-9a-f]{32})|alchemy\.com/v2/([a-z0-9_-]{32}))(?:[^a-z0-9_-]|$)'''
+keywords = ["infura.io", "alchemy.com"]
+
 [allowlist]
 description = "Global allowlist for example env files and test fixtures"
 commits = [

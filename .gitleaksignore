@@ -1,0 +1,5 @@
+# One old Infura key, removed from the code in October 2026. It stays in history, so it must be
+# revoked in the Infura dashboard. Only these exact findings are skipped; new ones still fail CI.
+51b8fef2159c9ea7f00538f566e5a45e750a9682:src/app/verify/page.tsx:rpc-provider-key:68
+5cf63711433a26f9f23d1a5259946d13e3c1ede6:frontend/src/lib/rpc.ts:rpc-provider-key:10
+e95dcd269344eb5e3939cd3a24675712023deebc:.github/workflows/ci.yml:rpc-provider-key:39

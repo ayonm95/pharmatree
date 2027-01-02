@@ -1,4 +1,5 @@
 import { ethers } from "ethers";
+import { PUBLIC_SEPOLIA_RPCS } from "./rpcEndpoints";
 
 const DEFAULT_SEPOLIA_CHAIN_ID = 11155111;
 
@@ -23,12 +24,6 @@ function getNetworkConfig(): { chainId: number; name: string } {
       : "custom";
   return { chainId, name };
 }
-
-const PUBLIC_SEPOLIA_RPCS = [
-  "https://ethereum-sepolia-rpc.publicnode.com",
-  "https://sepolia.gateway.tenderly.co",
-  "https://gateway.tenderly.co/public/sepolia",
-];
 
 function isLocalRpc(url: string): boolean {
   return (
