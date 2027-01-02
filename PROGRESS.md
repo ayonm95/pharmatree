@@ -11,7 +11,8 @@
 
 ## Next
 - [ ] Owner: revoke the RPC provider key used until October 2026 (it is in git history), then delete the old branches.
-- [ ] Owner decides: dependency updates, Dependabot alerts, tighter CSP, pinned CI tools (security check of 2027-01-02).
+- [ ] Owner: push `fix/security-hardening` when ready; turn on Dependabot alerts; move the contract admin to its own wallet.
+- [ ] Later: Hardhat toolbox 7 (Hardhat 3) clears the remaining low and moderate backend advisories.
 - [ ] Optional: refresh the ledger snapshot between deploys; the background read grows by about 7,200 blocks a day.
 - [ ] Owner checks the Vercel deployment with MetaMask.
 - [ ] Optional, owner decides: remove the old server's Vercel env vars (of those set there the app reads only `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_CHAIN_ID`); delete the leftover Neon branch `preview/docs/ieee-paper-current-version`; disconnect Upstash (created through Vercel, so check first whether uninstalling deletes its data).
@@ -35,6 +36,8 @@
 - 2026-12-29 · owner · Neon disconnected from Vercel, the database itself stays in the Neon account — the app uses no database.
 
 ## Gotchas
+- A new RPC host must be added to `frontend/src/lib/rpcEndpoints.ts` or set as `NEXT_PUBLIC_RPC_URL` at build time; the CSP blocks any other.
+- CI needs Node 22: the Hardhat engine (`edr`) no longer supports 20.
 - Helpers used by loading skeletons must not be exported from a `"use client"` file: the page then returns 500 on direct load, while in-app navigation and `tsc` look fine.
 - After resetting a local chain, clear `pharmatree:ledger*` in localStorage or the app shows "Could not read the blockchain".
 - `deploy-v3.ts --update-manifests` overwrites the active v3 entry; earlier addresses are only in git history (owner, 2026-12-29).
@@ -54,6 +57,8 @@
 
 ## Log
 ### Recent
+- 2027-01-02 14:35 · claude · fix/security-hardening · "fix(security): update packages, tighten CSP and pin CI tools"
+  What: owner approved the repo fixes from the security check, no push; npm updates plus overrides for `ws`, `lodash`, `tmp`, `serialize-javascript`; CSP allows only our own scripts and the RPC hosts; CI actions, uv, Semgrep, Slither and the Gitleaks checksum pinned, CI on Node 22; Gitleaks rule for RPC provider keys | Files: package files, ci.yml, .gitleaks.toml, .gitleaksignore, next.config.ts, rpcEndpoints.ts, check-security-negatives.sh | Verified: 40/40 contract tests incl. fuzz, 43/43 app tests, lint, tsc, build, security negatives, Slither and Semgrep gates, every page in a production build with no CSP error; npm audit 0 in root and frontend, no high or critical in backend. Not verified: the workflow on GitHub, a real wallet transaction.
 - 2027-01-02 10:11 · claude · docs/progress-after-pr46 · "docs(progress): record IEEE Draft 6"
   What: owner wrote their own version of the paper and asked for the IEEE format, spelling only, and whatever it mentions but lacks; kept the wording, added the figures, tables, algorithm, references and missing sections from Draft 5, and corrected 9 facts that disagreed with the contract or the tables (for example 11.6, not 1.66, million gas for a batch of 100) | Files: PROGRESS.md (paper outside the repo) | Verified: word-by-word comparison with the owner's file, DOCX validation, every reference, figure and table cited, numbers against the tables, page layout with a renderer that breaks the Draft 4 file as Google Docs does. Not verified: opened in Word or Google Docs itself.
 - 2027-01-02 10:15 · claude · docs/progress-after-pr46 · "docs(progress): record security check"
@@ -68,8 +73,6 @@
   What: owner saw batch 1 still red after releasing its packs; the chain does say recalled, so the page now explains the remaining step; deleted 9 leftover Neon preview branches (owner approved) that blocked the Vercel check | Files: BatchHead, QaTab, test/recallNote | Verified: batchInfo(1) on Sepolia, lint, tsc, 37 Vitest (6 local-chain tests skipped), build. Not verified: Confirm clear with the admin wallet.
 - 2026-12-26 20:35 · claude · docs/progress-after-pr44 · "docs(progress): log IEEE paper check"
   What: checked the IEEE paper draft (kept outside the repo) against commit `39db6aa`, its tests, Sepolia and the cited sources; saved a corrected copy and a tracked-changes copy beside it; at the owner's request added one sentence (Section V-C) saying the live portal runs a later version, then wrote the abstract and conclusion from the paper's own text | Files: PROGRESS.md | Verified: 123 Hardhat and 814/824 Vitest re-run at `39db6aa`, gas table, on-chain sizes and roles, DOIs; both files pass DOCX validation. Owner confirmed it fits the 7-page limit; the first Google Docs PDF has 6 pages and its text matches the Word file. Not verified: gazette text of G.S.R. 554(E).
-- 2026-12-26 19:50 · claude · docs/progress-after-pr44 · "docs(progress): correct repo visibility"
-  What: reviewed the leftover untracked files, corrected the repo visibility note (owner confirmed public) | Files: PROGRESS.md | Verified: remote `main` is 407bc32, no open PRs, live home page 200, branch protection identical to the snapshot.
 
 ### Earlier
 - 2026-12 · claude: v3 unit-and-box contract merged (PR #31) and deployed to Sepolia; roles read from v3 and QA view (PR #36); audit of failing operations and simplification plan; wallet-only rewrite with one-transaction contract, server, DB, keys and GS1 removed (PR #37); v3 redeployed to Sepolia with roles granted and released to production; every page redesigned around the pack sheet, saved records drawn first for speed, Roles for the admin only (PR #44); outdated agent rules removed.

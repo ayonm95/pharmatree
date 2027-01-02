@@ -90,7 +90,8 @@ if command -v gitleaks >/dev/null 2>&1; then
   git -C "${GL_DIR}" config user.email "neg@pharmatree.local"
   # Construct canary dynamically so this script does not self-trigger gitleaks
   python3 -c "print('relayer' + '_key = \"' + '0123456789abcdef'*4 + '\"'); print('seal' + 'Secret = \"' + '7K9M2P4V6X8Y' + '\"')" > "${GL_DIR}/canary.txt"
-  git -C "${GL_DIR}" add .gitleaks.toml canary.txt
+  python3 -c "print('https://sepolia.infura' + '.io/v3/' + '0123456789abcdef'*2)" > "${GL_DIR}/rpc-canary.txt"
+  git -C "${GL_DIR}" add .gitleaks.toml canary.txt rpc-canary.txt
   git -C "${GL_DIR}" commit -q -m "synthetic secret canary"
 
   set +e
@@ -102,7 +103,12 @@ if command -v gitleaks >/dev/null 2>&1; then
     cat "${TMP_ROOT}/gitleaks.out"
     exit 1
   fi
-  echo "  PASS: gitleaks detected synthetic secret canary (exit ${GL_EXIT})."
+  if ! grep -q "rpc-provider-key" "${TMP_ROOT}/gitleaks.out"; then
+    echo "FAIL: gitleaks did not report the synthetic RPC provider key!"
+    cat "${TMP_ROOT}/gitleaks.out"
+    exit 1
+  fi
+  echo "  PASS: gitleaks detected synthetic secret and RPC key canaries (exit ${GL_EXIT})."
 else
   echo "  WARN: gitleaks binary not installed locally; skipping gitleaks negative control."
 fi

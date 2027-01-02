@@ -33,6 +33,9 @@
   },
   "overrides": {
     "braces": "^3.0.3",
-    "micromatch": "^4.0.8"
+    "micromatch": "^4.0.8",
+    "ethers": {
+      "ws": "^8.23.4"
+    }
   }
 }
